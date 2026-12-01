@@ -933,6 +933,9 @@ export const App: React.FC = () => {
     if (currentUser?.role === 'CEO' && !['registry', 'planner', 'sales'].includes(activeTab)) {
       setActiveTab('registry');
     }
+    if (currentUser?.role === 'WAREHOUSE' && !['materials', 'planner'].includes(activeTab)) {
+      setActiveTab('materials');
+    }
     // شناسنامه برای مدیر QC حالا داخل «پروژه‌ها و گزارش» است
     if (currentUser && currentUser.role !== 'CEO' && activeTab === 'registry') {
       setActiveTab('projects');
@@ -2827,7 +2830,8 @@ export const App: React.FC = () => {
   const isQcManager = currentUser.role === 'QC_MANAGER';
   const isCoordinator = currentUser.role === 'SCHEDULING_COORDINATOR';
   const isCeo = currentUser.role === 'CEO';
-  const isManagerOrCoordinator = isQcManager || isCoordinator || isCeo;
+  const isWarehouse = currentUser.role === 'WAREHOUSE';
+  const isManagerOrCoordinator = isQcManager || isCoordinator || isCeo || isWarehouse;
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-canvas text-ink flex flex-col font-sans selection:bg-brand selection:text-on-brand transition-colors duration-150">
@@ -2868,7 +2872,7 @@ export const App: React.FC = () => {
       <main key={homeNonce} id="main-content" className="@container flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 focus:outline-none">
         <ServerSetupBanner missing={missingMigrations} />
         {/* پیشنهاد روشن کردن اعلان فقط در صفحه‌ی اصلی؛ قبلاً بالای همه‌ی صفحه‌ها جا می‌گرفت */}
-        {!impersonatorCeo && currentUser.role !== 'CEO' && (!isManagerOrCoordinator || activeTab === 'control') && (
+        {!impersonatorCeo && currentUser.role !== 'CEO' && (!isManagerOrCoordinator || activeTab === 'control' || (isWarehouse && activeTab === 'materials')) && (
           <NotificationPrompt userId={currentUser.id} />
         )}
         {currentUser.role === 'MEASUREMENT_LEAD' ? (
@@ -2879,23 +2883,6 @@ export const App: React.FC = () => {
               projects={projects}
               onSaveMeasurement={handleSaveMeasurement}
               onViewProposal={(p) => setProposalModalProject(p)}
-            />
-          </React.Suspense>
-        ) : currentUser.role === 'WAREHOUSE' ? (
-          // ================= WAREHOUSE PREPARATION & SITE DISPATCH DESK =================
-          <React.Suspense fallback={<DashboardSkeleton />}>
-            <MaterialCenter
-              materialRequests={materialRequests}
-              currentUser={currentUser}
-              users={usersWithTeams}
-              tickets={tickets}
-              projects={projects}
-              onUpdateMaterialRequest={handleUpdateMaterialRequest}
-              onResolveTicket={handleResolveWarehouseTicket}
-              onWarehouseAction={handleWarehouseAction}
-              onViewProposal={(p) => setProposalModalProject(p)}
-              onOpenTicketModal={(p) => setTicketModalProject(p)}
-              onNavigateTab={(tab) => setActiveTab(tab)}
             />
           </React.Suspense>
         ) : currentUser.role === 'SALES_REP' ? (
@@ -2977,22 +2964,22 @@ export const App: React.FC = () => {
                     key={plannerFocus.nonce}
                     focusBookingId={plannerFocus.bookingId}
                     openAlertsOnMount={Boolean(plannerFocus.alerts)}
-                    allProjectsVisible={!hasScopedDailyView}
-                    projects={viewProjects}
+                    allProjectsVisible={isWarehouse ? true : !hasScopedDailyView}
+                    projects={isWarehouse ? projects : viewProjects}
                     users={usersWithTeams}
-                    teams={planningTeamsWithMembers}
+                    teams={isWarehouse ? teamsWithMembers.filter(isTeamActive) : planningTeamsWithMembers}
                     currentUser={currentUser}
                     settings={settings}
                     scheduleChangeRequests={scheduleChangeRequests}
                     onUpdateSettings={isQcManager ? handleUpdateSettings : undefined}
-                    onNewProject={isCeo ? undefined : handleOpenNewProject}
-                    onEditProject={isCeo ? undefined : handleOpenEditProject}
+                    onNewProject={isCeo || isWarehouse ? undefined : handleOpenNewProject}
+                    onEditProject={isCeo || isWarehouse ? undefined : handleOpenEditProject}
                     onManageProject={(p) => setManagedProjectId(p.id)}
-                    onMoveProjectDate={isCeo ? undefined : handleMoveProjectDate}
+                    onMoveProjectDate={isCeo || isWarehouse ? undefined : handleMoveProjectDate}
                     onViewProposal={(p) => setProposalModalProject(p)}
-                    onOpenPreInspection={(p) => setPreInspectionProject(p)}
-                    onProposeScheduleChange={isCeo || isCoordinator ? undefined : handleProposeScheduleChange}
-                    onReviewScheduleChange={isCeo || isCoordinator ? undefined : handleReviewScheduleChange}
+                    onOpenPreInspection={isWarehouse ? undefined : (p) => setPreInspectionProject(p)}
+                    onProposeScheduleChange={isCeo || isCoordinator || isWarehouse ? undefined : handleProposeScheduleChange}
+                    onReviewScheduleChange={isCeo || isCoordinator || isWarehouse ? undefined : handleReviewScheduleChange}
                   />
                 )}
 
@@ -3233,10 +3220,10 @@ export const App: React.FC = () => {
           />
         )}
 
-        {(isQcManager || isCoordinator || isCeo) && managedProjectId && currentUser && (() => {
+        {(isQcManager || isCoordinator || isCeo || isWarehouse) && managedProjectId && currentUser && (() => {
           const managed = projects.find((p) => p.id === managedProjectId);
           if (!managed) return null;
-          if (currentUser.role === 'CEO') {
+          if (currentUser.role === 'CEO' || currentUser.role === 'WAREHOUSE') {
             return (
               <ProjectDossierModal
                 project={managed}

@@ -111,10 +111,11 @@ export const MonthPlanner: React.FC<Props> = ({
   const todayTick = useToday();
   const days = useMemo(() => getUpcomingDays(365), [todayTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const isCeo = currentUser?.role === 'CEO';
+  const isWarehouse = currentUser?.role === 'WAREHOUSE';
   const isQcManager = currentUser?.role === 'QC_MANAGER';
   // هماهنگ‌کننده‌ی جدا تاریخ و اکیپ پروژه‌های اکیپ‌های خودش را مستقیم عوض می‌کند (بدون درخواست)
   const canEditDirectly = isQcManager || currentUser?.role === 'SCHEDULING_COORDINATOR';
-  const canEditSchedule = !isCeo && Boolean(onNewProject);
+  const canEditSchedule = !isCeo && !isWarehouse && Boolean(onNewProject);
 
   // View modes: '4DAYS' | '7DAYS' | 'TIMELINE' | 'FULL_MONTH'
   // روی گوشی پیش‌فرض «روزانه» است (4 روز زیر هم بیش از 2000 پیکسل می‌شد)؛ انتخاب کاربر یادش می‌ماند
@@ -376,7 +377,7 @@ export const MonthPlanner: React.FC<Props> = ({
               );
             })()}
 
-            {isCeo && (
+            {(isCeo || isWarehouse) && (
               <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-bold">
                 <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>نمای نظارتی برنامه (فقط‌خواندنی — تنظیم برنامه با مدیر QC)</span>
@@ -398,7 +399,7 @@ export const MonthPlanner: React.FC<Props> = ({
       />
 
       {/* استخر رزروهای فروش منتظر تخصیص به نصاب‌ها (Sales Intake Tray) */}
-      {unassignedSalesBookings.length > 0 && (
+      {!isWarehouse && unassignedSalesBookings.length > 0 && (
         <div className="rounded-xl border border-brand/40 bg-surface p-3 sm:p-4 text-ink">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">

@@ -101,6 +101,14 @@ export function getNavSections(role: string | undefined, counts: NavCounts): Nav
   if (role === 'CEO') {
     return [{ title: 'مدیریت', items: mk(['registry', 'planner', 'sales']) }];
   }
+  if (role === 'WAREHOUSE') {
+    const items = mk(['materials', 'planner']).map((it) =>
+      it.id === 'planner'
+        ? { ...it, label: 'برنامه روزانه', shortLabel: 'برنامه روزانه', hint: 'مشاهده برنامه روزانه و تقویم اکیپ‌ها (فقط دیدن)' }
+        : it
+    );
+    return [{ title: 'انبار و برنامه', items }];
+  }
   // هماهنگ‌کننده‌ی جدا: فقط کار اکیپ‌های خودش؛ انبار و فروش فقط دیدن (utils/coordinatorScope)
   if (role === 'SCHEDULING_COORDINATOR') {
     const items = mk(['materials', 'sales']).map((it) =>
@@ -130,6 +138,7 @@ export function canonicalTab(tab: ManagerTab): ManagerTab {
 /** آیتم‌های ثابت نوار پایین موبایل؛ بقیه در شیت «بیشتر» قرار می‌گیرند */
 export function getBottomBarIds(role: string | undefined): ManagerTab[] {
   if (role === 'CEO') return ['registry', 'planner', 'sales'];
+  if (role === 'WAREHOUSE') return ['materials', 'planner'];
   return ['control', 'planner', 'qc', 'issues'];
 }
 

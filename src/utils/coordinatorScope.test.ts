@@ -11,7 +11,7 @@ import {
   scopeProjects,
   scopeTickets,
 } from './coordinatorScope';
-import { getNavSections } from '../components/navigation/navConfig';
+import { getBottomBarIds, getNavSections } from '../components/navigation/navConfig';
 import { validateProjectPatchRoleGuards, validateTicketRoleGuards } from './roleGuards';
 import { isQcReviewerRole } from './qcWorkflow';
 
@@ -120,6 +120,12 @@ describe('تفکیک واقعی و حالت اشتراکی («هر دو») بی�
     expect(decodeTeamAssignmentOption('BOTH_ALL')).toEqual({ managementMode: 'BOTH', coordinatorId: null });
     expect(decodeTeamAssignmentOption('ONLY:C')).toEqual({ managementMode: 'COORDINATOR_ONLY', coordinatorId: 'C' });
     expect(decodeTeamAssignmentOption('BOTH:C')).toEqual({ managementMode: 'BOTH', coordinatorId: 'C' });
+  });
+
+  it('gives Warehouse read-only access to the daily schedule alongside materials', () => {
+    const ids = getNavSections('WAREHOUSE', {}).flatMap((s) => s.items.map((i) => i.id));
+    expect(ids).toEqual(['materials', 'planner']);
+    expect(getBottomBarIds('WAREHOUSE')).toEqual(['materials', 'planner']);
   });
 
   it('teams are active unless switched off', () => {
