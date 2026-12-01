@@ -17,6 +17,7 @@ import {
 import { toPersianDigits, getUpcomingDays, formatJalali } from '../../utils/jalali';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { CloudImage } from '../common/CloudImage';
+import { ProposalViewerModal } from '../ProposalViewerModal';
 
 interface Props {
   booking: SalesProjectBooking;
@@ -33,8 +34,8 @@ export const AssignSalesBookingModal: React.FC<Props> = ({
   onClose,
   onConfirm,
 }) => {
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  useEscapeKey(() => (previewUrl ? setPreviewUrl(null) : onClose()));
+  const [showProposalViewer, setShowProposalViewer] = useState(false);
+  useEscapeKey(onClose);
   // تاریخ‌های 90 روز آینده برای انتخاب آزادانه تاریخ
   const upcomingDays = getUpcomingDays(90);
 
@@ -170,7 +171,7 @@ export const AssignSalesBookingModal: React.FC<Props> = ({
                         href="#"
                         onClick={(e) => {
                           e.preventDefault();
-                          setPreviewUrl(img.url);
+                          setShowProposalViewer(true);
                         }}
                         className="block w-14 h-16 rounded-md overflow-hidden border border-line hover:border-brand"
                         aria-label={`نمایش ${img.title}`}
@@ -277,15 +278,12 @@ export const AssignSalesBookingModal: React.FC<Props> = ({
           </div>
         </form>
       </div>
-      {previewUrl && (
-        <div
-          className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4 cursor-zoom-out"
-          onClick={() => setPreviewUrl(null)}
-          role="dialog"
-          aria-label="نمایش بزرگ پروپوزال"
-        >
-          <CloudImage src={previewUrl} alt="پروپوزال" className="max-w-full max-h-full object-contain rounded-lg" />
-        </div>
+      {showProposalViewer && booking.proposalImages && (
+        <ProposalViewerModal
+          images={booking.proposalImages}
+          projectTitle={booking.customerName}
+          onClose={() => setShowProposalViewer(false)}
+        />
       )}
     </div>,
     document.body
