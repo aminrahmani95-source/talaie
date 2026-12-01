@@ -310,9 +310,9 @@ describe('M1-B1 Outbox Engine Hardening Tests', () => {
   });
 
   // --------------------------------------------------------------------------
-  // Scenario 5: Binary Photo Blob Preservation on Error / Unknown Outcome
+  // Scenario 5: Binary Photo Blob Preservation on Error / Retry / Unknown Outcome
   // --------------------------------------------------------------------------
-  it('5. preserves binary photo blobs in STORE_UPLOADS when operations fail or encounter unknown outcome', async () => {
+  it('5. preserves binary photo blobs in STORE_UPLOADS on transient upload drops (retried without UNKNOWN_OUTCOME), permanent failure, and post-dispatch unknown outcome', async () => {
     const base64Data =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -336,24 +336,30 @@ describe('M1-B1 Outbox Engine Hardening Tests', () => {
     });
     expect(uploads.length).toBe(1);
 
-    // Simulation 5A: Transient error (network drops during upload)
+    // Simulation 5A: Transient error (network drops during pre-dispatch upload)
+    // Must keep QUEUED with backoff (NEVER freeze in UNKNOWN_OUTCOME since mutation did not dispatch yet).
+    let mutationDispatched = false;
     await Outbox.processQueue({
       currentUserId: 'user-tech-1',
       uploadBlob: async () => {
         throw new Error('Failed to fetch'); // Network drop
       },
-      executeMutation: async () => {},
+      executeMutation: async () => {
+        mutationDispatched = true;
+      },
     });
+    expect(mutationDispatched).toBe(false);
 
-    // Check operation executionState
+    // Check operation executionState remains QUEUED with retry scheduled
     let pendingOps: any[] = await new Promise((resolve, reject) => {
       const tx = db.transaction('pending_operations', 'readonly');
       const req = tx.objectStore('pending_operations').getAll();
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
-    expect(pendingOps[0].executionState).toBe('UNKNOWN_OUTCOME');
-    expect(pendingOps[0].unknownReason).toBe('NON_IDEMPOTENT_OPERATION_HELD');
+    expect(pendingOps[0].executionState).toBe('QUEUED');
+    expect(pendingOps[0].unknownReason).toBeUndefined();
+    expect(pendingOps[0].nextRetryAt).toBeGreaterThan(Date.now());
     expect(pendingOps[0].lastError).toContain('Failed to fetch');
 
     // CRITICAL CHECK: Upload blob must STILL be preserved in STORE_UPLOADS
@@ -365,18 +371,17 @@ describe('M1-B1 Outbox Engine Hardening Tests', () => {
     });
     expect(uploads.length).toBe(1);
 
-    // Reset backoff delay so we can attempt retry immediately
+    // Reset backoff delay and test post-dispatch transient error after upload succeeds
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction('pending_operations', 'readwrite');
       const store = tx.objectStore('pending_operations');
-      pendingOps[0].executionState = 'QUEUED';
       pendingOps[0].nextRetryAt = 0;
       const req = store.put(pendingOps[0]);
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
     });
 
-    // Simulation 5B: Permanent failure (400 Bad Request)
+    // Simulation 5B: Permanent failure during upload (400 Bad Request)
     await Outbox.processQueue({
       currentUserId: 'user-tech-1',
       uploadBlob: async () => {
@@ -404,6 +409,32 @@ describe('M1-B1 Outbox Engine Hardening Tests', () => {
       req.onerror = () => reject(req.error);
     });
     expect(uploads.length).toBe(1);
+
+    // Simulation 5C: Post-dispatch transient error after commit attempt still enters UNKNOWN_OUTCOME
+    await Outbox.commit(
+      {
+        type: 'PATCH_PROJECT',
+        orderingKey: 'project:p-post-dispatch-drop',
+        payload: { id: 'p-post-dispatch-drop', patch: { notes: 'after-upload-drop' } },
+      },
+      'user-tech-1'
+    );
+    await Outbox.processQueue({
+      currentUserId: 'user-tech-1',
+      uploadBlob: async () => 'mock-url',
+      executeMutation: async () => {
+        throw new Error('Failed to fetch');
+      },
+    });
+    pendingOps = await new Promise((resolve, reject) => {
+      const tx = db.transaction('pending_operations', 'readonly');
+      const req = tx.objectStore('pending_operations').getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const postDispatchOp = pendingOps.find((o) => o.orderingKey === 'project:p-post-dispatch-drop');
+    expect(postDispatchOp.executionState).toBe('UNKNOWN_OUTCOME');
+    expect(postDispatchOp.unknownReason).toBe('NON_IDEMPOTENT_OPERATION_HELD');
   });
 
   // --------------------------------------------------------------------------

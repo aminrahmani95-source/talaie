@@ -1,7 +1,7 @@
 import { createClient, SupabaseClient, User as SupabaseAuthUser } from '@supabase/supabase-js';
 import { Project, Ticket, User, SystemSettings, PersonnelEvaluation, ProjectAuditRecord, InstallationTeam, TeamManagementMode, TeamMember, MaterialRequest } from '../types';
 import { toEnglishDigits } from './jalali';
-import { Outbox, OutboxOperation, PendingUpload, PermanentError } from './offlineQueue';
+import { Outbox, OutboxOperation, PendingUpload, PermanentError, isTransientError } from './offlineQueue';
 import { configureErrorReporter, reportClientError, describeError, ClientErrorRow, ErrorSendResult } from './errorReporter';
 
 export { PermanentError };
@@ -30,6 +30,141 @@ function isMissingTableError(error: any): boolean {
   // «ستون وجود ندارد» (42703) یعنی جدول هست؛ نباید «جدول نیست» حساب شود
   if (code === '42703' || /column .* does not exist/.test(msg)) return false;
   return code === '42P01' || code === 'PGRST205' || code === 'PGRST202' || msg.includes('does not exist') || msg.includes('could not find the table');
+}
+
+export const STORAGE_UPLOAD_RETRY_DELAYS_MS = [1200, 2500] as const;
+
+function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return new Promise((resolve) => setTimeout(resolve, ms));
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Operation aborted', 'AbortError'));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Operation aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * آپلود فایل در Supabase Storage با تلاش مجدد کوتاه برای خطاهای گذرای شبکه و Cloudflare 520.
+ * خطای 409 (Duplicate) ایدمپوتنت محسوب شده و مسیر فایل را برمی‌گرداند.
+ * گزارش خطا فقط پس از شکست آخرین تلاش یا خطای دائمی ثبت می‌شود.
+ */
+export async function uploadStorageObjectWithRetry(options: {
+  client: SupabaseClient;
+  storagePath: string;
+  blob: Blob;
+  contentType: string;
+  context: string;
+  projectId?: string | null;
+  errorPrefix?: string;
+  rawError?: boolean;
+  details?: Record<string, unknown>;
+  signal?: AbortSignal;
+  retryDelaysMs?: readonly number[];
+}): Promise<string> {
+  const {
+    client,
+    storagePath,
+    blob,
+    contentType,
+    context,
+    projectId,
+    errorPrefix = '',
+    rawError = false,
+    details,
+    signal,
+    retryDelaysMs = STORAGE_UPLOAD_RETRY_DELAYS_MS,
+  } = options;
+
+  let lastError: any = null;
+  const maxAttempts = retryDelaysMs.length + 1;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (signal?.aborted) {
+      throw new DOMException('Operation aborted', 'AbortError');
+    }
+
+    let error: any = null;
+    try {
+      const res = await client.storage
+        .from('talaie-photos')
+        .upload(storagePath, blob, {
+          contentType,
+          upsert: false,
+        });
+      error = res?.error ?? null;
+    } catch (thrownErr: any) {
+      error = thrownErr;
+    }
+
+    if (!error) {
+      return storagePath;
+    }
+
+    const errCode = (error as any).statusCode || (error as any).status || '';
+    const errMsg = String(error?.message || '');
+    const isDuplicate =
+      errCode === 409 ||
+      errCode === '409' ||
+      (error as any).error === 'Duplicate' ||
+      errMsg.toLowerCase().includes('duplicate') ||
+      errMsg.toLowerCase().includes('already exists');
+
+    if (isDuplicate) {
+      // Already uploaded before connection dropped; deterministic unique path guarantees same content
+      return storagePath;
+    }
+
+    lastError = error;
+
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const canRetry =
+      attempt < maxAttempts &&
+      !signal?.aborted &&
+      !isOffline &&
+      isTransientError(error, true);
+
+    if (canRetry) {
+      try {
+        await waitWithSignal(retryDelaysMs[attempt - 1], signal);
+      } catch (abortErr) {
+        lastError = abortErr;
+        break;
+      }
+      continue;
+    }
+
+    const d = describeError(error);
+    if (d.name !== 'AbortError' && !signal?.aborted) {
+      reportClientError({
+        context,
+        projectId: projectId ?? null,
+        message: d.message,
+        details: {
+          code: d.code,
+          status: d.status || errCode || undefined,
+          kb: Math.round((blob?.size || 0) / 1024),
+          blobType: blob?.type,
+          attempts: attempt,
+          ...details,
+        },
+      });
+    }
+    break;
+  }
+
+  if (rawError) {
+    throw lastError;
+  }
+  throw new Error(`${errorPrefix}${lastError?.message || 'خطای ناشناخته'}`);
 }
 
 const CACHED_PROFILE_KEY = 'talaie_cached_profile';
@@ -1715,16 +1850,31 @@ export const SupabaseSyncService = {
             .eq('id', projectId)
             .maybeSingle();
 
-          if (error || !data) {
-            const d = error ? describeError(error) : { message: 'پروژه روی سرور پیدا نشد یا دسترسی به آن نیست.' };
-            reportClientError({
-              context: 'SYNC_CHECK_PROJECT',
-              projectId,
-              message: d.message,
-              details: { code: (d as any).code, status: (d as any).status },
-            });
+          if (error) {
+            if (!isTransientError(error, !!getCachedProfile()) && error.name !== 'AbortError') {
+              const d = describeError(error);
+              reportClientError({
+                context: 'SYNC_CHECK_PROJECT',
+                projectId,
+                message: d.message,
+                details: { code: d.code, status: d.status },
+              });
+            }
             return null;
           }
+
+          if (!data) {
+            // Only report deleted/missing project when authenticated session is confirmed;
+            // without a session, RLS returns empty and must fail closed into retryable hold.
+            try {
+              const { data: sessionData } = await client.auth.getSession();
+              if (sessionData?.session?.user) {
+                return { notFound: true };
+              }
+            } catch {}
+            return null;
+          }
+
           const projData = data.data || {};
           return {
             status: projData.status,
@@ -1736,50 +1886,27 @@ export const SupabaseSyncService = {
           return null;
         }
       },
-      uploadBlob: async (upload: PendingUpload) => {
+      uploadBlob: (upload: PendingUpload, signal?: AbortSignal) => {
         const prefix = upload.orderingKey.replace(':', 's/');
         const storagePath = `${prefix}/${upload.fileName}`;
-
-        const { error } = await client.storage
-          .from('talaie-photos')
-          .upload(storagePath, upload.blob, {
-            contentType: upload.mimeType,
-            upsert: false,
-          });
-
-        if (error) {
-          const errCode = (error as any).statusCode || (error as any).status || '';
-          const errMsg = String(error.message || '');
-          const isDuplicate =
-            errCode === 409 ||
-            errCode === '409' ||
-            (error as any).error === 'Duplicate' ||
-            errMsg.toLowerCase().includes('duplicate') ||
-            errMsg.toLowerCase().includes('already exists');
-
-          if (isDuplicate) {
-            // Already uploaded in previous attempt before connection lost; unique path guarantees it is the same file
-            return storagePath;
-          }
-          const d = describeError(error);
-          reportClientError({
-            context: 'UPLOAD_PHOTO',
-            projectId: upload.orderingKey.startsWith('project:') ? upload.orderingKey.slice('project:'.length) : null,
-            message: d.message,
-            details: {
-              code: d.code,
-              status: d.status || errCode || undefined,
-              file: upload.fileName,
-              kb: Math.round((upload.blob?.size || 0) / 1024),
-              mime: upload.mimeType,
-              blobType: upload.blob?.type,
-              target: upload.targets?.[0]?.path?.join('.'),
-              key: upload.orderingKey,
-            },
-          });
-          throw error;
-        }
-        return storagePath;
+        return uploadStorageObjectWithRetry({
+          client,
+          storagePath,
+          blob: upload.blob,
+          contentType: upload.mimeType,
+          context: 'UPLOAD_PHOTO',
+          projectId: upload.orderingKey.startsWith('project:')
+            ? upload.orderingKey.slice('project:'.length)
+            : null,
+          rawError: true,
+          signal,
+          details: {
+            file: upload.fileName,
+            mime: upload.mimeType,
+            target: upload.targets?.[0]?.path?.join('.'),
+            key: upload.orderingKey,
+          },
+        });
       },
       executeMutation: async (op: OutboxOperation, signal?: AbortSignal) => {
         try {
@@ -1990,36 +2117,15 @@ export const SupabaseSyncService = {
     const uuid = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     const storagePath = `projects/${projectId}/${uuid}.jpg`;
 
-    const { error } = await client.storage
-      .from('talaie-photos')
-      .upload(storagePath, blob, {
-        contentType: 'image/jpeg',
-        upsert: false,
-      });
-
-    if (error) {
-      const errCode = (error as any).statusCode || (error as any).status || '';
-      const errMsg = String(error.message || '');
-      const isDuplicate =
-        errCode === 409 ||
-        errCode === '409' ||
-        (error as any).error === 'Duplicate' ||
-        errMsg.toLowerCase().includes('duplicate') ||
-        errMsg.toLowerCase().includes('already exists');
-
-      if (isDuplicate) {
-        return storagePath;
-      }
-      reportClientError({
-        context: 'UPLOAD_PHOTO_DIRECT',
-        projectId,
-        message: error.message,
-        details: { status: errCode || undefined, kb: Math.round(blob.size / 1024), blobType: blob.type },
-      });
-      throw new Error(`خطا در آپلود عکس به فضای ابری: ${error.message}`);
-    }
-
-    return storagePath;
+    return uploadStorageObjectWithRetry({
+      client,
+      storagePath,
+      blob,
+      contentType: 'image/jpeg',
+      context: 'UPLOAD_PHOTO_DIRECT',
+      projectId,
+      errorPrefix: 'خطا در آپلود عکس به فضای ابری: ',
+    });
   },
 
   /**
@@ -2035,19 +2141,16 @@ export const SupabaseSyncService = {
     const blob = await (await fetch(dataUrlOrPath)).blob();
     const safeId = bookingId.replace(/[^\w-]/g, '_');
     const storagePath = `bookings/${safeId}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
-    const { error } = await client.storage
-      .from('talaie-photos')
-      .upload(storagePath, blob, { contentType: blob.type || 'image/jpeg', upsert: false });
-    if (error) {
-      const d = describeError(error);
-      reportClientError({
-        context: 'UPLOAD_PROPOSAL',
-        message: d.message,
-        details: { booking: bookingId, status: d.status, kb: Math.round(blob.size / 1024), blobType: blob.type },
-      });
-      throw new Error(`خطا در آپلود عکس پروپوزال: ${error.message}`);
-    }
-    return storagePath;
+
+    return uploadStorageObjectWithRetry({
+      client,
+      storagePath,
+      blob,
+      contentType: blob.type || 'image/jpeg',
+      context: 'UPLOAD_PROPOSAL',
+      errorPrefix: 'خطا در آپلود عکس پروپوزال: ',
+      details: { booking: bookingId },
+    });
   },
 
   /**
@@ -2079,36 +2182,15 @@ export const SupabaseSyncService = {
     const uuid = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
     const storagePath = `projects/${projectId}/signature-${uuid}.png`;
 
-    const { error } = await client.storage
-      .from('talaie-photos')
-      .upload(storagePath, blob, {
-        contentType: 'image/png',
-        upsert: false,
-      });
-
-    if (error) {
-      const errCode = (error as any).statusCode || (error as any).status || '';
-      const errMsg = String(error.message || '');
-      const isDuplicate =
-        errCode === 409 ||
-        errCode === '409' ||
-        (error as any).error === 'Duplicate' ||
-        errMsg.toLowerCase().includes('duplicate') ||
-        errMsg.toLowerCase().includes('already exists');
-
-      if (isDuplicate) {
-        return storagePath;
-      }
-      reportClientError({
-        context: 'UPLOAD_SIGNATURE_DIRECT',
-        projectId,
-        message: error.message,
-        details: { status: errCode || undefined, kb: Math.round(blob.size / 1024) },
-      });
-      throw new Error(`خطا در آپلود امضای کارفرما به فضای ابری: ${error.message}`);
-    }
-
-    return storagePath;
+    return uploadStorageObjectWithRetry({
+      client,
+      storagePath,
+      blob,
+      contentType: 'image/png',
+      context: 'UPLOAD_SIGNATURE_DIRECT',
+      projectId,
+      errorPrefix: 'خطا در آپلود امضای کارفرما به فضای ابری: ',
+    });
   },
 
   /**

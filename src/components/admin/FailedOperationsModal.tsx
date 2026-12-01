@@ -97,15 +97,27 @@ export const FailedOperationsModal: React.FC<Props> = ({
     }
   };
 
-  const handleRetry = async (id: string) => {
+  const isMissingProjectError = (reason: string) =>
+    /حذف شده یا دیگر در دسترس نیست|پروژه مورد نظر یافت نشد/.test(reason);
+
+  const isChangedOrDeletedProjectError = (reason: string) =>
+    /تغییر کرده یا حذف شده|حذف شده|پیدا نشد|یافت نشد/.test(reason);
+
+  const handleRetry = async (op: FailedOperation) => {
     if (!currentUserId || typeof currentUserId !== 'string' || currentUserId.trim() === '') {
+      return;
+    }
+    if (
+      isMissingProjectError(op.errorReason) &&
+      !confirm('این پروژه روی سرور پیدا نشد (احتمالاً حذف شده است). در صورت حذف توسط مدیر، تلاش دوباره بی‌نتیجه خواهد بود. آیا می‌خواهید ادامه دهید؟')
+    ) {
       return;
     }
     const cleanUserId = currentUserId.trim();
 
-    setProcessingId(id);
+    setProcessingId(op.id);
     try {
-      await OfflineQueue.retryFailedOperation(id, cleanUserId);
+      await OfflineQueue.retryFailedOperation(op.id, cleanUserId);
       await loadData();
       if (onActionComplete) onActionComplete();
     } catch (err) {
@@ -278,6 +290,11 @@ export const FailedOperationsModal: React.FC<Props> = ({
                   <span className="font-bold text-rose-700 dark:text-rose-400">علت خطا: </span>
                   {op.errorReason}
                 </div>
+                {isChangedOrDeletedProjectError(op.errorReason) && (
+                  <p className="text-[11px] text-ink-3 leading-relaxed">
+                    اگر این پروژه توسط مدیر حذف شده است، ارسال مجدد انجام نمی‌شود و می‌توانید دکمه «حذف» را بزنید.
+                  </p>
+                )}
 
                 {/* Actions */}
                 <div className="flex items-center justify-between pt-1 border-t border-rose-500/10">
@@ -288,7 +305,7 @@ export const FailedOperationsModal: React.FC<Props> = ({
                     <button
                       type="button"
                       disabled={processingId === op.id}
-                      onClick={() => handleRetry(op.id)}
+                      onClick={() => handleRetry(op)}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-[#212121] text-xs font-bold hover:bg-brand active:scale-95 transition disabled:opacity-50 cursor-pointer"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${processingId === op.id ? 'animate-spin' : ''}`} />

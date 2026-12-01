@@ -35,6 +35,20 @@ export interface OutboxMutation {
   baselineSnapshot?: any;
 }
 
+export type ProjectSnapshotResult =
+  | { status?: string; updatedAt?: string; customerSignature?: string; data?: any; notFound?: false }
+  | { notFound: true };
+
+export interface OutboxQueueHandlers {
+  currentUserId: string;
+  uploadBlob: (upload: PendingUpload, signal?: AbortSignal) => Promise<string>;
+  executeMutation: (op: OutboxOperation, signal?: AbortSignal) => Promise<void>;
+  refreshSession?: () => Promise<boolean>;
+  hasSession?: () => boolean;
+  getCurrentSessionEpoch?: () => number;
+  fetchProjectSnapshot?: (projectId: string) => Promise<ProjectSnapshotResult | null>;
+}
+
 export interface OutboxOperation {
   id: string;
   orderingKey: string;
@@ -114,13 +128,16 @@ const STORE_UPLOADS = 'pending_uploads';
 const STORE_FAILED = 'failed_operations';
 
 let dbInstance: IDBDatabase | null = null;
+let openDbPromise: Promise<IDBDatabase> | null = null;
 
 export function closeDb(): void {
+  openDbPromise = null;
   if (dbInstance) {
-    try {
-      dbInstance.close();
-    } catch {}
+    const db = dbInstance;
     dbInstance = null;
+    try {
+      db.close();
+    } catch {}
   }
 }
 
@@ -176,9 +193,11 @@ const failedListeners = new Set<(count: number) => void>();
 
 export function openDb(): Promise<IDBDatabase> {
   if (dbInstance) return Promise.resolve(dbInstance);
+  if (openDbPromise) return openDbPromise;
 
-  return new Promise((resolve, reject) => {
+  openDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof window === 'undefined' && typeof indexedDB === 'undefined') {
+      openDbPromise = null;
       return reject(new Error('IndexedDB در این محیط پشتیبانی نمی‌شود.'));
     }
 
@@ -199,16 +218,35 @@ export function openDb(): Promise<IDBDatabase> {
     };
 
     request.onsuccess = (event: any) => {
-      dbInstance = event.target.result;
+      const db: IDBDatabase = event.target.result;
+      // iOS Safari PWA often closes IndexedDB connections while backgrounded; clear cache immediately on close.
+      db.onclose = () => {
+        if (dbInstance === db) {
+          dbInstance = null;
+        }
+      };
+      db.onversionchange = () => {
+        if (dbInstance === db) {
+          dbInstance = null;
+        }
+        try {
+          db.close();
+        } catch {}
+      };
+      dbInstance = db;
+      openDbPromise = null;
       updateCountsInternal();
-      resolve(dbInstance!);
+      resolve(db);
     };
 
     request.onerror = (event: any) => {
+      openDbPromise = null;
       console.warn('خطا در باز کردن IndexedDB:', event.target.error);
       reject(event.target.error);
     };
   });
+
+  return openDbPromise;
 }
 
 /**
@@ -216,6 +254,149 @@ export function openDb(): Promise<IDBDatabase> {
  */
 export function resetDbInstance() {
   dbInstance = null;
+  openDbPromise = null;
+}
+
+/**
+ * Detects IndexedDB InvalidStateError thrown when iOS/Safari closes a cached DB connection.
+ */
+function isDatabaseClosingError(err: unknown): boolean {
+  if (!err) return false;
+  if (typeof err === 'string') {
+    return /connection is closing|database is closed/i.test(err);
+  }
+  const e = err as any;
+  if (e.name === 'InvalidStateError' || e.code === 11) {
+    return true;
+  }
+  return /connection is closing|database is closed/i.test(String(e.message || ''));
+}
+
+/**
+ * Runs an IndexedDB transaction and transparently reopens dbInstance once if the cached
+ * connection closed in the background (common on iOS 18 Safari PWA resume).
+ */
+async function runTransaction<T>(
+  storeNames: string | string[],
+  mode: IDBTransactionMode,
+  executor: (tx: IDBTransaction, resolve: (val: T) => void, reject: (err: any) => void) => void,
+  preferredDb?: IDBDatabase
+): Promise<T> {
+  let lastErr: any;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const db = attempt === 0 && preferredDb ? preferredDb : await openDb();
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        try {
+          const tx = db.transaction(storeNames, mode);
+          executor(tx, resolve, reject);
+        } catch (syncErr) {
+          reject(syncErr);
+        }
+      });
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0 && isDatabaseClosingError(err)) {
+        if (dbInstance === db) {
+          dbInstance = null;
+        }
+        openDbPromise = null;
+        try {
+          db.close();
+        } catch {}
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
+function getAllFromStore<T>(storeName: string, preferredDb?: IDBDatabase): Promise<T[]> {
+  return runTransaction<T[]>(
+    storeName,
+    'readonly',
+    (tx, resolve, reject) => {
+      const store = tx.objectStore(storeName);
+      const req = store.getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error || tx.error);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
+    },
+    preferredDb
+  );
+}
+
+function countStore(storeName: string): Promise<number> {
+  return runTransaction<number>(storeName, 'readonly', (tx, resolve, reject) => {
+    const req = tx.objectStore(storeName).count();
+    req.onsuccess = () => resolve(req.result || 0);
+    req.onerror = () => reject(req.error || tx.error);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
+  });
+}
+
+function putPendingOp(
+  op: OutboxOperation,
+  opts?: { verifyPut?: boolean; preferredDb?: IDBDatabase }
+): Promise<void> {
+  return runTransaction<void>(
+    STORE_PENDING,
+    'readwrite',
+    (tx, resolve, reject) => {
+      const pStore = tx.objectStore(STORE_PENDING);
+      const pReq = pStore.put(op);
+      let putDone = !opts?.verifyPut;
+      if (opts?.verifyPut) {
+        pReq.onsuccess = () => {
+          putDone = true;
+        };
+        pReq.onerror = () => reject(pReq.error || tx.error);
+      }
+      tx.oncomplete = () => {
+        if (putDone) resolve();
+      };
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
+    },
+    opts?.preferredDb
+  );
+}
+
+function ackCommittedOpLocally(opId: string, preferredDb?: IDBDatabase): Promise<void> {
+  return runTransaction<void>(
+    [STORE_PENDING, STORE_UPLOADS],
+    'readwrite',
+    (tx, resolve, reject) => {
+      const pStore = tx.objectStore(STORE_PENDING);
+      const uStore = tx.objectStore(STORE_UPLOADS);
+      const reqDel = pStore.delete(opId);
+      let delDone = false;
+      reqDel.onsuccess = () => {
+        delDone = true;
+      };
+      reqDel.onerror = () => reject(reqDel.error || tx.error);
+
+      const uReq = uStore.getAll();
+      uReq.onsuccess = () => {
+        const uploads: PendingUpload[] = uReq.result || [];
+        for (const u of uploads) {
+          if (u.operationId === opId) {
+            uStore.delete(u.id);
+          }
+        }
+      };
+
+      tx.oncomplete = () => {
+        if (delDone) resolve();
+      };
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
+    },
+    preferredDb
+  );
 }
 
 /**
@@ -280,6 +461,56 @@ function notifyOperationFailed(failedOp: { type: string; errorReason: string; or
   } catch {
     // ignore
   }
+}
+
+function normalizePermanentErrorReason(rawReason: string): string {
+  if (
+    rawReason.includes('پروژه مورد نظر یافت نشد') ||
+    rawReason.toLowerCase().includes('not found') ||
+    rawReason.includes('دیگر در دسترس نیست')
+  ) {
+    return 'این پروژه روی سرور حذف شده یا دیگر در دسترس نیست (تغییر کرده یا حذف شده است)';
+  }
+  if (
+    rawReason.includes('این پروژه توسط مدیر تغییر کرده یا حذف شده است') ||
+    (rawReason.includes('انتقال وضعیت') && rawReason.includes('مجاز نیست'))
+  ) {
+    return 'این پروژه توسط مدیر تغییر کرده یا حذف شده است';
+  }
+  return rawReason;
+}
+
+/**
+ * Atomically moves a permanently failed operation from STORE_PENDING to STORE_FAILED.
+ * Binary photo blobs in STORE_UPLOADS are NEVER deleted on failure.
+ */
+async function moveOpToFailed(op: OutboxOperation, rawReason: string): Promise<void> {
+  const errorReason = normalizePermanentErrorReason(rawReason);
+  await runTransaction<void>([STORE_PENDING, STORE_FAILED], 'readwrite', (tx, resolve, reject) => {
+    const pStore = tx.objectStore(STORE_PENDING);
+    const fStore = tx.objectStore(STORE_FAILED);
+
+    pStore.delete(op.id);
+    const failedOp: FailedOperation = {
+      id: op.id,
+      orderingKey: op.orderingKey,
+      userId: op.userId,
+      type: op.type,
+      payload: op.payload,
+      errorReason,
+      failedAt: Date.now(),
+      retryCount: op.retryCount + 1,
+      originalCreatedAt: op.createdAt,
+    };
+    fStore.put(failedOp);
+
+    tx.oncomplete = () => {
+      notifyOperationFailed(failedOp);
+      resolve();
+    };
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
+  });
 }
 
 export class PermanentError extends Error {
@@ -583,23 +814,10 @@ export function computeProjectDiff(original: Project, updated: Partial<Project>)
 
 async function updateCountsInternal(): Promise<{ pending: number; failed: number }> {
   try {
-    const db = await openDb();
-
-    const pendingCount = await new Promise<number>((resolve, reject) => {
-      const tx = db.transaction(STORE_PENDING, 'readonly');
-      const store = tx.objectStore(STORE_PENDING);
-      const req = store.count();
-      req.onsuccess = () => resolve(req.result || 0);
-      req.onerror = () => reject(req.error);
-    });
-
-    const failedCount = await new Promise<number>((resolve, reject) => {
-      const tx = db.transaction(STORE_FAILED, 'readonly');
-      const store = tx.objectStore(STORE_FAILED);
-      const req = store.count();
-      req.onsuccess = () => resolve(req.result || 0);
-      req.onerror = () => reject(req.error);
-    });
+    const [pendingCount, failedCount] = await Promise.all([
+      countStore(STORE_PENDING),
+      countStore(STORE_FAILED),
+    ]);
 
     cachedPendingCount = pendingCount;
     cachedFailedCount = failedCount;
@@ -608,7 +826,7 @@ async function updateCountsInternal(): Promise<{ pending: number; failed: number
     failedListeners.forEach((fn) => fn(failedCount));
 
     return { pending: pendingCount, failed: failedCount };
-  } catch (err) {
+  } catch {
     return { pending: cachedPendingCount, failed: cachedFailedCount };
   }
 }
@@ -643,13 +861,7 @@ export async function performStartupRecovery(
   db: IDBDatabase,
   processingUserId: string
 ): Promise<void> {
-  const operations: OutboxOperation[] = await new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_PENDING, 'readonly');
-    const store = tx.objectStore(STORE_PENDING);
-    const req = store.getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = () => reject(req.error);
-  });
+  const operations = await getAllFromStore<OutboxOperation>(STORE_PENDING, db);
 
   if (operations.length === 0) return;
 
@@ -660,27 +872,7 @@ export async function performStartupRecovery(
     // 1. COMMITTED_LOCAL_ACK_PENDING: Perform local cleanup only!
     if (op.executionState === 'COMMITTED_LOCAL_ACK_PENDING') {
       try {
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction([STORE_PENDING, STORE_UPLOADS], 'readwrite');
-          const pStore = tx.objectStore(STORE_PENDING);
-          const uStore = tx.objectStore(STORE_UPLOADS);
-          const reqDel = pStore.delete(op.id);
-          let delDone = false;
-          reqDel.onsuccess = () => { delDone = true; };
-          reqDel.onerror = () => reject(reqDel.error || tx.error);
-          const uReq = uStore.getAll();
-          uReq.onsuccess = () => {
-            const uploads: PendingUpload[] = uReq.result || [];
-            for (const u of uploads) {
-              if (u.operationId === op.id) {
-                uStore.delete(u.id);
-              }
-            }
-          };
-          tx.oncomplete = () => { if (delDone) resolve(); };
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-        });
+        await ackCommittedOpLocally(op.id, db);
       } catch (err) {
         console.warn(`[StartupRecovery] Local cleanup failed for committed op ${op.id}:`, err);
       }
@@ -707,14 +899,7 @@ export async function performStartupRecovery(
         op.lastError = 'ABANDONED_IN_FLIGHT_ON_RESTART: Non-idempotent operation held';
       }
 
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_PENDING, 'readwrite');
-        const pStore = tx.objectStore(STORE_PENDING);
-        pStore.put(op);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-      });
+      await putPendingOp(op, { preferredDb: db });
       continue;
     }
 
@@ -737,14 +922,7 @@ export async function performStartupRecovery(
         }
       }
 
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_PENDING, 'readwrite');
-        const pStore = tx.objectStore(STORE_PENDING);
-        pStore.put(op);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-      });
+      await putPendingOp(op, { preferredDb: db });
       continue;
     }
   }
@@ -766,7 +944,6 @@ export const Outbox = {
       throw new Error('برای انجام عملیات، ابتدا وارد حساب کاربری شوید.');
     }
 
-    const db = await openDb();
     const opId = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 
     // Extract any base64 images and deduplicate identical ones
@@ -789,9 +966,8 @@ export const Outbox = {
       baselineSnapshot: mutation.baselineSnapshot,
     };
 
-    // Step 1: Save operation and uploads atomically to IndexedDB
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_PENDING, STORE_UPLOADS], 'readwrite');
+    // Step 1: Save operation and uploads atomically to IndexedDB (reopens closed iOS IDB handles automatically)
+    await runTransaction<void>([STORE_PENDING, STORE_UPLOADS], 'readwrite', (tx, resolve, reject) => {
       const opStore = tx.objectStore(STORE_PENDING);
       const uploadStore = tx.objectStore(STORE_UPLOADS);
 
@@ -802,8 +978,7 @@ export const Outbox = {
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-      tx.onabort = () => reject(tx.error || new Error('تراکنش ذخیره‌سازی لغو شد.'));
+      tx.onabort = () => reject(tx.error || new DOMException('تراکنش ذخیره‌سازی لغو شد.', 'AbortError'));
     });
 
     await updateCountsInternal();
@@ -856,14 +1031,7 @@ export const Outbox = {
   },
 
   async getFailedOperations(userId?: string): Promise<FailedOperation[]> {
-    const db = await openDb();
-    const ops = await new Promise<FailedOperation[]>((resolve, reject) => {
-      const tx = db.transaction(STORE_FAILED, 'readonly');
-      const store = tx.objectStore(STORE_FAILED);
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => reject(req.error);
-    });
+    const ops = await getAllFromStore<FailedOperation>(STORE_FAILED);
     if (userId) {
       return ops.filter((op) => op.userId === userId);
     }
@@ -871,14 +1039,7 @@ export const Outbox = {
   },
 
   async getPendingOperations(userId?: string): Promise<OutboxOperation[]> {
-    const db = await openDb();
-    const ops = await new Promise<OutboxOperation[]>((resolve, reject) => {
-      const tx = db.transaction(STORE_PENDING, 'readonly');
-      const store = tx.objectStore(STORE_PENDING);
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => reject(req.error);
-    });
+    const ops = await getAllFromStore<OutboxOperation>(STORE_PENDING);
     if (userId) {
       return ops.filter((op) => op.userId === userId);
     }
@@ -889,13 +1050,11 @@ export const Outbox = {
    * تخلیه و پاکسازی عملیات‌های در صف انتظار
    */
   async clearPendingOperations(userId?: string): Promise<number> {
-    const db = await openDb();
     const ops = await this.getPendingOperations(userId);
     if (ops.length === 0) return 0;
 
     const opIds = new Set(ops.map((o) => o.id));
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_PENDING, STORE_UPLOADS], 'readwrite');
+    await runTransaction<void>([STORE_PENDING, STORE_UPLOADS], 'readwrite', (tx, resolve, reject) => {
       const pStore = tx.objectStore(STORE_PENDING);
       const uStore = tx.objectStore(STORE_UPLOADS);
 
@@ -915,6 +1074,7 @@ export const Outbox = {
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
     });
 
     await updateCountsInternal();
@@ -926,17 +1086,14 @@ export const Outbox = {
    * MUST only be called during a confirmed, destructive application reset.
    */
   async purgeAll(): Promise<void> {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_PENDING, STORE_FAILED, STORE_UPLOADS], 'readwrite');
+    await runTransaction<void>([STORE_PENDING, STORE_FAILED, STORE_UPLOADS], 'readwrite', (tx, resolve, reject) => {
       tx.objectStore(STORE_PENDING).clear();
       tx.objectStore(STORE_FAILED).clear();
       tx.objectStore(STORE_UPLOADS).clear();
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-      tx.onabort = () => reject(tx.error || new Error('خطا در پاک‌سازی صف‌های آفلاین'));
+      tx.onabort = () => reject(tx.error || new DOMException('خطا در پاک‌سازی صف‌های آفلاین', 'AbortError'));
     });
     await updateCountsInternal();
   },
@@ -947,9 +1104,7 @@ export const Outbox = {
     }
     const cleanUserId = currentUserId.trim();
 
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_FAILED, STORE_PENDING], 'readwrite');
+    await runTransaction<void>([STORE_FAILED, STORE_PENDING], 'readwrite', (tx, resolve, reject) => {
       const failedStore = tx.objectStore(STORE_FAILED);
       const pendingStore = tx.objectStore(STORE_PENDING);
 
@@ -994,9 +1149,7 @@ export const Outbox = {
     }
     const cleanUserId = currentUserId.trim();
 
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_FAILED, STORE_UPLOADS], 'readwrite');
+    await runTransaction<void>([STORE_FAILED, STORE_UPLOADS], 'readwrite', (tx, resolve, reject) => {
       const failedStore = tx.objectStore(STORE_FAILED);
       const uploadsStore = tx.objectStore(STORE_UPLOADS);
 
@@ -1051,11 +1204,10 @@ export const Outbox = {
     }
     const cleanTargetUserId = targetUserId.trim();
 
-    const db = await openDb();
     const requeuedIds: string[] = [];
 
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_FAILED, STORE_PENDING], 'readwrite');
+    await runTransaction<void>([STORE_FAILED, STORE_PENDING], 'readwrite', (tx, resolve, reject) => {
+      requeuedIds.length = 0;
       const failedStore = tx.objectStore(STORE_FAILED);
       const pendingStore = tx.objectStore(STORE_PENDING);
 
@@ -1350,15 +1502,7 @@ export const Outbox = {
    * Acquires the exclusive Web Lock 'talaie_outbox_master_lock' to prevent multi-tab concurrency.
    * If Web Locks API is unavailable, fails closed (returns immediately).
    */
-  async processQueue(handlers: {
-    currentUserId: string;
-    uploadBlob: (upload: PendingUpload) => Promise<string>;
-    executeMutation: (op: OutboxOperation, signal?: AbortSignal) => Promise<void>;
-    refreshSession?: () => Promise<boolean>;
-    hasSession?: () => boolean;
-    getCurrentSessionEpoch?: () => number;
-    fetchProjectSnapshot?: (projectId: string) => Promise<{ status?: string; updatedAt?: string; customerSignature?: string; data?: any } | null>;
-  }): Promise<void> {
+  async processQueue(handlers: OutboxQueueHandlers): Promise<void> {
     if (isProcessing) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (!handlers.currentUserId) return;
@@ -1395,15 +1539,7 @@ export const Outbox = {
    * - User B does NOT send User A's operations.
    * - Atomic transaction updates payload and removes upload records.
    */
-  async internalProcessQueue(handlers: {
-    currentUserId: string;
-    uploadBlob: (upload: PendingUpload) => Promise<string>;
-    executeMutation: (op: OutboxOperation, signal?: AbortSignal) => Promise<void>;
-    refreshSession?: () => Promise<boolean>;
-    hasSession?: () => boolean;
-    getCurrentSessionEpoch?: () => number;
-    fetchProjectSnapshot?: (projectId: string) => Promise<{ status?: string; updatedAt?: string; customerSignature?: string; data?: any } | null>;
-  }): Promise<void> {
+  async internalProcessQueue(handlers: OutboxQueueHandlers): Promise<void> {
     if (isProcessing) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (!handlers.currentUserId) return;
@@ -1435,24 +1571,12 @@ export const Outbox = {
       if (!isSessionValid()) return;
 
       // 1. Fetch all pending operations
-      const operations: OutboxOperation[] = await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_PENDING, 'readonly');
-        const store = tx.objectStore(STORE_PENDING);
-        const req = store.getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
+      const operations = await getAllFromStore<OutboxOperation>(STORE_PENDING, db);
 
       if (operations.length === 0 || !isSessionValid()) return;
 
       // 2. Fetch all failed operations to know blocked ordering keys (SCOPED TO CURRENT USER)
-      const failedList: FailedOperation[] = await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_FAILED, 'readonly');
-        const store = tx.objectStore(STORE_FAILED);
-        const req = store.getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
+      const failedList = await getAllFromStore<FailedOperation>(STORE_FAILED, db);
 
       if (!isSessionValid()) return;
 
@@ -1478,13 +1602,7 @@ export const Outbox = {
       }
 
       // 4. Fetch all pending uploads
-      const allUploads: PendingUpload[] = await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_UPLOADS, 'readonly');
-        const store = tx.objectStore(STORE_UPLOADS);
-        const req = store.getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
+      const allUploads = await getAllFromStore<PendingUpload>(STORE_UPLOADS, db);
 
       if (!isSessionValid()) return;
 
@@ -1555,31 +1673,7 @@ export const Outbox = {
             if (op.executionState === 'COMMITTED_LOCAL_ACK_PENDING') {
               let ackSuccess = false;
               try {
-                await new Promise<void>((resolve, reject) => {
-                  const tx = db.transaction([STORE_PENDING, STORE_UPLOADS], 'readwrite');
-                  const pStore = tx.objectStore(STORE_PENDING);
-                  const uStore = tx.objectStore(STORE_UPLOADS);
-                  const reqDel = pStore.delete(op.id);
-                  let delDone = false;
-                  reqDel.onsuccess = () => {
-                    delDone = true;
-                  };
-                  reqDel.onerror = () => reject(reqDel.error || tx.error);
-                  const uReq = uStore.getAll();
-                  uReq.onsuccess = () => {
-                    const list: PendingUpload[] = uReq.result || [];
-                    for (const u of list) {
-                      if (u.operationId === op.id) {
-                        uStore.delete(u.id);
-                      }
-                    }
-                  };
-                  tx.oncomplete = () => {
-                    if (delDone) resolve();
-                  };
-                  tx.onerror = () => reject(tx.error);
-                  tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                });
+                await ackCommittedOpLocally(op.id);
                 ackSuccess = true;
               } catch (retryAckErr: any) {
                 console.warn(
@@ -1588,14 +1682,7 @@ export const Outbox = {
                 );
                 op.lastError = `LOCAL_ACK_RETRY_FAILED: ${retryAckErr?.message || String(retryAckErr)}`;
                 try {
-                  await new Promise<void>((resolve, reject) => {
-                    const tx = db.transaction(STORE_PENDING, 'readwrite');
-                    const pStore = tx.objectStore(STORE_PENDING);
-                    pStore.put(op);
-                    tx.oncomplete = () => resolve();
-                    tx.onerror = () => reject(tx.error);
-                    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                  });
+                  await putPendingOp(op);
                 } catch {}
                 // Halt this ordering key so subsequent operations cannot overtake it!
                 break;
@@ -1623,22 +1710,16 @@ export const Outbox = {
                   detectedAt: Date.now(),
                 };
 
-                await new Promise<void>((res, rej) => {
-                  const tx = db.transaction(STORE_PENDING, 'readwrite');
-                  const pStore = tx.objectStore(STORE_PENDING);
-                  pStore.put(op);
-                  tx.oncomplete = () => res();
-                  tx.onerror = () => rej(tx.error);
-                  tx.onabort = () => rej(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                });
+                await putPendingOp(op);
 
                 break; // Halt this key, do not dispatch
               }
 
               const projectId = op.payload?.id || op.orderingKey.replace('project:', '');
-              let serverSnapshot: { status?: string; updatedAt?: string; customerSignature?: string; data?: any } | null = null;
+              let serverSnapshot: ProjectSnapshotResult | null = null;
               let snapshotFetchFailed = false;
               let snapshotErrorReason = '';
+              let projectNotFound = false;
 
               try {
                 serverSnapshot = await handlers.fetchProjectSnapshot(projectId);
@@ -1648,11 +1729,26 @@ export const Outbox = {
                 if (!serverSnapshot) {
                   snapshotFetchFailed = true;
                   snapshotErrorReason = 'SERVER_SNAPSHOT_UNAVAILABLE';
+                } else if ('notFound' in serverSnapshot && serverSnapshot.notFound) {
+                  projectNotFound = true;
                 }
               } catch (err: any) {
                 if (!isSessionValid(op)) return;
-                snapshotFetchFailed = true;
-                snapshotErrorReason = err?.message || 'SNAPSHOT_FETCH_ERROR';
+                if (err instanceof PermanentError || err?.name === 'PermanentError') {
+                  projectNotFound = true;
+                  snapshotErrorReason = err?.message || 'پروژه مورد نظر یافت نشد';
+                } else {
+                  snapshotFetchFailed = true;
+                  snapshotErrorReason = err?.message || 'SNAPSHOT_FETCH_ERROR';
+                }
+              }
+
+              // Deleted/inaccessible project confirmed by authenticated server query: move cleanly to failed store once
+              // instead of retrying in CONFLICT_HOLD forever.
+              if (projectNotFound) {
+                await moveOpToFailed(op, snapshotErrorReason || 'پروژه مورد نظر یافت نشد');
+                blockedKeys.add(key);
+                break;
               }
 
               // FAIL-CLOSED: If snapshot cannot be retrieved or verified, DO NOT proceed!
@@ -1667,20 +1763,14 @@ export const Outbox = {
                 op.retryCount = (op.retryCount || 0) + 1;
                 op.nextRetryAt = Date.now() + getNextBackoffDelay(op.retryCount);
 
-                await new Promise<void>((res, rej) => {
-                  const tx = db.transaction(STORE_PENDING, 'readwrite');
-                  const pStore = tx.objectStore(STORE_PENDING);
-                  pStore.put(op);
-                  tx.oncomplete = () => res();
-                  tx.onerror = () => rej(tx.error);
-                  tx.onabort = () => rej(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                });
+                await putPendingOp(op);
 
                 break; // Halt this key, do not dispatch
               }
 
+              const liveSnapshot = serverSnapshot as Exclude<ProjectSnapshotResult, { notFound: true }>;
               const baseStatus = op.baselineSnapshot.status;
-              const serverStatus = serverSnapshot!.status;
+              const serverStatus = liveSnapshot.status;
               const patchStatus = op.payload?.patch?.status;
 
               // Detect lifecycle state conflicts: only when the server moved to that state AFTER this
@@ -1700,34 +1790,27 @@ export const Outbox = {
                   reason: LIFECYCLE_HOLD_REASON,
                   serverStatus,
                   clientStatus: patchStatus,
-                  serverUpdatedAt: serverSnapshot!.updatedAt,
+                  serverUpdatedAt: liveSnapshot.updatedAt,
                   detectedAt: Date.now(),
                 };
                 op.retryCount = (op.retryCount || 0) + 1;
                 op.nextRetryAt = Date.now() + getNextBackoffDelay(op.retryCount);
 
-                await new Promise<void>((res, rej) => {
-                  const tx = db.transaction(STORE_PENDING, 'readwrite');
-                  const pStore = tx.objectStore(STORE_PENDING);
-                  pStore.put(op);
-                  tx.oncomplete = () => res();
-                  tx.onerror = () => rej(tx.error);
-                  tx.onabort = () => rej(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                });
+                await putPendingOp(op);
 
                 break; // Hold this key, do not dispatch
               }
 
               // Keep list items (daily logs, defects, sessions…) that other devices added since
               // this change was made; the server would otherwise replace the whole list.
-              if (op.baselineSnapshot.arrayIds && serverSnapshot?.data) {
+              if (op.baselineSnapshot.arrayIds && liveSnapshot.data) {
                 if (op.payload?.patch) {
                   op.payload = {
                     ...op.payload,
-                    patch: rebasePatchArrays(op.payload.patch, op.baselineSnapshot.arrayIds, serverSnapshot.data),
+                    patch: rebasePatchArrays(op.payload.patch, op.baselineSnapshot.arrayIds, liveSnapshot.data),
                   };
                 } else if (op.payload) {
-                  op.payload = rebasePatchArrays(op.payload, op.baselineSnapshot.arrayIds, serverSnapshot.data);
+                  op.payload = rebasePatchArrays(op.payload, op.baselineSnapshot.arrayIds, liveSnapshot.data);
                 }
               }
             }
@@ -1766,35 +1849,121 @@ export const Outbox = {
             activeLeases.set(op.orderingKey, lease);
 
             try {
-              // A. Upload pending files for this operation
+              // A. Upload pending files BEFORE IN_FLIGHT / executeMutation dispatch.
+              // Transient upload errors must keep executionState='QUEUED' so backoff/online retries resume cleanly.
               const opUploads = allUploads.filter((u) => u.operationId === op.id);
-              for (const u of opUploads) {
-                if (!isSessionValid(op)) return;
-                const storagePath = await handlers.uploadBlob(u);
-                if (!isSessionValid(op)) return;
+              let uploadStageOutcome: 'ok' | 'aborted' | 'deferred' | 'failed' = 'ok';
 
-                // Update payload targets
+              for (const u of opUploads) {
+                if (!isSessionValid(op)) {
+                  uploadStageOutcome = 'aborted';
+                  break;
+                }
+
+                let storagePath: string;
+                try {
+                  storagePath = await handlers.uploadBlob(u, lease.abortController.signal);
+                } catch (uploadErr: any) {
+                  if (!isSessionValid(op)) {
+                    uploadStageOutcome = 'aborted';
+                    break;
+                  }
+
+                  let resolvedAfterRefresh = false;
+                  let finalUploadErr = uploadErr;
+                  if (uploadErr?.code === '42501' && handlers.refreshSession) {
+                    try {
+                      const refreshed = await handlers.refreshSession();
+                      if (!isSessionValid(op)) {
+                        uploadStageOutcome = 'aborted';
+                        break;
+                      }
+                      if (refreshed) {
+                        storagePath = await handlers.uploadBlob(u, lease.abortController.signal);
+                        resolvedAfterRefresh = true;
+                      }
+                    } catch (retryErr: any) {
+                      finalUploadErr = retryErr;
+                    }
+                  }
+
+                  if (!resolvedAfterRefresh) {
+                    if (!isSessionValid(op)) {
+                      uploadStageOutcome = 'aborted';
+                      break;
+                    }
+                    const hasSession = handlers.hasSession ? handlers.hasSession() : true;
+                    if (isTransientError(finalUploadErr, hasSession)) {
+                      op.executionState = 'QUEUED';
+                      op.retryCount = (op.retryCount || 0) + 1;
+                      op.nextRetryAt = Date.now() + getNextBackoffDelay(Math.max(0, op.retryCount - 1));
+                      op.lastError = finalUploadErr?.message || String(finalUploadErr);
+                      op.lastAttemptedAt = Date.now();
+                      op.unknownReason = undefined;
+                      await putPendingOp(op);
+                      uploadStageOutcome = 'deferred';
+                    } else {
+                      await moveOpToFailed(op, finalUploadErr?.message || String(finalUploadErr));
+                      uploadStageOutcome = 'failed';
+                    }
+                    break;
+                  }
+                }
+
+                if (!isSessionValid(op)) {
+                  uploadStageOutcome = 'aborted';
+                  break;
+                }
+
                 for (const t of u.targets) {
-                  setNestedValue(op.payload, t.path, storagePath);
+                  setNestedValue(op.payload, t.path, storagePath!);
                 }
 
                 // In a single atomic IndexedDB transaction:
                 // Save updated op.payload and delete upload record!
                 // (Blobs are deleted ONLY after storagePath is saved in op.payload!)
-                await new Promise<void>((resolve, reject) => {
-                  const tx = db.transaction([STORE_PENDING, STORE_UPLOADS], 'readwrite');
-                  const pStore = tx.objectStore(STORE_PENDING);
-                  const uStore = tx.objectStore(STORE_UPLOADS);
+                try {
+                  await runTransaction<void>([STORE_PENDING, STORE_UPLOADS], 'readwrite', (tx, resolve, reject) => {
+                    const pStore = tx.objectStore(STORE_PENDING);
+                    const uStore = tx.objectStore(STORE_UPLOADS);
 
-                  pStore.put(op);
-                  uStore.delete(u.id);
+                    pStore.put(op);
+                    uStore.delete(u.id);
 
-                  tx.oncomplete = () => resolve();
-                  tx.onerror = () => reject(tx.error);
-                  tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                });
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
+                  });
+                } catch (idbSaveErr: any) {
+                  // Persistence failed prior to mutation dispatch; keep op QUEUED without entering UNKNOWN_OUTCOME.
+                  op.executionState = 'QUEUED';
+                  op.retryCount = (op.retryCount || 0) + 1;
+                  op.nextRetryAt = Date.now() + getNextBackoffDelay(Math.max(0, op.retryCount - 1));
+                  op.lastError = idbSaveErr?.message || String(idbSaveErr);
+                  op.lastAttemptedAt = Date.now();
+                  try {
+                    await putPendingOp(op);
+                  } catch {}
+                  uploadStageOutcome = 'deferred';
+                  break;
+                }
 
-                if (!isSessionValid(op)) return;
+                const uIdx = allUploads.findIndex((x) => x.id === u.id);
+                if (uIdx >= 0) allUploads.splice(uIdx, 1);
+
+                if (!isSessionValid(op)) {
+                  uploadStageOutcome = 'aborted';
+                  break;
+                }
+              }
+
+              if (uploadStageOutcome === 'aborted') return;
+              if (uploadStageOutcome === 'failed') {
+                blockedKeys.add(key);
+                break;
+              }
+              if (uploadStageOutcome === 'deferred') {
+                break;
               }
 
               // Revalidate session identity and epoch immediately before durable pre-dispatch persistence!
@@ -1806,21 +1975,7 @@ export const Outbox = {
               op.executionState = 'IN_FLIGHT';
               op.lastAttemptedAt = Date.now();
               try {
-                await new Promise<void>((resolve, reject) => {
-                  const tx = db.transaction(STORE_PENDING, 'readwrite');
-                  const pStore = tx.objectStore(STORE_PENDING);
-                  const pReq = pStore.put(op);
-                  let putDone = false;
-                  pReq.onsuccess = () => {
-                    putDone = true;
-                  };
-                  pReq.onerror = () => reject(pReq.error || tx.error);
-                  tx.oncomplete = () => {
-                    if (putDone) resolve();
-                  };
-                  tx.onerror = () => reject(tx.error);
-                  tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                });
+                await putPendingOp(op, { verifyPut: true });
               } catch (inFlightPersistErr: any) {
                 console.warn(
                   `[Outbox] Pre-dispatch IN_FLIGHT persistence failed for op ${op.id} on ${op.orderingKey}:`,
@@ -1828,21 +1983,7 @@ export const Outbox = {
                 );
                 op.lastError = `IN_FLIGHT_PERSIST_FAILED: ${inFlightPersistErr?.message || String(inFlightPersistErr)}`;
                 try {
-                  await new Promise<void>((resolve, reject) => {
-                    const tx = db.transaction(STORE_PENDING, 'readwrite');
-                    const pStore = tx.objectStore(STORE_PENDING);
-                    const pReq = pStore.put(op);
-                    let putDone = false;
-                    pReq.onsuccess = () => {
-                      putDone = true;
-                    };
-                    pReq.onerror = () => reject(pReq.error);
-                    tx.oncomplete = () => {
-                      if (putDone) resolve();
-                    };
-                    tx.onerror = () => reject(tx.error);
-                    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                  });
+                  await putPendingOp(op, { verifyPut: true });
                 } catch {}
                 // Halt this ordering key so later operations cannot overtake it.
                 // CRITICAL FAIL-CLOSED SAFETY REQUIREMENT: NEVER DISPATCH!
@@ -1854,86 +1995,53 @@ export const Outbox = {
 
               // C. Execute server mutation with abort signal
               let mutationSucceeded = false;
+              let finalMutationErr: any = null;
               try {
                 await handlers.executeMutation(op, lease.abortController.signal);
                 mutationSucceeded = true;
               } catch (mutationErr: any) {
+                finalMutationErr = mutationErr;
+                if (mutationErr?.code === '42501' && handlers.refreshSession) {
+                  try {
+                    const refreshed = await handlers.refreshSession();
+                    if (!isSessionValid(op)) return;
+                    if (refreshed) {
+                      await handlers.executeMutation(op, lease.abortController.signal);
+                      mutationSucceeded = true;
+                      finalMutationErr = null;
+                    }
+                  } catch (retryMutationErr: any) {
+                    finalMutationErr = retryMutationErr;
+                  }
+                }
+              }
+
+              if (!mutationSucceeded && finalMutationErr) {
+                if (!isSessionValid(op)) return;
                 const hasSession = handlers.hasSession ? handlers.hasSession() : true;
-                const isTransient = isTransientError(mutationErr, hasSession);
+                const isTransient = isTransientError(finalMutationErr, hasSession);
 
                 if (isTransient) {
-                  // If 42501 due to empty session, attempt refresh once
-                  if (mutationErr?.code === '42501' && handlers.refreshSession) {
-                    try {
-                      const refreshed = await handlers.refreshSession();
-                      if (isSessionValid(op) && refreshed) {
-                        continue;
-                      }
-                    } catch {}
-                  }
-
                   const isRetryable = isOperationRetrySafe(op.type);
                   op.retryCount++;
                   op.nextRetryAt = isRetryable ? Date.now() + getNextBackoffDelay(op.retryCount) : 0;
-                  op.lastError = mutationErr?.message || String(mutationErr);
+                  op.lastError = finalMutationErr?.message || String(finalMutationErr);
                   op.executionState = 'UNKNOWN_OUTCOME';
                   op.lastAttemptedAt = Date.now();
                   op.unknownReason = !isRetryable
                     ? 'NON_IDEMPOTENT_OPERATION_HELD'
-                    : mutationErr?.name === 'AbortError'
+                    : finalMutationErr?.name === 'AbortError'
                     ? 'ABORTED'
-                    : mutationErr?.message || 'NETWORK_DROP_OR_TIMEOUT';
+                    : finalMutationErr?.message || 'NETWORK_DROP_OR_TIMEOUT';
 
-                  await new Promise<void>((resolve, reject) => {
-                    const tx = db.transaction(STORE_PENDING, 'readwrite');
-                    const pStore = tx.objectStore(STORE_PENDING);
-                    pStore.put(op);
-                    tx.oncomplete = () => resolve();
-                    tx.onerror = () => reject(tx.error);
-                    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                  });
+                  await putPendingOp(op);
 
                   // Stop further processing for this specific key
                   break;
                 } else {
                   // Permanent failure: move to failed_operations, stop subsequent ops on this key!
                   // NOTE: Photo blobs in STORE_UPLOADS are NEVER deleted on failure!
-                  await new Promise<void>((resolve, reject) => {
-                    const tx = db.transaction([STORE_PENDING, STORE_FAILED], 'readwrite');
-                    const pStore = tx.objectStore(STORE_PENDING);
-                    const fStore = tx.objectStore(STORE_FAILED);
-
-                    pStore.delete(op.id);
-                    let errorReason = mutationErr?.message || String(mutationErr);
-                    if (
-                      errorReason.includes('پروژه مورد نظر یافت نشد') ||
-                      errorReason.toLowerCase().includes('not found') ||
-                      errorReason.includes('این پروژه توسط مدیر تغییر کرده یا حذف شده است') ||
-                      (errorReason.includes('انتقال وضعیت') && errorReason.includes('مجاز نیست'))
-                    ) {
-                      errorReason = 'این پروژه توسط مدیر تغییر کرده یا حذف شده است';
-                    }
-
-                    const failedOp: FailedOperation = {
-                      id: op.id,
-                      orderingKey: op.orderingKey,
-                      userId: op.userId,
-                      type: op.type,
-                      payload: op.payload,
-                      errorReason,
-                      failedAt: Date.now(),
-                      retryCount: op.retryCount + 1,
-                      originalCreatedAt: op.createdAt,
-                    };
-                    fStore.put(failedOp);
-
-                    tx.oncomplete = () => {
-                      notifyOperationFailed(failedOp);
-                      resolve();
-                    };
-                    tx.onerror = () => reject(tx.error);
-                    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                  });
+                  await moveOpToFailed(op, finalMutationErr?.message || String(finalMutationErr));
 
                   blockedKeys.add(key);
                   break;
@@ -1953,21 +2061,7 @@ export const Outbox = {
                 op.lastError = undefined;
 
                 try {
-                  await new Promise<void>((resolve, reject) => {
-                    const tx = db.transaction(STORE_PENDING, 'readwrite');
-                    const pStore = tx.objectStore(STORE_PENDING);
-                    const pReq = pStore.put(op);
-                    let putDone = false;
-                    pReq.onsuccess = () => {
-                      putDone = true;
-                    };
-                    pReq.onerror = () => reject(pReq.error);
-                    tx.oncomplete = () => {
-                      if (putDone) resolve();
-                    };
-                    tx.onerror = () => reject(tx.error);
-                    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                  });
+                  await putPendingOp(op, { verifyPut: true });
                 } catch (persistErr: any) {
                   console.warn(
                     `[Outbox] Op ${op.id} succeeded on server but persisting COMMITTED_LOCAL_ACK_PENDING failed:`,
@@ -1980,33 +2074,7 @@ export const Outbox = {
                 // Step C2: Acknowledge by atomically deleting op from STORE_PENDING and uploads from STORE_UPLOADS
                 let ackSuccess = false;
                 try {
-                  await new Promise<void>((resolve, reject) => {
-                    const tx = db.transaction([STORE_PENDING, STORE_UPLOADS], 'readwrite');
-                    const pStore = tx.objectStore(STORE_PENDING);
-                    const uStore = tx.objectStore(STORE_UPLOADS);
-                    const reqDel = pStore.delete(op.id);
-                    let delDone = false;
-                    reqDel.onsuccess = () => {
-                      delDone = true;
-                    };
-                    reqDel.onerror = () => reject(reqDel.error || tx.error);
-
-                    const uReq = uStore.getAll();
-                    uReq.onsuccess = () => {
-                      const uploads: PendingUpload[] = uReq.result || [];
-                      for (const u of uploads) {
-                        if (u.operationId === op.id) {
-                          uStore.delete(u.id);
-                        }
-                      }
-                    };
-
-                    tx.oncomplete = () => {
-                      if (delDone) resolve();
-                    };
-                    tx.onerror = () => reject(tx.error);
-                    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                  });
+                  await ackCommittedOpLocally(op.id);
                   ackSuccess = true;
                 } catch (localAckErr: any) {
                   console.warn(
@@ -2015,21 +2083,7 @@ export const Outbox = {
                   );
                   op.lastError = `LOCAL_ACK_DELETE_FAILED: ${localAckErr?.message || String(localAckErr)}`;
                   try {
-                    await new Promise<void>((resolve, reject) => {
-                      const tx = db.transaction(STORE_PENDING, 'readwrite');
-                      const pStore = tx.objectStore(STORE_PENDING);
-                      const pReq = pStore.put(op);
-                      let putDone = false;
-                      pReq.onsuccess = () => {
-                        putDone = true;
-                      };
-                      pReq.onerror = () => reject(pReq.error);
-                      tx.oncomplete = () => {
-                        if (putDone) resolve();
-                      };
-                      tx.onerror = () => reject(tx.error);
-                      tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                    });
+                    await putPendingOp(op, { verifyPut: true });
                   } catch (persistErr) {
                     console.warn(
                       `[Outbox] Failed to update COMMITTED_LOCAL_ACK_PENDING with error for op ${op.id}:`,
@@ -2042,95 +2096,12 @@ export const Outbox = {
 
                 if (ackSuccess) {
                   // Check session epoch for UI notification:
-                  if (isSessionValid(op)) {
-                    // UI notification and optimistic state commit are safe
-                  } else {
+                  if (!isSessionValid(op)) {
                     console.info(
                       `[Outbox] Op ${op.id} succeeded on server; UI notification dropped (session changed).`
                     );
                   }
                 }
-              }
-            } catch (err: any) {
-              const hasSession = handlers.hasSession ? handlers.hasSession() : true;
-              const isTransient = isTransientError(err, hasSession);
-
-              if (isTransient) {
-                // If 42501 due to empty session, attempt refresh once
-                if (err.code === '42501' && handlers.refreshSession) {
-                  try {
-                    const refreshed = await handlers.refreshSession();
-                    if (isSessionValid(op) && refreshed) {
-                      continue;
-                    }
-                  } catch {}
-                }
-
-                const isRetryable = isOperationRetrySafe(op.type);
-                op.retryCount++;
-                op.nextRetryAt = isRetryable ? Date.now() + getNextBackoffDelay(op.retryCount) : 0;
-                op.lastError = err?.message || String(err);
-                op.executionState = 'UNKNOWN_OUTCOME';
-                op.lastAttemptedAt = Date.now();
-                op.unknownReason = !isRetryable
-                  ? 'NON_IDEMPOTENT_OPERATION_HELD'
-                  : err?.name === 'AbortError'
-                  ? 'ABORTED'
-                  : err?.message || 'NETWORK_DROP_OR_TIMEOUT';
-
-                await new Promise<void>((resolve, reject) => {
-                  const tx = db.transaction(STORE_PENDING, 'readwrite');
-                  const pStore = tx.objectStore(STORE_PENDING);
-                  pStore.put(op);
-                  tx.oncomplete = () => resolve();
-                  tx.onerror = () => reject(tx.error);
-                  tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                });
-
-                // Stop further processing for this specific key
-                break;
-              } else {
-                // Permanent failure: move to failed_operations, stop subsequent ops on this key!
-                // NOTE: Photo blobs in STORE_UPLOADS are NEVER deleted on failure!
-                await new Promise<void>((resolve, reject) => {
-                  const tx = db.transaction([STORE_PENDING, STORE_FAILED], 'readwrite');
-                  const pStore = tx.objectStore(STORE_PENDING);
-                  const fStore = tx.objectStore(STORE_FAILED);
-
-                  pStore.delete(op.id);
-                  let errorReason = err?.message || String(err);
-                  if (
-                    errorReason.includes('پروژه مورد نظر یافت نشد') ||
-                    errorReason.toLowerCase().includes('not found') ||
-                    errorReason.includes('این پروژه توسط مدیر تغییر کرده یا حذف شده است') ||
-                    (errorReason.includes('انتقال وضعیت') && errorReason.includes('مجاز نیست'))
-                  ) {
-                    errorReason = 'این پروژه توسط مدیر تغییر کرده یا حذف شده است';
-                  }
-
-                  const failedOp: FailedOperation = {
-                    id: op.id,
-                    orderingKey: op.orderingKey,
-                    userId: op.userId,
-                    type: op.type,
-                    payload: op.payload,
-                    errorReason,
-                    failedAt: Date.now(),
-                    retryCount: op.retryCount + 1,
-                    originalCreatedAt: op.createdAt,
-                  };
-                  fStore.put(failedOp);
-
-                  tx.oncomplete = () => {
-                    notifyOperationFailed(failedOp);
-                    resolve();
-                  };
-                  tx.onerror = () => reject(tx.error);
-                  tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
-                });
-
-                blockedKeys.add(key);
-                break;
               }
             } finally {
               // Clean up in-memory lease in finally
