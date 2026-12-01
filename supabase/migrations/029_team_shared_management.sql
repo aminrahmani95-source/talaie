@@ -1,5 +1,5 @@
 -- ==============================================================================
--- گالری طلایی | مایگریشن ۰۲۹: حالت اشتراکی («هر دو») و تفکیک واقعی اکیپ‌ها
+-- گالری طلایی | مایگریشن ۰۲۹: حالت اشتراکی («هر دو») و تفکیک واقعی اکیپ‌ها (به همراه پیش‌نیازهای ۰۲۸)
 --
 -- قاعده (درخواست مدیر QC):
 --   برای هر اکیپ در تنظیمات یکی از سه حالت تعریف می‌شود:
@@ -10,11 +10,19 @@
 --
 --   مدیر QC در هر حالت برای گزارش کلی و پشتیبان‌گیری حق خواندن و حذف مدیریتی را دارد.
 --
--- کل فایل یک‌جا و ایمن اجرا می‌شود؛ چندبار اجرا شدنش بی‌ضرر است.
--- در Supabase → SQL Editor کل فایل را یک‌جا اجرا کنید.
+-- این فایل کاملاً مستقل و چندبارقابل‌اجرا (idempotent) است؛
+-- در Supabase → SQL Editor کل فایل را یک‌جا کپی و Run کنید.
 -- ==============================================================================
 
--- ۱. ستون حالت مدیریت روی installation_teams ------------------------------------
+-- ۱. ستون‌های هماهنگ‌کننده، حالت مدیریت و فعال/غیرفعال روی installation_teams ------
+alter table public.installation_teams
+  add column if not exists coordinator_id uuid references public.profiles(id) on delete set null;
+
+alter table public.installation_teams
+  add column if not exists active boolean not null default true;
+
+create index if not exists idx_installation_teams_coordinator on public.installation_teams (coordinator_id);
+
 alter table public.installation_teams
   add column if not exists management_mode text not null default 'QC_ONLY';
 
@@ -93,8 +101,8 @@ grant execute on function public.talaie_qc_owns_team(jsonb) to authenticated;
 grant execute on function public.talaie_can_qc(jsonb) to authenticated;
 grant execute on function public.talaie_qc_can_touch_ticket(jsonb) to authenticated;
 
--- ۳. اطمینان از به‌روز بودن patch_project (اگر ۰۲۸ قبلاً اجرا نشده بود) ---------------
-do $fix$
+-- ۳. اطمینان از به‌روز بودن patch_project (با $$ استاندارد) -------------------------
+do $$
 declare
   fn regprocedure := to_regprocedure('public.patch_project(text, jsonb)');
   def text;
@@ -117,14 +125,31 @@ begin
 
     if (length(def) - length(replace(def, 'talaie_can_qc(current_data)', ''))) / length('talaie_can_qc(current_data)') < 2
        or position('talaie_coordinator_owns(current_data)' in def) = 0 then
-      raise exception 'به‌روزرسانی patch_project انجام نشد. اول مایگریشن ۰۲۸ را بررسی کنید.';
+      raise exception 'به‌روزرسانی patch_project انجام نشد. لطفاً نسخه تابع patch_project روی سرور را بررسی کنید.';
     end if;
     execute def;
   end if;
 end;
-$fix$;
+$$;
 
--- ۴. تریگر محدوده روی projects: برای هماهنگ‌کننده و مدیر QC (در حالت COORDINATOR_ONLY)
+-- ۴. دیدن پروژه: هماهنگ‌کننده فقط پروژه‌های در محدوده‌اش؛ مدیر QC همه‌ی پروژه‌ها (گزارش و بکاپ)
+create or replace function public.can_access_project(project_data jsonb)
+returns boolean language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_active_user() then
+    return false;
+  end if;
+  if coalesce(public.talaie_my_role(), '') in ('CEO', 'QC_MANAGER', 'WAREHOUSE', 'MEASUREMENT_LEAD', 'SALES_REP', 'SALES') then
+    return true;
+  end if;
+  if public.talaie_my_role() = 'SCHEDULING_COORDINATOR' then
+    return public.talaie_coordinator_owns(project_data);
+  end if;
+  return public.talaie_is_assigned(project_data);
+end;
+$$;
+
+-- ۵. تریگر محدوده روی projects: برای هماهنگ‌کننده و مدیر QC (در حالت COORDINATOR_ONLY)
 create or replace function public.talaie_enforce_coordinator_scope()
 returns trigger
 language plpgsql
@@ -187,51 +212,87 @@ create trigger trg_talaie_coordinator_scope
   for each row
   execute function public.talaie_enforce_coordinator_scope();
 
--- ۵. تیکت‌ها: تفکیک تیکت‌های غیرامبار بین مدیر QC و اکیپ‌های اختصاصی هماهنگ‌کننده ------
-do $fix$
-begin
-  if to_regclass('public.tickets') is null then
-    return;
-  end if;
+-- ۶. تیکت‌ها: تفکیک تیکت‌های غیرامبار بین مدیر QC و اکیپ‌های اختصاصی هماهنگ‌کننده ------
+drop policy if exists "Authorized users read tickets" on public.tickets;
+create policy "Authorized users read tickets" on public.tickets for select to authenticated
+  using (
+    public.is_qc_manager()
+    or coalesce(public.talaie_my_role(), '') in ('CEO', 'WAREHOUSE')
+    or public.can_access_project_id(data->>'projectId')
+  );
 
-  drop policy if exists "Authorized users insert tickets" on public.tickets;
-  create policy "Authorized users insert tickets" on public.tickets for insert to authenticated
-    with check (
-      public.talaie_qc_can_touch_ticket(tickets.data)
-      or coalesce(public.talaie_my_role(), '') = 'WAREHOUSE'
-      or exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_coordinator_owns(p.data))
-      or (
-        public.is_active_user()
-        and (data->>'status') is distinct from 'RESOLVED'
-        and exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_is_assigned(p.data))
-      )
-    );
-
-  drop policy if exists "Authorized users update tickets" on public.tickets;
-  create policy "Authorized users update tickets" on public.tickets for update to authenticated
-    using (
-      public.talaie_qc_can_touch_ticket(tickets.data)
-      or coalesce(public.talaie_my_role(), '') = 'WAREHOUSE'
-      or exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_coordinator_owns(p.data))
-      or (
-        public.is_active_user()
-        and exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_is_assigned(p.data))
-      )
+drop policy if exists "Authorized users insert tickets" on public.tickets;
+create policy "Authorized users insert tickets" on public.tickets for insert to authenticated
+  with check (
+    public.talaie_qc_can_touch_ticket(tickets.data)
+    or coalesce(public.talaie_my_role(), '') = 'WAREHOUSE'
+    or exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_coordinator_owns(p.data))
+    or (
+      public.is_active_user()
+      and (data->>'status') is distinct from 'RESOLVED'
+      and exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_is_assigned(p.data))
     )
-    with check (
-      public.talaie_qc_can_touch_ticket(tickets.data)
-      or coalesce(public.talaie_my_role(), '') = 'WAREHOUSE'
-      or exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_coordinator_owns(p.data))
-      or (
-        public.is_active_user()
-        and (data->>'status') is distinct from 'RESOLVED'
-        and exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_is_assigned(p.data))
-      )
-    );
-end;
-$fix$;
+  );
 
--- ۶. نسخه‌ی سرور ------------------------------------------------------------------
+drop policy if exists "Authorized users update tickets" on public.tickets;
+create policy "Authorized users update tickets" on public.tickets for update to authenticated
+  using (
+    public.talaie_qc_can_touch_ticket(tickets.data)
+    or coalesce(public.talaie_my_role(), '') = 'WAREHOUSE'
+    or exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_coordinator_owns(p.data))
+    or (
+      public.is_active_user()
+      and exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_is_assigned(p.data))
+    )
+  )
+  with check (
+    public.talaie_qc_can_touch_ticket(tickets.data)
+    or coalesce(public.talaie_my_role(), '') = 'WAREHOUSE'
+    or exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_coordinator_owns(p.data))
+    or (
+      public.is_active_user()
+      and (data->>'status') is distinct from 'RESOLVED'
+      and exists (select 1 from public.projects p where p.id = tickets.data->>'projectId' and public.talaie_is_assigned(p.data))
+    )
+  );
+
+-- ۷. درخواست متریال: هماهنگ‌کننده فقط می‌بیند ---------------------------------------
+create or replace function public.talaie_block_coordinator_material_writes()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and coalesce(public.talaie_my_role(), '') = 'SCHEDULING_COORDINATOR' then
+    raise exception 'هماهنگ‌کننده فقط وضعیت انبار را می‌بیند و درخواست متریال ثبت یا تغییر نمی‌دهد.' using errcode = '42501';
+  end if;
+  return coalesce(new, old);
+end;
+$$;
+
+revoke execute on function public.talaie_block_coordinator_material_writes() from public, anon;
+
+do $$
+begin
+  if to_regclass('public.material_requests') is not null then
+    drop trigger if exists trg_talaie_coordinator_material_readonly on public.material_requests;
+    create trigger trg_talaie_coordinator_material_readonly
+      before insert or update or delete on public.material_requests
+      for each row execute function public.talaie_block_coordinator_material_writes();
+  end if;
+end;
+$$;
+
+-- ۸. گزارش خطای گوشی‌ها فقط برای مدیر QC ------------------------------------------
+do $$
+begin
+  if to_regclass('public.client_error_reports') is not null then
+    drop policy if exists "Managers read error reports" on public.client_error_reports;
+    create policy "Managers read error reports"
+      on public.client_error_reports for select to authenticated
+      using (public.is_qc_manager());
+  end if;
+end;
+$$;
+
+-- ۹. نسخه‌ی سرور ------------------------------------------------------------------
 create or replace function public.talaie_schema_version()
 returns int language sql stable as $$ select 29 $$;
 grant execute on function public.talaie_schema_version() to authenticated;
