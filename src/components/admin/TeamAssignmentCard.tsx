@@ -1,23 +1,34 @@
 import React, { useState } from 'react';
 import { Users, UserCog, Power } from 'lucide-react';
-import type { InstallationTeamWithMembers, User } from '../../types';
+import type { InstallationTeamWithMembers, TeamManagementMode, User } from '../../types';
 import { getDisplayName } from '../../utils/technicianName';
 import { toPersianDigits } from '../../utils/jalali';
+import {
+  decodeTeamAssignmentOption,
+  encodeTeamAssignmentOption,
+  getTeamManagementMode,
+} from '../../utils/coordinatorScope';
+
+export type TeamAssignmentPatch = {
+  coordinatorId?: string | null;
+  managementMode?: TeamManagementMode;
+  active?: boolean;
+};
 
 /**
- * «اکیپ‌ها و مسئول برنامه‌ریزی» (فقط مدیر QC):
- * برای هر اکیپ تعیین می‌شود برنامه‌ریزی‌اش با مدیران QC است یا با کدام هماهنگ‌کننده، و فعال است یا نه.
- * هماهنگ‌کننده فقط اکیپ‌هایی را که این‌جا به او سپرده شده می‌بیند (utils/coordinatorScope، مایگریشن ۰۲۸).
+ * «اکیپ‌ها و مسئول برنامه‌ریزی» (فقط مدیر QC / مدیرعامل):
+ * برای هر اکیپ تعیین می‌شود برنامه‌ریزی و QC آن فقط با مدیران QC است، فقط با یک هماهنگ‌کننده،
+ * یا هر دو هم‌زمان به آن دسترسی دارند (utils/coordinatorScope، مایگریشن‌های ۰۲۸ و ۰۲۹).
  * اکیپ غیرفعال در برنامه‌ریزی، فرم پروژه و تخصیص رزرو پیشنهاد نمی‌شود؛ پروژه‌های قبلی‌اش سر جایشان می‌مانند.
  */
 export const TeamAssignmentCard: React.FC<{
   teams: InstallationTeamWithMembers[];
   coordinators: User[];
-  onUpdate: (teamId: string, patch: { coordinatorId?: string | null; active?: boolean }) => Promise<boolean>;
+  onUpdate: (teamId: string, patch: TeamAssignmentPatch) => Promise<boolean>;
 }> = ({ teams, coordinators, onUpdate }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const run = async (teamId: string, patch: { coordinatorId?: string | null; active?: boolean }) => {
+  const run = async (teamId: string, patch: TeamAssignmentPatch) => {
     setBusyId(teamId);
     try {
       await onUpdate(teamId, patch);
@@ -26,10 +37,13 @@ export const TeamAssignmentCard: React.FC<{
     }
   };
 
-  const ownerName = (id?: string | null) => {
-    if (!id) return 'مدیران QC';
+  const fallbackLabel = (team: InstallationTeamWithMembers) => {
+    const mode = getTeamManagementMode(team);
+    const id = team.coordinatorId;
+    if (!id) return mode === 'BOTH' ? 'هر دو (مدیران QC و همه هماهنگ‌کننده‌ها)' : 'فقط مدیران QC';
     const u = coordinators.find((c) => c.id === id);
-    return u ? getDisplayName(u.name) : 'هماهنگ‌کننده (غیرفعال یا حذف‌شده)';
+    const name = u ? getDisplayName(u.name) : 'هماهنگ‌کننده (غیرفعال یا حذف‌شده)';
+    return mode === 'BOTH' ? `هر دو: مدیران QC و ${name}` : `فقط ${name} (هماهنگ‌کننده)`;
   };
 
   return (
@@ -40,13 +54,12 @@ export const TeamAssignmentCard: React.FC<{
           اکیپ‌ها و مسئول برنامه‌ریزی
         </h3>
         <p className="text-xs text-ink-3 leading-6">
-          برای هر اکیپ مشخص کنید برنامه‌ریزی و QC آن با شما (مدیران QC) است یا با یک هماهنگ‌کننده. هماهنگ‌کننده فقط اکیپ‌هایی
-          را که این‌جا به او می‌دهید، و پروژه‌های همان اکیپ‌ها را، می‌بیند. اکیپ غیرفعال در برنامه‌ریزی پیشنهاد نمی‌شود.
-          اعضای هر اکیپ را در «پرسنل و اکیپ‌ها» تغییر دهید.
+          برای هر اکیپ مشخص کنید برنامه‌ریزی و QC آن فقط با شما (مدیران QC) است، فقط با یک هماهنگ‌کننده است، یا هر دو
+          هم‌زمان روی آن کار می‌کنند. در حالت «فقط هماهنگ‌کننده»، کارهای روزانه‌ی آن اکیپ فقط در کارتابل هماهنگ‌کننده دیده می‌شود.
         </p>
         {coordinators.length === 0 && (
           <p className="text-xs text-amber-700 dark:text-amber-400 font-bold">
-            هنوز کاربری با نقش «هماهنگ‌کننده» ندارید؛ همه‌ی اکیپ‌ها با مدیران QC است.
+            هنوز کاربری با نقش «هماهنگ‌کننده» ندارید؛ با انتخاب «هر دو (مدیران QC و همه هماهنگ‌کننده‌ها)» هر هماهنگ‌کننده‌ای که بعداً اضافه شود هم دسترسی خواهد داشت.
           </p>
         )}
       </div>
@@ -58,6 +71,9 @@ export const TeamAssignmentCard: React.FC<{
           {teams.map((t) => {
             const active = t.active !== false;
             const busy = busyId === t.id;
+            const selectedValue = encodeTeamAssignmentOption(t);
+            const hasUnknownCoordinator =
+              Boolean(t.coordinatorId) && !coordinators.some((c) => c.id === t.coordinatorId);
             const members = [
               ...(t.supervisor ? [`${getDisplayName(t.supervisor.name)} (سرپرست)`] : []),
               ...t.technicians.map((u) => getDisplayName(u.name)),
@@ -101,19 +117,24 @@ export const TeamAssignmentCard: React.FC<{
                 <label className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-bold text-ink-2">برنامه‌ریزی و QC با:</span>
                   <select
-                    value={t.coordinatorId || ''}
+                    value={selectedValue}
                     disabled={busy}
-                    onChange={(e) => run(t.id, { coordinatorId: e.target.value || null })}
-                    className="min-h-[40px] flex-1 min-w-[12rem] rounded-md border border-line bg-canvas px-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand"
+                    onChange={(e) => run(t.id, decodeTeamAssignmentOption(e.target.value))}
+                    className="min-h-[40px] flex-1 min-w-[14rem] rounded-md border border-line bg-canvas px-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand"
                   >
-                    <option value="">مدیران QC</option>
-                    {coordinators.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {getDisplayName(c.name)} (هماهنگ‌کننده)
-                      </option>
-                    ))}
-                    {t.coordinatorId && !coordinators.some((c) => c.id === t.coordinatorId) && (
-                      <option value={t.coordinatorId}>{ownerName(t.coordinatorId)}</option>
+                    <option value="QC_ONLY">فقط مدیران QC</option>
+                    <option value="BOTH_ALL">هر دو (مدیران QC و همه هماهنگ‌کننده‌ها)</option>
+                    {coordinators.map((c) => {
+                      const name = getDisplayName(c.name);
+                      return (
+                        <React.Fragment key={c.id}>
+                          <option value={`ONLY:${c.id}`}>فقط {name} (هماهنگ‌کننده)</option>
+                          <option value={`BOTH:${c.id}`}>هر دو: مدیران QC و {name}</option>
+                        </React.Fragment>
+                      );
+                    })}
+                    {hasUnknownCoordinator && (
+                      <option value={selectedValue}>{fallbackLabel(t)}</option>
                     )}
                   </select>
                 </label>

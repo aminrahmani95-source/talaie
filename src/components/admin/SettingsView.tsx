@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Project, SystemSettings, InstallationTeamWithMembers, User } from '../../types';
+import { Project, SystemSettings, InstallationTeamWithMembers, TeamManagementMode, User } from '../../types';
 import {
   Layers,
   Eye,
@@ -43,7 +43,10 @@ interface Props {
   /** «اکیپ‌ها و مسئول برنامه‌ریزی» (فقط مدیر QC) */
   teamsWithMembers?: InstallationTeamWithMembers[];
   coordinators?: User[];
-  onUpdateTeamAssignment?: (teamId: string, patch: { coordinatorId?: string | null; active?: boolean }) => Promise<boolean>;
+  onUpdateTeamAssignment?: (
+    teamId: string,
+    patch: { coordinatorId?: string | null; managementMode?: TeamManagementMode; active?: boolean }
+  ) => Promise<boolean>;
 }
 
 export const SettingsView: React.FC<Props> = ({

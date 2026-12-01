@@ -11,6 +11,7 @@ import {
   DailyLog,
   DailyActivityProgress,
   InstallationTeam,
+  TeamManagementMode,
   TeamMember,
   InstallationTeamWithMembers,
   ScheduleChangeRequest,
@@ -64,6 +65,7 @@ import { getDisplayName } from './utils/technicianName';
 import { reportClientError, describeError } from './utils/errorReporter';
 import {
   coordinatorTeamIds,
+  qcExcludedTeamIds,
   isProjectInScope,
   isTabAllowedForCoordinator,
   isTeamActive,
@@ -72,6 +74,7 @@ import {
   scopeTickets,
   COORDINATOR_READONLY_MESSAGE,
   COORDINATOR_TEAM_REQUIRED_MESSAGE,
+  QC_COORDINATOR_ONLY_MESSAGE,
 } from './utils/coordinatorScope';
 import { buildWarehousePatch, WarehouseAction } from './utils/warehouseStatus';
 import { autoResolveStuckPatch } from './utils/stuck';
@@ -811,6 +814,7 @@ export const App: React.FC = () => {
       if (r.schemaVersion === null || r.schemaVersion < 25) missing.push('024_personnel_repair.sql');
       if (r.schemaVersion === null || r.schemaVersion < 26) missing.push('025_server_catch_up.sql');
       if (r.schemaVersion === null || r.schemaVersion < 28) missing.push('028_coordinator_scope.sql');
+      if (r.schemaVersion === null || r.schemaVersion < 29) missing.push('029_team_shared_management.sql');
       setMissingMigrations(missing);
     });
     return () => {
@@ -818,35 +822,67 @@ export const App: React.FC = () => {
     };
   }, [currentUser?.id, currentUser?.role]);
 
-  // ---- هماهنگ‌کننده‌ی جدا: همه‌ی صفحه‌های مدیریتی فقط با اکیپ‌ها و پروژه‌های خودش ----
+  // ---- تفکیک کارهای روزانه بین مدیر QC و هماهنگ‌کننده (فقط مدیر QC / فقط هماهنگ‌کننده / هر دو) ----
   const myCoordinatorTeamIds = useMemo(() => coordinatorTeamIds(currentUser, teams), [currentUser, teams]);
-  const viewProjects = useMemo(() => scopeProjects(projects, myCoordinatorTeamIds), [projects, myCoordinatorTeamIds]);
+  const myQcExcludedTeamIds = useMemo(() => qcExcludedTeamIds(currentUser, teams), [currentUser, teams]);
+  const hasScopedDailyView = Boolean(myCoordinatorTeamIds || myQcExcludedTeamIds);
+  const viewProjects = useMemo(
+    () => scopeProjects(projects, myCoordinatorTeamIds, myQcExcludedTeamIds),
+    [projects, myCoordinatorTeamIds, myQcExcludedTeamIds]
+  );
   const viewProjectIds = useMemo(
-    () => (myCoordinatorTeamIds ? new Set(viewProjects.map((p) => p.id)) : null),
-    [myCoordinatorTeamIds, viewProjects]
+    () => (hasScopedDailyView ? new Set(viewProjects.map((p) => p.id)) : null),
+    [hasScopedDailyView, viewProjects]
   );
   const viewTickets = useMemo(() => scopeTickets(tickets, viewProjectIds), [tickets, viewProjectIds]);
   const viewMaterialRequests = useMemo(
     () => scopeMaterialRequests(materialRequests, viewProjectIds),
     [materialRequests, viewProjectIds]
   );
-  /** اکیپ‌هایی که برای برنامه‌ریزی پیشنهاد می‌شوند: فعال، و برای هماهنگ‌کننده فقط اکیپ‌های خودش */
+  /** اکیپ‌هایی که برای برنامه‌ریزی پیشنهاد می‌شوند: فعال، و مطابق محدوده‌ی این کاربر */
   const planningTeams = useMemo(
-    () => teams.filter((t) => isTeamActive(t) && (!myCoordinatorTeamIds || myCoordinatorTeamIds.has(t.id))),
-    [teams, myCoordinatorTeamIds]
+    () =>
+      teams.filter(
+        (t) =>
+          isTeamActive(t) &&
+          (!myCoordinatorTeamIds || myCoordinatorTeamIds.has(t.id)) &&
+          (!myQcExcludedTeamIds || !myQcExcludedTeamIds.has(t.id))
+      ),
+    [teams, myCoordinatorTeamIds, myQcExcludedTeamIds]
   );
   const planningTeamsWithMembers = useMemo(
-    () => teamsWithMembers.filter((t) => isTeamActive(t) && (!myCoordinatorTeamIds || myCoordinatorTeamIds.has(t.id))),
-    [teamsWithMembers, myCoordinatorTeamIds]
+    () =>
+      teamsWithMembers.filter(
+        (t) =>
+          isTeamActive(t) &&
+          (!myCoordinatorTeamIds || myCoordinatorTeamIds.has(t.id)) &&
+          (!myQcExcludedTeamIds || !myQcExcludedTeamIds.has(t.id))
+      ),
+    [teamsWithMembers, myCoordinatorTeamIds, myQcExcludedTeamIds]
   );
-  /** پرسنل قابل انتخاب در فرم: برای هماهنگ‌کننده فقط نفرات اکیپ‌های خودش */
+  /** پرسنل قابل انتخاب در فرم: برای هماهنگ‌کننده فقط نفرات اکیپ‌های خودش؛ برای مدیر QC بدون نفرات اکیپ اختصاصی هماهنگ‌کننده */
   const planningUsers = useMemo(() => {
-    if (!myCoordinatorTeamIds) return usersWithTeams;
-    const allowed = new Set(teamMembers.filter((m) => myCoordinatorTeamIds.has(m.teamId)).map((m) => m.userId));
-    return usersWithTeams.filter(
-      (u) => (u.role !== 'TECHNICIAN' && u.role !== 'LEAD_TECHNICIAN') || allowed.has(u.id)
-    );
-  }, [usersWithTeams, teamMembers, myCoordinatorTeamIds]);
+    if (myCoordinatorTeamIds) {
+      const allowed = new Set(teamMembers.filter((m) => myCoordinatorTeamIds.has(m.teamId)).map((m) => m.userId));
+      return usersWithTeams.filter(
+        (u) => (u.role !== 'TECHNICIAN' && u.role !== 'LEAD_TECHNICIAN') || allowed.has(u.id)
+      );
+    }
+    if (myQcExcludedTeamIds) {
+      const excludedOnly = new Set<string>();
+      for (const m of teamMembers) {
+        if (myQcExcludedTeamIds.has(m.teamId)) excludedOnly.add(m.userId);
+      }
+      for (const m of teamMembers) {
+        if (!myQcExcludedTeamIds.has(m.teamId)) excludedOnly.delete(m.userId);
+      }
+      if (excludedOnly.size === 0) return usersWithTeams;
+      return usersWithTeams.filter(
+        (u) => (u.role !== 'TECHNICIAN' && u.role !== 'LEAD_TECHNICIAN') || !excludedOnly.has(u.id)
+      );
+    }
+    return usersWithTeams;
+  }, [usersWithTeams, teamMembers, myCoordinatorTeamIds, myQcExcludedTeamIds]);
 
   // هماهنگ‌کننده فقط صفحه‌های خودش را دارد (پیوند قدیمی یا دکمه‌ای که به صفحه‌ی دیگر می‌برد → پیشخوان)
   useEffect(() => {
@@ -1003,6 +1039,7 @@ export const App: React.FC = () => {
 
     // هماهنگ‌کننده‌ی جدا: فقط اکیپ‌های خودش؛ انبار و متریال فقط دیدن (سرور هم همین را اجرا می‌کند، مایگریشن ۰۲۸)
     const coordIds = coordinatorTeamIds(currentUser, teams);
+    const qcExIds = qcExcludedTeamIds(currentUser, teams);
     if (coordIds && (mutation.type === 'CREATE_MATERIAL_REQUEST' || mutation.type === 'PATCH_MATERIAL_REQUEST')) {
       showToast('error', COORDINATOR_READONLY_MESSAGE);
       return false;
@@ -1015,7 +1052,7 @@ export const App: React.FC = () => {
     }
 
     // Client-side role guards: validate before pushing to outbox
-    if (currentUser.role !== 'QC_MANAGER') {
+    if (currentUser.role !== 'QC_MANAGER' || qcExIds) {
       if (mutation.type === 'PATCH_PROJECT') {
         const projectId = mutation.payload?.id || mutation.orderingKey.replace('project:', '');
         const currentProject = projectsRef.current.find((p) => p.id === projectId);
@@ -1024,6 +1061,7 @@ export const App: React.FC = () => {
           try {
             validateProjectPatchRoleGuards(currentUser, currentProject, patch, currentUser.teamId, {
               coordinatorTeamIds: coordIds,
+              qcExcludedTeamIds: qcExIds,
             });
           } catch (err: any) {
             reportClientError({
@@ -1037,13 +1075,17 @@ export const App: React.FC = () => {
           }
         }
       } else if (mutation.type === 'CREATE_PROJECT') {
-        if (currentUser.role !== 'SCHEDULING_COORDINATOR') {
+        if (currentUser.role !== 'QC_MANAGER' && currentUser.role !== 'SCHEDULING_COORDINATOR') {
           showToast('error', 'تنها مدیر ارشد QC یا مسئول هماهنگی مجاز به ثبت پروژه است.');
           return false;
         }
         const newProject = (mutation.payload?.project || mutation.payload) as Project | undefined;
         if (coordIds && !isProjectInScope(newProject, coordIds)) {
           showToast('error', COORDINATOR_TEAM_REQUIRED_MESSAGE);
+          return false;
+        }
+        if (qcExIds && !isProjectInScope(newProject, null, qcExIds)) {
+          showToast('error', QC_COORDINATOR_ONLY_MESSAGE);
           return false;
         }
       } else if (mutation.type === 'DELETE_PROJECT') {
@@ -1064,21 +1106,25 @@ export const App: React.FC = () => {
         const ticket = mutation.payload?.ticket || mutation.payload;
         const project = projectsRef.current.find((p) => p.id === ticket?.projectId);
         try {
-          validateTicketRoleGuards(currentUser, project, ticket, currentUser.teamId, { coordinatorTeamIds: coordIds });
+          validateTicketRoleGuards(currentUser, project, ticket, currentUser.teamId, {
+            coordinatorTeamIds: coordIds,
+            qcExcludedTeamIds: qcExIds,
+          });
         } catch (err: any) {
           showToast('error', err.message || 'خطای عدم دسترسی به تیکت.');
           return false;
         }
       } else if (mutation.type === 'CREATE_MATERIAL_REQUEST') {
-        const req = (mutation.payload?.request || mutation.payload) as MaterialRequest;
-        const project = projectsRef.current.find((p) => p.id === req?.projectId);
-        if (!canCreateMaterialRequest(currentUser, project)) {
-          showToast('error', 'شما دسترسی مجاز برای ثبت درخواست متریال در این پروژه را ندارید.');
-          return false;
+        if (currentUser.role !== 'QC_MANAGER') {
+          const req = (mutation.payload?.request || mutation.payload) as MaterialRequest;
+          const project = projectsRef.current.find((p) => p.id === req?.projectId);
+          if (!canCreateMaterialRequest(currentUser, project)) {
+            showToast('error', 'شما دسترسی مجاز برای ثبت درخواست متریال در این پروژه را ندارید.');
+            return false;
+          }
         }
       } else if (mutation.type === 'PATCH_MATERIAL_REQUEST') {
-        // QC_MANAGER is already bypassed above (line 541); SCHEDULING_COORDINATOR is also authorized
-        if (currentUser.role !== 'SCHEDULING_COORDINATOR') {
+        if (currentUser.role !== 'QC_MANAGER' && currentUser.role !== 'SCHEDULING_COORDINATOR') {
           const reqId = mutation.payload?.id || mutation.orderingKey.replace('material:', '');
           const original = materialRequestsRef.current.find((r) => r.id === reqId);
           const updated = mutation.payload?.patch || mutation.payload;
@@ -2447,10 +2493,10 @@ export const App: React.FC = () => {
     return { success: true };
   };
 
-  /** مسئول برنامه‌ریزی (هماهنگ‌کننده) و فعال/غیرفعال بودن اکیپ — فقط مدیر QC */
+  /** مسئول برنامه‌ریزی (هماهنگ‌کننده)، حالت مدیریت و فعال/غیرفعال بودن اکیپ — فقط مدیر QC / مدیرعامل */
   const handleUpdateTeamAssignment = async (
     teamId: string,
-    patch: { coordinatorId?: string | null; active?: boolean }
+    patch: { coordinatorId?: string | null; managementMode?: TeamManagementMode; active?: boolean }
   ): Promise<boolean> => {
     if (!currentUser || (currentUser.role !== 'QC_MANAGER' && currentUser.role !== 'CEO')) {
       showToast('error', 'فقط مدیر QC می‌تواند اکیپ‌ها را تنظیم کند.');
@@ -2468,6 +2514,7 @@ export const App: React.FC = () => {
           ? {
               ...t,
               ...(patch.coordinatorId !== undefined ? { coordinatorId: patch.coordinatorId || null } : {}),
+              ...(patch.managementMode !== undefined ? { managementMode: patch.managementMode } : {}),
               ...(patch.active !== undefined ? { active: patch.active } : {}),
               updatedAt: new Date().toISOString(),
             }
@@ -2754,10 +2801,10 @@ export const App: React.FC = () => {
     for (const t of viewTickets) if (t.status === 'OPEN') keys.add(t.projectId || t.id);
     return {
       ...base,
-      actionQueueCount: buildActionQueue(viewProjects, viewTickets, salesBookings, !myCoordinatorTeamIds).length,
+      actionQueueCount: buildActionQueue(viewProjects, viewTickets, salesBookings, !hasScopedDailyView).length,
       issuesCount: keys.size,
     };
-  }, [viewProjects, viewTickets, viewMaterialRequests, salesBookings, myCoordinatorTeamIds]);
+  }, [viewProjects, viewTickets, viewMaterialRequests, salesBookings, hasScopedDailyView]);
 
   if (authChecking) {
     return <SplashScreen />;
@@ -2895,7 +2942,7 @@ export const App: React.FC = () => {
                 {activeTab === 'control' && (
                   <OperationsControlCenter
                     currentUser={currentUser}
-                    allProjectsVisible={!isCoordinator}
+                    allProjectsVisible={!hasScopedDailyView}
                     projects={viewProjects}
                     users={usersWithTeams}
                     tickets={viewTickets}
@@ -2930,7 +2977,7 @@ export const App: React.FC = () => {
                     key={plannerFocus.nonce}
                     focusBookingId={plannerFocus.bookingId}
                     openAlertsOnMount={Boolean(plannerFocus.alerts)}
-                    allProjectsVisible={!isCoordinator}
+                    allProjectsVisible={!hasScopedDailyView}
                     projects={viewProjects}
                     users={usersWithTeams}
                     teams={planningTeamsWithMembers}
@@ -3212,14 +3259,18 @@ export const App: React.FC = () => {
               />
             );
           }
+          const isQcExcludedProject = Boolean(
+            myQcExcludedTeamIds && managed.assignedTeamId && myQcExcludedTeamIds.has(managed.assignedTeamId)
+          );
           return (
             <ProjectManagerSheet
               project={managed}
               users={usersWithTeams}
-              tickets={viewTickets}
+              tickets={isQcExcludedProject ? tickets : viewTickets}
               teams={teamsWithMembers}
               currentUser={currentUser}
-              restricted={isCoordinator}
+              restricted={isCoordinator || isQcExcludedProject}
+              readOnlyReason={isQcExcludedProject ? QC_COORDINATOR_ONLY_MESSAGE : undefined}
               isOnline={typeof navigator === 'undefined' || navigator.onLine}
               onClose={() => setManagedProjectId(null)}
               onEditInfo={(p) => handleOpenEditProject(p)}

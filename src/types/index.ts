@@ -118,6 +118,9 @@ export interface QCInspectionRecord {
   createdAt: string;
 }
 
+/** حالت مدیریت اکیپ: فقط مدیران QC، فقط هماهنگ‌کننده، یا هر دو با هم (مایگریشن ۰۲۹) */
+export type TeamManagementMode = 'QC_ONLY' | 'COORDINATOR_ONLY' | 'BOTH';
+
 // ساختار 2 اکیپ نصب (هر اکیپ: 1 سرپرست + 2 تکنسین = 6 نفر)
 export interface InstallationTeam {
   id: string;
@@ -127,8 +130,10 @@ export interface InstallationTeam {
   supervisorName?: string;
   dailyCapacityHours?: number | null; // ظرفیت کاری روزانه اکیپ به ساعت (اختیاری)
   workingDays?: number[]; // روزهای کاری مجاز در هفته (0=یکشنبه تا 6=شنبه)
-  /** هماهنگ‌کننده‌ای که برنامه‌ریزی این اکیپ با اوست (خالی = مدیران QC) — مایگریشن ۰۲۸ */
+  /** هماهنگ‌کننده‌ای که برنامه‌ریزی این اکیپ با اوست (خالی = مدیران QC یا همه‌ی هماهنگ‌کننده‌ها در حالت BOTH) — مایگریشن ۰۲۸/۰۲۹ */
   coordinatorId?: string | null;
+  /** حالت مدیریت: فقط مدیران QC، فقط هماهنگ‌کننده، یا هر دو با هم */
+  managementMode?: TeamManagementMode;
   /** اکیپ غیرفعال در برنامه‌ریزی و تخصیص پیشنهاد نمی‌شود (پیش‌فرض: فعال) */
   active?: boolean;
   createdAt: string;

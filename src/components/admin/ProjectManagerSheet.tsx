@@ -96,6 +96,8 @@ export interface ProjectManagerSheetProps {
    * برگرداندن مرحله، بازنشانی، تغییر دستی وضعیت، انتقال اکیپ و حذف عکس/گزارش برایش نیست.
    */
   restricted?: boolean;
+  /** وقتی پروژه متعلق به اکیپ اختصاصی هماهنگ‌کننده است، مدیر QC فقط می‌تواند ببیند یا حذف کند */
+  readOnlyReason?: string;
 }
 
 const sectionCls =
@@ -128,6 +130,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
   onOpenStuck,
   onOpenQc,
   restricted = false,
+  readOnlyReason,
 }) => {
   const [tab, setTab] = useState<TabId>(initialTab);
   const [reason, setReason] = useState('');
@@ -323,11 +326,11 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
   // ----------------------------------------------------------------- tabs
   const next = getNextStep(project);
   const nextAction =
-    next.action === 'EDIT'
+    next.action === 'EDIT' && !readOnlyReason
       ? () => onEditInfo(project)
-      : next.action === 'QC' && onOpenQc
+      : next.action === 'QC' && onOpenQc && !readOnlyReason
         ? () => onOpenQc(project)
-        : next.action === 'STUCK' && onOpenStuck
+        : next.action === 'STUCK' && onOpenStuck && !readOnlyReason
           ? () => onOpenStuck(project)
           : next.action === 'CERT' && project.qcStatus === 'APPROVED'
             ? () => onOpenCertificate(project)
@@ -390,9 +393,11 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
         <Row label="تیکت‌ها">{toPersianDigits(projectTickets.length)}</Row>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button icon={<Pencil className="w-4 h-4" />} onClick={() => onEditInfo(project)}>
-          ویرایش اطلاعات، تاریخ و اکیپ
-        </Button>
+        {!readOnlyReason && (
+          <Button icon={<Pencil className="w-4 h-4" />} onClick={() => onEditInfo(project)}>
+            ویرایش اطلاعات، تاریخ و اکیپ
+          </Button>
+        )}
         {project.proposalImages?.length > 0 && (
           <Button variant="secondary" onClick={() => onViewProposal(project)}>
             پروپوزال
@@ -406,7 +411,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
           <div className="flex items-center gap-2 font-bold text-sm">
             <Layers className="w-4 h-4 text-brand-ink" /> اقلام اجرایی طرح و پیشرفت واقعی
           </div>
-          {isQcManager && (
+          {isQcManager && !readOnlyReason && (
             <Button
               variant="secondary"
               size="sm"
@@ -1245,15 +1250,17 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
             </div>
           </div>
         )}
-        <textarea rows={3} className={inputCls} value={notesDraft} onChange={(e) => setNotesDraft(e.target.value)} placeholder="یادداشت اتمام کار" />
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={busy || notesDraft === (project.completionNotes || '')}
-          onClick={() => run({ completionNotes: notesDraft.trim() || null }, 'گزارش اتمام کار ذخیره شد.', 'ویرایش گزارش اتمام کار')}
-        >
-          ذخیره‌ی گزارش
-        </Button>
+        <textarea rows={3} readOnly={Boolean(readOnlyReason)} className={inputCls} value={notesDraft} onChange={(e) => setNotesDraft(e.target.value)} placeholder="یادداشت اتمام کار" />
+        {!readOnlyReason && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy || notesDraft === (project.completionNotes || '')}
+            onClick={() => run({ completionNotes: notesDraft.trim() || null }, 'گزارش اتمام کار ذخیره شد.', 'ویرایش گزارش اتمام کار')}
+          >
+            ذخیره‌ی گزارش
+          </Button>
+        )}
         {photoError && <p className="text-xs text-amber-700 dark:text-amber-300">{photoError}</p>}
         {photoGroup('beforePhotos', 'عکس‌های قبل از نصب', true)}
         {photoGroup('afterPhotos', 'عکس‌های بعد از نصب', true)}
@@ -1407,6 +1414,11 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
         deletePanel
       ) : (
         <div className="space-y-4">
+          {readOnlyReason && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs font-bold text-amber-800 dark:text-amber-300 leading-6">
+              {readOnlyReason}
+            </div>
+          )}
           <SegmentedControl<TabId>
             ariaLabel="بخش‌های مدیریت پروژه"
             value={tab}

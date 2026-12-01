@@ -1,4 +1,4 @@
-import { COORDINATOR_SCOPE_MESSAGE, COORDINATOR_TEAM_REQUIRED_MESSAGE } from './coordinatorScope';
+import { COORDINATOR_SCOPE_MESSAGE, COORDINATOR_TEAM_REQUIRED_MESSAGE, QC_COORDINATOR_ONLY_MESSAGE } from './coordinatorScope';
 import { CREW_LEAD_ONLY_MESSAGE, isProjectSupervisor } from './crew';
 import { Project, ProjectStatus, Ticket, User, QCDefect } from '../types';
 import { PermanentError } from './offlineQueue';
@@ -253,8 +253,8 @@ export function validateProjectPatchRoleGuards(
   project: Project,
   patch: Record<string, any>,
   userTeamId?: string,
-  /** اکیپ‌های هماهنگ‌کننده (برای بقیه‌ی نقش‌ها خالی) — utils/coordinatorScope */
-  scope?: { coordinatorTeamIds?: Set<string> | null }
+  /** محدوده‌ی اکیپ‌ها (برای هماهنگ‌کننده و اکیپ‌های اختصاصی او) — utils/coordinatorScope */
+  scope?: { coordinatorTeamIds?: Set<string> | null; qcExcludedTeamIds?: Set<string> | null }
 ): void {
   // هماهنگ‌کننده‌ی جدا فقط پروژه‌های اکیپ‌های خودش را تغییر می‌دهد و فقط به همان اکیپ‌ها می‌سپارد
   if (user.role === 'SCHEDULING_COORDINATOR' && scope?.coordinatorTeamIds) {
@@ -264,6 +264,16 @@ export function validateProjectPatchRoleGuards(
     }
     if (patch.assignedTeamId !== undefined && (!patch.assignedTeamId || !ids.has(patch.assignedTeamId))) {
       throw new PermanentError(COORDINATOR_TEAM_REQUIRED_MESSAGE);
+    }
+  }
+  // در حالت «فقط هماهنگ‌کننده»، مدیر QC کارهای روزانه و QC آن اکیپ را تغییر نمی‌دهد
+  if (user.role === 'QC_MANAGER' && scope?.qcExcludedTeamIds) {
+    const ex = scope.qcExcludedTeamIds;
+    if (project.assignedTeamId && ex.has(project.assignedTeamId)) {
+      throw new PermanentError(QC_COORDINATOR_ONLY_MESSAGE);
+    }
+    if (patch.assignedTeamId && ex.has(patch.assignedTeamId)) {
+      throw new PermanentError(QC_COORDINATOR_ONLY_MESSAGE);
     }
   }
   // تأیید و رد QC: مدیر QC، و هماهنگ‌کننده برای پروژه‌های اکیپ‌های خودش (محدوده در بالا بررسی شد)
@@ -665,9 +675,17 @@ export function validateTicketRoleGuards(
   project: Project | undefined,
   ticket: Partial<Ticket>,
   userTeamId?: string,
-  scope?: { coordinatorTeamIds?: Set<string> | null }
+  scope?: { coordinatorTeamIds?: Set<string> | null; qcExcludedTeamIds?: Set<string> | null }
 ): void {
   if (user.role === 'QC_MANAGER') {
+    if (
+      scope?.qcExcludedTeamIds &&
+      ticket?.assignedRole !== 'WAREHOUSE' &&
+      project?.assignedTeamId &&
+      scope.qcExcludedTeamIds.has(project.assignedTeamId)
+    ) {
+      throw new PermanentError(QC_COORDINATOR_ONLY_MESSAGE);
+    }
     return;
   }
 

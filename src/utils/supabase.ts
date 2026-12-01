@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient, User as SupabaseAuthUser } from '@supabase/supabase-js';
-import { Project, Ticket, User, SystemSettings, PersonnelEvaluation, ProjectAuditRecord, InstallationTeam, TeamMember, MaterialRequest } from '../types';
+import { Project, Ticket, User, SystemSettings, PersonnelEvaluation, ProjectAuditRecord, InstallationTeam, TeamManagementMode, TeamMember, MaterialRequest } from '../types';
 import { toEnglishDigits } from './jalali';
 import { Outbox, OutboxOperation, PendingUpload, PermanentError } from './offlineQueue';
 import { configureErrorReporter, reportClientError, describeError, ClientErrorRow, ErrorSendResult } from './errorReporter';
@@ -627,11 +627,17 @@ export const SupabaseSyncService = {
       throw new Error('عدم دسترسی به کلاینت Supabase.');
     }
 
-    // ستون‌های مسئول برنامه‌ریزی و فعال/غیرفعال از مایگریشن ۰۲۸؛ اگر هنوز اجرا نشده، بدون آن‌ها
+    // ستون‌های مسئول برنامه‌ریزی، حالت مدیریت (۰۲۹) و فعال/غیرفعال (۰۲۸)؛ در صورت اجرا نشدن، fallback مرحله‌ای
     let res: any = await client
       .from('installation_teams')
-      .select('id, name, code, supervisor_id, daily_capacity_hours, coordinator_id, active, created_at, updated_at')
+      .select('id, name, code, supervisor_id, daily_capacity_hours, coordinator_id, management_mode, active, created_at, updated_at')
       .order('code');
+    if (res.error && /management_mode|42703/.test(`${res.error.code} ${res.error.message}`)) {
+      res = await client
+        .from('installation_teams')
+        .select('id, name, code, supervisor_id, daily_capacity_hours, coordinator_id, active, created_at, updated_at')
+        .order('code');
+    }
     if (res.error && /coordinator_id|active|42703/.test(`${res.error.code} ${res.error.message}`)) {
       res = await client
         .from('installation_teams')
@@ -652,6 +658,14 @@ export const SupabaseSyncService = {
       code: t.code,
       supervisorId: t.supervisor_id || undefined,
       coordinatorId: t.coordinator_id ?? null,
+      managementMode:
+        t.management_mode === 'QC_ONLY' ||
+        t.management_mode === 'COORDINATOR_ONLY' ||
+        t.management_mode === 'BOTH'
+          ? (t.management_mode as TeamManagementMode)
+          : t.coordinator_id
+            ? 'BOTH'
+            : 'QC_ONLY',
       active: t.active !== false,
       dailyCapacityHours:
         t.daily_capacity_hours !== null && t.daily_capacity_hours !== undefined
@@ -662,15 +676,22 @@ export const SupabaseSyncService = {
     }));
   },
 
-  /** مسئول برنامه‌ریزی و فعال/غیرفعال بودن اکیپ (فقط مدیر QC؛ مایگریشن ۰۲۸) */
-  async updateTeamAssignment(teamId: string, patch: { coordinatorId?: string | null; active?: boolean }): Promise<void> {
+  /** مسئول برنامه‌ریزی، حالت مدیریت و فعال/غیرفعال بودن اکیپ (فقط مدیر QC؛ مایگریشن‌های ۰۲۸ و ۰۲۹) */
+  async updateTeamAssignment(
+    teamId: string,
+    patch: { coordinatorId?: string | null; managementMode?: TeamManagementMode; active?: boolean }
+  ): Promise<void> {
     const client = this.getClient();
     if (!client) throw new Error('اتصال به سرور برقرار نیست.');
     const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (patch.coordinatorId !== undefined) row.coordinator_id = patch.coordinatorId || null;
+    if (patch.managementMode !== undefined) row.management_mode = patch.managementMode;
     if (patch.active !== undefined) row.active = patch.active;
     const { error } = await client.from('installation_teams').update(row).eq('id', teamId);
     if (error) {
+      if (/management_mode/.test(`${error.message}`)) {
+        throw new Error('برای این کار، اول فایل 029_team_shared_management.sql باید در Supabase اجرا شود.');
+      }
       if (/coordinator_id|active|42703/.test(`${error.code} ${error.message}`)) {
         throw new Error('برای این کار، اول فایل 028_coordinator_scope.sql باید در Supabase اجرا شود.');
       }
