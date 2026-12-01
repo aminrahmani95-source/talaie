@@ -32,6 +32,18 @@ function isMissingTableError(error: any): boolean {
   return code === '42P01' || code === 'PGRST205' || code === 'PGRST202' || msg.includes('does not exist') || msg.includes('could not find the table');
 }
 
+/** تشخیص دقیق نبودِ تابع در سرور (بدون اشتباه گرفتن خطای 42501 «permission denied for function ...») */
+export function isMissingRpcFunctionError(error: any): boolean {
+  const code = String(error?.code || '');
+  if (code === '42501' || code === 'P0001') return false;
+  if (code === '42883' || code === 'PGRST202') return true;
+  const msg = String(error?.message || '').toLowerCase();
+  return (
+    msg.includes('could not find the function') ||
+    /function\s+[^\n]+\s+does not exist/i.test(msg)
+  );
+}
+
 export const STORAGE_UPLOAD_RETRY_DELAYS_MS = [1200, 2500] as const;
 
 function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
@@ -1773,7 +1785,7 @@ export const SupabaseSyncService = {
         });
 
         if (rpcError) {
-          if (rpcError.code === '42883' || rpcError.message.includes('function') || rpcError.message.includes('does not exist')) {
+          if (isMissingRpcFunctionError(rpcError)) {
             const err = new Error('تابع ثبت درخواست متریال در سرور در انتظار اجرای مایگریشن 014 است.');
             (err as any).code = 'FEATURE_NOT_IMPLEMENTED_ON_SERVER';
             (err as any).isExpectedOffline = true;
@@ -1797,7 +1809,7 @@ export const SupabaseSyncService = {
         });
 
         if (rpcError) {
-          if (rpcError.code === '42883' || rpcError.message.includes('function') || rpcError.message.includes('does not exist')) {
+          if (isMissingRpcFunctionError(rpcError)) {
             const err = new Error('تابع به‌روزرسانی درخواست متریال در سرور در انتظار اجرای مایگریشن 014 است.');
             (err as any).code = 'FEATURE_NOT_IMPLEMENTED_ON_SERVER';
             (err as any).isExpectedOffline = true;

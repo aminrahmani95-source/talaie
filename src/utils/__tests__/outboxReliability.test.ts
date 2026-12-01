@@ -6,7 +6,7 @@ import {
   openDb,
   resetProcessingStateForTesting,
 } from '../offlineQueue';
-import { uploadStorageObjectWithRetry } from '../supabase';
+import { isMissingRpcFunctionError, uploadStorageObjectWithRetry } from '../supabase';
 import {
   __resetErrorReporterForTests,
   configureErrorReporter,
@@ -452,5 +452,28 @@ describe('Outbox & Upload Production Reliability Fixes', () => {
     expect(attempts).toBe(2);
     expect(await Outbox.getPendingCount('user-tech-1')).toBe(0);
     expect(await Outbox.getFailedCount('user-tech-1')).toBe(0);
+  });
+
+  it('does not misclassify 42501 ("permission denied for function ...") as missing migration 014', () => {
+    expect(
+      isMissingRpcFunctionError({
+        code: '42501',
+        message: 'permission denied for function patch_material_request',
+      })
+    ).toBe(false);
+
+    expect(
+      isMissingRpcFunctionError({
+        code: '42883',
+        message: 'function public.patch_material_request(text, jsonb) does not exist',
+      })
+    ).toBe(true);
+
+    expect(
+      isMissingRpcFunctionError({
+        code: 'PGRST202',
+        message: 'Could not find the function public.patch_material_request in the schema cache',
+      })
+    ).toBe(true);
   });
 });
