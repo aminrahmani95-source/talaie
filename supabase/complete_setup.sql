@@ -2878,7 +2878,7 @@ begin
            coalesce((v_old_d->>'receivedAtSiteConfirmed')::boolean, false) = false then
 
           -- دریافت نام کاربر احرازشده از جدول profiles (بدون اتکا به فیلدهای کلاینت)
-          select full_name into v_user_name
+          select name into v_user_name
           from public.profiles
           where public.profiles.id = auth.uid();
 
@@ -4605,7 +4605,7 @@ begin
            coalesce((v_old_d->>'receivedAtSiteConfirmed')::boolean, false) = false then
 
           -- دریافت نام کاربر احرازشده از جدول profiles (بدون اتکا به فیلدهای کلاینت)
-          select full_name into v_user_name
+          select name into v_user_name
           from public.profiles
           where public.profiles.id = auth.uid();
 
