@@ -101,7 +101,7 @@ grant execute on function public.talaie_qc_owns_team(jsonb) to authenticated;
 grant execute on function public.talaie_can_qc(jsonb) to authenticated;
 grant execute on function public.talaie_qc_can_touch_ticket(jsonb) to authenticated;
 
--- ۳. اطمینان از به‌روز بودن patch_project (با $$ استاندارد) -------------------------
+-- ۳. اطمینان از به‌روز بودن patch_project ------------------------------------------
 do $$
 declare
   fn regprocedure := to_regprocedure('public.patch_project(text, jsonb)');
