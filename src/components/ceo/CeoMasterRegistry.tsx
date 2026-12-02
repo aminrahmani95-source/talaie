@@ -1,7 +1,7 @@
 import { isStuckOpen } from '../../utils/navCounts';
 import React, { useState, useMemo } from 'react';
 import { formatProductCounts, projectProductCounts } from '../../utils/productCounts';
-import { Project, User, ProjectAuditRecord } from '../../types';
+import { InstallationTeam, Project, User, ProjectAuditRecord } from '../../types';
 import {
   FileCheck2,
   Search,
@@ -18,8 +18,10 @@ import {
   Check,
   FileText,
   Lock,
+  CalendarPlus,
 } from 'lucide-react';
 import { toPersianDigits, getTodayPersianString, formatJalali } from '../../utils/jalali';
+import { canUserStartContinuationPhase, getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
 import { ProjectPassportPrint } from '../common/ProjectPassportPrint';
 import { ProjectDossierModal } from './ProjectDossierModal';
 import { triggerToast } from '../Toast';
@@ -28,7 +30,9 @@ interface Props {
   currentUser: User;
   projects: Project[];
   users?: User[];
+  teams?: InstallationTeam[];
   fetchAudit?: (projectId: string) => Promise<ProjectAuditRecord[]>;
+  onStartContinuationPhase?: (project: Project) => void;
 }
 
 // Access guard lives in a thin wrapper so the inner component can call hooks unconditionally
@@ -49,7 +53,14 @@ export const CeoMasterRegistry: React.FC<Props> = (props) => {
   return <CeoMasterRegistryContent {...props} />;
 };
 
-const CeoMasterRegistryContent: React.FC<Props> = ({ currentUser, projects, users = [], fetchAudit }) => {
+const CeoMasterRegistryContent: React.FC<Props> = ({
+  currentUser,
+  projects,
+  users = [],
+  teams = [],
+  fetchAudit,
+  onStartContinuationPhase,
+}) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'IN_PROGRESS' | 'SCHEDULED' | 'STUCK'>('ALL');
   const [printingProject, setPrintingProject] = useState<Project | null>(null);
@@ -353,6 +364,11 @@ const CeoMasterRegistryContent: React.FC<Props> = ({ currentUser, projects, user
                       <span className="font-mono text-xs font-black bg-canvas text-brand-ink border border-line-strong px-2.5 py-0.5 rounded">
                         {p.code}
                       </span>
+                      {getProjectTotalPhases(p) > 1 && (
+                        <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-brand-soft text-brand-ink border border-brand/30">
+                          مرحله {toPersianDigits(getProjectPhaseNumber(p))} از {toPersianDigits(getProjectTotalPhases(p))}
+                        </span>
+                      )}
                       {p.isForceMajeure && (
                         <span className="flex items-center gap-1 text-[12px] bg-rose-500/20 text-rose-300 font-bold px-2 py-0.5 rounded border border-rose-500/30">
                           <Flame className="w-3 h-3 text-rose-400" />
@@ -386,6 +402,18 @@ const CeoMasterRegistryContent: React.FC<Props> = ({ currentUser, projects, user
                        isStuck ? 'متوقف در کارگاه ⚠️' :
                        isInProgress ? 'در حال نصب' : 'زمان‌بندی‌شده'}
                     </span>
+
+                    {/* Continue in daily schedule (only for completed & QC-approved projects) */}
+                    {onStartContinuationPhase && canUserStartContinuationPhase(currentUser, p, teams) && (
+                      <button
+                        type="button"
+                        onClick={() => onStartContinuationPhase(p)}
+                        className="px-3.5 py-1.5 bg-brand-soft hover:bg-brand text-brand-ink hover:text-on-brand border border-brand/30 rounded-xl text-xs font-black flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                        <span>ادامه در برنامه روزانه</span>
+                      </button>
+                    )}
 
                     {/* Dossier & Documents Button */}
                     <button

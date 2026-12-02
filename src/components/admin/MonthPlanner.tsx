@@ -50,6 +50,7 @@ import { AssignSalesBookingModal } from './AssignSalesBookingModal';
 import { triggerToast } from '../Toast';
 import { SalesProjectBooking } from '../../types';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
 
 interface Props {
   projects: Project[];
@@ -650,9 +651,16 @@ export const MonthPlanner: React.FC<Props> = ({
                                   className="p-2 rounded-md border border-line bg-sunken hover:border-brand transition cursor-pointer text-xs space-y-1 shadow-none group"
                                 >
                                   <div className="flex items-center justify-between text-[12px]">
-                                    <span className="font-mono font-bold text-brand-ink">
-                                      {p.code}
-                                    </span>
+                                    <div className="flex items-center gap-1">
+                                      <span className="font-mono font-bold text-brand-ink">
+                                        {p.code}
+                                      </span>
+                                      {getProjectTotalPhases(p) > 1 && (
+                                        <span className="text-[10px] font-black px-1 py-0.5 rounded bg-brand-soft text-brand-ink">
+                                          م{toPersianDigits(getProjectPhaseNumber(p))}
+                                        </span>
+                                      )}
+                                    </div>
                                     <StatusPill status={p.status} qcStatus={p.qcStatus} size="sm" />
                                   </div>
                                   <div className="font-semibold text-ink truncate">
@@ -803,9 +811,16 @@ export const MonthPlanner: React.FC<Props> = ({
                           aria-label={`پرونده‌ی ${proj.code} ${proj.title}`}
                         >
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-mono font-bold text-xs bg-raised text-brand-soft px-2 py-0.5 rounded">
-                            {proj.code}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-bold text-xs bg-raised text-brand-soft px-2 py-0.5 rounded">
+                              {proj.code}
+                            </span>
+                            {getProjectTotalPhases(proj) > 1 && (
+                              <span className="text-[11px] font-black px-1.5 py-0.5 rounded bg-brand-soft text-brand-ink border border-brand/30">
+                                مرحله {toPersianDigits(getProjectPhaseNumber(proj))}
+                              </span>
+                            )}
+                          </div>
                           <StatusPill status={proj.status} qcStatus={proj.qcStatus} size="sm" />
                         </div>
 

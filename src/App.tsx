@@ -117,6 +117,7 @@ import {
   ReportStuckModal,
   DailyLogModal,
   ProjectManagerSheet,
+  ContinuationPhaseModal,
 } from './app/lazyScreens';
 
 // Re-exported for backward compatibility (tests import it from App)
@@ -963,6 +964,7 @@ export const App: React.FC = () => {
   const [stuckModalProject, setStuckModalProject] = useState<Project | null>(null);
   const [dailyLogModalProject, setDailyLogModalProject] = useState<Project | null>(null);
   const [managedProjectId, setManagedProjectId] = useState<string | null>(null);
+  const [continuationModalProject, setContinuationModalProject] = useState<Project | null>(null);
   const [selectedQcProjectId, setSelectedQcProjectId] = useState<string | null>(null);
 
   // Modern Toast notification system
@@ -1509,6 +1511,7 @@ export const App: React.FC = () => {
             startedAt: nowIso,
             byUserId: currentUser.id,
             byUserName: currentUser.name,
+            phaseNumber: current.currentPhase && current.currentPhase > 1 ? current.currentPhase : 1,
           },
         ];
       }
@@ -1593,6 +1596,10 @@ export const App: React.FC = () => {
                 : { supervisorConfirmed: false }),
               byUserId: currentUser.id,
               byUserName: currentUser.name,
+              phaseNumber:
+                completionModalProject.currentPhase && completionModalProject.currentPhase > 1
+                  ? completionModalProject.currentPhase
+                  : 1,
               createdAt: nowIso,
             },
           ]
@@ -1718,6 +1725,7 @@ export const App: React.FC = () => {
       supervisorConfirmedAt: isSupervisor ? nowIso : undefined,
       byUserId: currentUser.id,
       byUserName: currentUser.name,
+      phaseNumber: project.currentPhase && project.currentPhase > 1 ? project.currentPhase : 1,
       createdAt: nowIso,
     };
 
@@ -1830,6 +1838,7 @@ export const App: React.FC = () => {
     const incidentWithPrevious: StuckIncident = {
       ...incident,
       previousStatus,
+      phaseNumber: current?.currentPhase && current.currentPhase > 1 ? current.currentPhase : 1,
     };
 
     // Append to stuckIncidents array while keeping stuckIncident for backward compatibility
@@ -2995,6 +3004,7 @@ export const App: React.FC = () => {
                     onOpenCertificate={(p) => setCertificateModalProject(p)}
                     onOpenEvaluation={isCoordinator ? undefined : (p) => setEvaluationProject(p)}
                     onManageProject={(p) => setManagedProjectId(p.id)}
+                    onStartContinuationPhase={isQcManager || isCoordinator ? (p) => setContinuationModalProject(p) : undefined}
                     autoOpenDetail={qcAutoOpen}
                   />
                 )}
@@ -3021,11 +3031,13 @@ export const App: React.FC = () => {
                     currentUser={currentUser}
                     projects={projects}
                     users={usersWithTeams}
+                    teams={teams}
                     tickets={tickets}
                     materialRequests={materialRequests}
                     canSeeRegistry={isQcManager || isCeo}
                     fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
                     onOpenProject={(p) => setManagedProjectId(p.id)}
+                    onStartContinuationPhase={isQcManager || isCoordinator ? (p) => setContinuationModalProject(p) : undefined}
                   />
                 )}
 
@@ -3265,6 +3277,11 @@ export const App: React.FC = () => {
               onDeleteProject={isCeo || isQcManager ? handleManagerDelete : undefined}
               onOpenCertificate={(p) => setCertificateModalProject(p)}
               onViewProposal={(p) => setProposalModalProject(p)}
+              onStartContinuationPhase={
+                isQcManager || isCoordinator
+                  ? (p) => setContinuationModalProject(p)
+                  : undefined
+              }
               fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
               onOpenStuck={
                 isCeo
@@ -3295,6 +3312,24 @@ export const App: React.FC = () => {
             isOpen={!!dailyLogModalProject}
             onClose={() => setDailyLogModalProject(null)}
             onSubmit={handleEndDailyWork}
+          />
+        )}
+
+        {continuationModalProject && currentUser && (
+          <ContinuationPhaseModal
+            project={continuationModalProject}
+            users={planningUsers}
+            teams={planningTeams}
+            teamMembers={teamMembers}
+            settings={settings}
+            projects={viewProjects}
+            currentUser={currentUser}
+            onClose={() => setContinuationModalProject(null)}
+            onConfirm={async (projectId, patch, successMsg) => {
+              await handleManagerPatch(projectId, patch, successMsg);
+              setContinuationModalProject(null);
+              setManagedProjectId(null);
+            }}
           />
         )}
 

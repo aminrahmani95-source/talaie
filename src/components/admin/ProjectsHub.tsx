@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, FileCheck2 } from 'lucide-react';
-import type { MaterialRequest, Project, ProjectAuditRecord, Ticket, User } from '../../types';
+import type { InstallationTeam, MaterialRequest, Project, ProjectAuditRecord, Ticket, User } from '../../types';
 import { ProjectsReport } from './ProjectsReport';
 import { CeoMasterRegistry } from '../ceo/CeoMasterRegistry';
 import { computeSlaMetrics } from '../../utils/sla';
 import { toPersianDigits } from '../../utils/jalali';
+import { canUserStartContinuationPhase } from '../../utils/workPhases';
 
 type HubTab = 'report' | 'registry';
 
@@ -16,13 +17,26 @@ export const ProjectsHub: React.FC<{
   currentUser: User;
   projects: Project[];
   users: User[];
+  teams?: InstallationTeam[];
   tickets: Ticket[];
   materialRequests: MaterialRequest[];
   /** فقط مدیر QC و مدیرعامل شناسنامه‌ی رسمی را می‌بینند */
   canSeeRegistry: boolean;
   fetchAudit: (projectId: string) => Promise<ProjectAuditRecord[]>;
   onOpenProject: (project: Project) => void;
-}> = ({ currentUser, projects, users, tickets, materialRequests, canSeeRegistry, fetchAudit, onOpenProject }) => {
+  onStartContinuationPhase?: (project: Project) => void;
+}> = ({
+  currentUser,
+  projects,
+  users,
+  teams = [],
+  tickets,
+  materialRequests,
+  canSeeRegistry,
+  fetchAudit,
+  onOpenProject,
+  onStartContinuationPhase,
+}) => {
   const [tab, setTab] = useState<HubTab>('report');
 
   const kpis = useMemo(() => {
@@ -75,7 +89,16 @@ export const ProjectsHub: React.FC<{
 
       {tab === 'report' || !canSeeRegistry ? (
         <>
-          <ProjectsReport projects={projects} onOpenProject={onOpenProject} />
+          <ProjectsReport
+            projects={projects}
+            onOpenProject={onOpenProject}
+            canContinueProject={
+              onStartContinuationPhase
+                ? (p) => canUserStartContinuationPhase(currentUser, p, teams)
+                : undefined
+            }
+            onStartContinuationPhase={onStartContinuationPhase}
+          />
           <section className="bg-surface rounded-xl border border-line p-3 sm:p-4">
             <h3 className="text-sm font-black text-ink mb-3">شاخص‌های کلی (همه‌ی زمان‌ها)</h3>
             <div className="grid grid-cols-2 @min-[700px]:grid-cols-3 gap-2">
@@ -89,7 +112,14 @@ export const ProjectsHub: React.FC<{
           </section>
         </>
       ) : (
-        <CeoMasterRegistry currentUser={currentUser} projects={projects} users={users} fetchAudit={fetchAudit} />
+        <CeoMasterRegistry
+          currentUser={currentUser}
+          projects={projects}
+          users={users}
+          teams={teams}
+          fetchAudit={fetchAudit}
+          onStartContinuationPhase={onStartContinuationPhase}
+        />
       )}
     </div>
   );

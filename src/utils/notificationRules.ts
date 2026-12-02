@@ -70,7 +70,18 @@ export function computeNotificationEvents(
       const mineNow = isProjectMine(p, user);
       const mineBefore = before ? isProjectMine(before, user) : false;
       const active = p.status !== 'COMPLETED' && p.status !== 'CANCELLED';
-      if (mineNow && active && !mineBefore && p.scheduledDate) {
+      const isNewContinuationPhase =
+        Boolean(before && before.status === 'COMPLETED' && (p.currentPhase || 1) > (before.currentPhase || 1));
+
+      if (mineNow && active && isNewContinuationPhase && p.scheduledDate) {
+        events.push({
+          id: `phase:${p.id}:${p.currentPhase}:${p.scheduledDate}`,
+          entityKey: key,
+          title: `ادامه کار (مرحله ${p.currentPhase || 2})`,
+          body: `${label(p)} — ${formatJalali(p.scheduledDate)}`,
+          urgent: true,
+        });
+      } else if (mineNow && active && !mineBefore && p.scheduledDate) {
         events.push({
           id: `mission:${p.id}:${p.scheduledDate}`,
           entityKey: key,

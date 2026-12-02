@@ -23,7 +23,9 @@ import {
   ArrowRightLeft,
   ImagePlus,
   Maximize2,
+  CalendarPlus,
 } from 'lucide-react';
+import { canUserStartContinuationPhase, getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { movePhotoBetweenGroups, PHOTO_GROUP_LABEL } from '../../utils/photoGroups';
 import { Project, ProjectAuditRecord, ProjectStatus, QCStatus, Ticket, User, InstallationTeam } from '../../types';
@@ -91,6 +93,8 @@ export interface ProjectManagerSheetProps {
   /** «قدم بعدی»: رفتن به رفع توقف یا بررسی QC همین پروژه */
   onOpenStuck?: (project: Project) => void;
   onOpenQc?: (project: Project) => void;
+  /** افزودن مرحله جدید پس از اتمام و تأیید QC */
+  onStartContinuationPhase?: (project: Project) => void;
   /**
    * هماهنگ‌کننده‌ی جدا: فقط اطلاعات، برنامه‌ریزی (ویرایش در فرم)، QC و موانع.
    * برگرداندن مرحله، بازنشانی، تغییر دستی وضعیت، انتقال اکیپ و حذف عکس/گزارش برایش نیست.
@@ -129,6 +133,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
   initialTab = 'info',
   onOpenStuck,
   onOpenQc,
+  onStartContinuationPhase,
   restricted = false,
   readOnlyReason,
 }) => {
@@ -396,6 +401,15 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
         {!readOnlyReason && (
           <Button icon={<Pencil className="w-4 h-4" />} onClick={() => onEditInfo(project)}>
             ویرایش اطلاعات، تاریخ و اکیپ
+          </Button>
+        )}
+        {onStartContinuationPhase && !readOnlyReason && canUserStartContinuationPhase(currentUser, project, teams) && (
+          <Button
+            variant="secondary"
+            icon={<CalendarPlus className="w-4 h-4 text-brand-ink" />}
+            onClick={() => onStartContinuationPhase(project)}
+          >
+            ادامه در برنامه روزانه (مرحله {toPersianDigits(getProjectPhaseNumber(project) + 1)})
           </Button>
         )}
         {project.proposalImages?.length > 0 && (
@@ -1299,6 +1313,46 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
           گواهی تحویل
         </Button>
       )}
+
+      {(project.workPhases || []).length > 0 && (
+        <div className={sectionCls}>
+          <div className="flex items-center gap-2 font-bold text-sm">
+            <Layers className="w-4 h-4 text-brand-ink" /> سوابق مراحل قبلی ({toPersianDigits((project.workPhases || []).length)} مرحله بایگانی‌شده)
+          </div>
+          <div className="space-y-3">
+            {(project.workPhases || []).map((ph) => {
+              const phAfter = [...(ph.afterPhotos || []), ...(ph.completionPhotos || [])].filter(Boolean);
+              return (
+                <div key={ph.phaseNumber} className="rounded-lg border border-line bg-canvas p-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-black text-brand-ink">مرحله {toPersianDigits(ph.phaseNumber)}</span>
+                    <span className="text-ink-2">
+                      {ph.assignedTeamName || '—'} · {formatJalali(ph.completedAt || ph.scheduledDate)}
+                      {ph.qcScore ? ` · QC: ${toPersianDigits(ph.qcScore)}/5` : ''}
+                    </span>
+                  </div>
+                  {ph.phaseNotes && <p className="text-ink font-medium">{ph.phaseNotes}</p>}
+                  {ph.completionNotes && <p className="text-ink-2">{ph.completionNotes}</p>}
+                  {(ph.beforePhotos?.length || 0) + phAfter.length > 0 && (
+                    <div className="grid grid-cols-4 gap-2 pt-1">
+                      {[...(ph.beforePhotos || []), ...phAfter].map((src, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => setViewPhoto(src)}
+                          className="rounded-lg overflow-hidden border border-line cursor-pointer"
+                        >
+                          <CloudImage src={src} alt={`مرحله ${ph.phaseNumber}`} className="w-full aspect-square object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -1398,7 +1452,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
       isOpen
       onClose={onClose}
       title="مدیریت پروژه"
-      subtitle={`${project.code} — ${project.title}`}
+      subtitle={`${project.code}${getProjectTotalPhases(project) > 1 ? ` · مرحله ${toPersianDigits(getProjectPhaseNumber(project))}` : ''} — ${project.title}`}
       size="xl"
       footer={
         showDelete ? undefined : (

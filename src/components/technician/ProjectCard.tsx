@@ -37,6 +37,7 @@ import { LeadWarehouseStrip } from './LeadWarehouseStrip';
 import { isHandoverGatePassed } from '../../utils/roleGuards';
 import { triggerToast } from '../Toast';
 import { getProjectCrew, isProjectSupervisor } from '../../utils/crew';
+import { getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
 
 interface Props {
   project: Project;
@@ -219,6 +220,11 @@ export const ProjectCard: React.FC<Props> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {getProjectTotalPhases(project) > 1 && (
+            <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-brand-soft text-brand-ink border border-brand/30">
+              مرحله {toPersianDigits(getProjectPhaseNumber(project))}
+            </span>
+          )}
           {isTransitioning && (
             <span className="text-[12px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded font-bold animate-pulse">
               در صف ارسال
@@ -232,6 +238,16 @@ export const ProjectCard: React.FC<Props> = ({
           />
         </div>
       </div>
+
+      {/* Continuation Phase Scope Note (if phase >= 2) */}
+      {getProjectPhaseNumber(project) > 1 && project.phaseNotes && (
+        <div className="bg-brand-soft/60 border border-brand/30 rounded-md p-2.5 text-xs text-ink space-y-0.5">
+          <span className="font-black text-brand-ink block">
+            شرح کار مرحله {toPersianDigits(getProjectPhaseNumber(project))}:
+          </span>
+          <p className="leading-relaxed">{project.phaseNotes}</p>
+        </div>
+      )}
 
       {/* QC Rejected Alert Strip (with notes immediately visible) */}
       {isRejected && (

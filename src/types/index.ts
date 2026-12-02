@@ -115,6 +115,7 @@ export interface QCInspectionRecord {
   notes?: string;
   photos?: string[];
   customerAcceptanceSnapshot?: CustomerAcceptanceRecord;
+  phaseNumber?: number;
   createdAt: string;
 }
 
@@ -292,6 +293,7 @@ export interface StuckIncident {
   resolvedBy?: string;
   targetMaxHours: number; // 72 hours KPI
   previousStatus?: ProjectStatus; // وضعیت قبلی پروژه پیش از ورود به استاک
+  phaseNumber?: number;
 }
 
 // ارزیابی 360 درجه پرسنل توسط مسئولین فنی
@@ -419,6 +421,7 @@ export interface WorkSession {
   endedAt?: string; // ISO timestamp
   byUserId: string;
   byUserName: string;
+  phaseNumber?: number;
 }
 
 // گزارش پیشرفت روزانه برای پروژه‌های چندروزه و تک‌روزه
@@ -441,7 +444,53 @@ export interface DailyLog {
   supervisorConfirmed?: boolean; // تایید سرپرست اکیپ
   supervisorConfirmedBy?: string;
   supervisorConfirmedAt?: string;
+  phaseNumber?: number;
   createdAt: string; // ISO timestamp
+}
+
+/**
+ * آرشیو یک مرحله‌ی تکمیل‌شده از پروژه؛ وقتی پس از تأیید QC دوباره برای ادامه کار
+ * به برنامه روزانه اضافه می‌شود، سوابق و مدارک مرحله‌ی قبلی در این ساختار حفظ می‌شوند.
+ */
+export interface ProjectWorkPhase {
+  phaseNumber: number;
+  phaseNotes?: string;
+  scheduledDate: string;
+  endDate?: string;
+  scheduledDays?: string[] | null;
+  scheduledTime: string;
+  assignedTeamId?: string;
+  assignedTeamName?: string;
+  leadTechnicianId?: string;
+  assignedTechnicianIds: string[];
+  startedAt?: string;
+  completedAt?: string;
+  archivedAt: string;
+  archivedByUserId?: string;
+  archivedByUserName?: string;
+  completionNotes?: string;
+  beforePhotos?: string[];
+  afterPhotos?: string[];
+  completionPhotos: string[];
+  handoverChecklist?: HandoverChecklist;
+  handoverChecklistNotes?: Record<string, string>;
+  handoverSigneeType?: HandoverSigneeType;
+  representativeName?: string;
+  representativeRole?: string;
+  representativePhone?: string;
+  unavailabilityReason?: string;
+  unavailabilityPhotos?: string[];
+  customerSignature?: string;
+  customerSatisfaction?: number;
+  customerSurvey?: CustomerSurvey;
+  qcStatus: QCStatus;
+  qcScore?: number;
+  qcNotes?: string;
+  qcReviewedAt?: string;
+  qcReviewedBy?: string;
+  dailyLogIds?: string[];
+  workSessionStartedAts?: string[];
+  stuckIncidentIds?: string[];
 }
 
 export interface Project {
@@ -626,6 +675,13 @@ export interface Project {
   qcInspections?: QCInspectionRecord[];
   qcDefects?: QCDefect[];
   customerAcceptance?: CustomerAcceptanceRecord;
+
+  /** شماره مرحله فعلی اجرا (پیش‌فرض ۱؛ در ادامه کار پس از تأیید QC به ۲، ۳ و ... افزایش می‌یابد) */
+  currentPhase?: number;
+  /** شرح / علت ادامه کار در مرحله فعلی */
+  phaseNotes?: string;
+  /** آرشیو مراحل تکمیل‌شده قبلی برای نمایش یکپارچه در یک شناسنامه و گزارش جامع */
+  workPhases?: ProjectWorkPhase[];
 
   createdAt: string;
   updatedAt: string;

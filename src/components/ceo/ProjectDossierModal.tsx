@@ -33,6 +33,7 @@ import { CloudImage } from '../common/CloudImage';
 import { getDisplayName } from '../../utils/technicianName';
 import { triggerToast } from '../Toast';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { getAllProjectPhases, getCombinedProjectPhotos, getProjectPhaseNumber } from '../../utils/workPhases';
 
 interface Props {
   project: Project;
@@ -77,12 +78,11 @@ export const ProjectDossierModal: React.FC<Props> = ({
   // All stuck incidents
   const allStuck = project.stuckIncidents || (project.stuckIncident ? [project.stuckIncident] : []);
 
-  // Photos
-  const beforePhotos = (project.beforePhotos || []).filter((p) => Boolean(p && p.trim() !== ''));
-  const afterPhotos = [
-    ...(project.afterPhotos || []),
-    ...(project.completionPhotos || []),
-  ].filter((p) => Boolean(p && p.trim() !== ''));
+  // Unified phases & combined photos across all phases
+  const allPhases = getAllProjectPhases(project);
+  const combinedPhotos = getCombinedProjectPhotos(project);
+  const beforePhotos = combinedPhotos.beforePhotos;
+  const afterPhotos = combinedPhotos.afterPhotos;
 
   const handlePrintClick = () => {
     if (!isQcApprovedAndCompleted) {
@@ -112,6 +112,11 @@ export const ProjectDossierModal: React.FC<Props> = ({
               <span className="font-mono text-xs font-black bg-surface text-brand-ink border border-brand/30 px-2.5 py-0.5 rounded-md">
                 {project.code}
               </span>
+              {allPhases.length > 1 && (
+                <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-brand-soft text-brand-ink border border-brand/30">
+                  مرحله {toPersianDigits(getProjectPhaseNumber(project))} از {toPersianDigits(allPhases.length)}
+                </span>
+              )}
               <span
                 className={`text-[12px] font-bold px-2.5 py-0.5 rounded-full border ${
                   isQcApprovedAndCompleted
@@ -228,6 +233,86 @@ export const ProjectDossierModal: React.FC<Props> = ({
           {/* TAB 1: REPORTS & STUCK INCIDENTS */}
           {activeTab === 'reports' && (
             <div className="space-y-6">
+              {/* 0. Unified Multi-Phase Summary (when project has > 1 phase) */}
+              {allPhases.length > 1 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-black text-ink flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-brand-ink" />
+                      گزارش یکپارچه مراحل اجرای پروژه ({toPersianDigits(allPhases.length)} مرحله)
+                    </h3>
+                  </div>
+                  <div className="space-y-2.5">
+                    {allPhases.map((ph) => (
+                      <div
+                        key={ph.phaseNumber}
+                        className={`p-3.5 rounded-xl border space-y-2 ${
+                          ph.isCurrent
+                            ? 'bg-brand-soft/40 border-brand/40'
+                            : 'bg-canvas border-line'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-black px-2 py-0.5 rounded-md bg-brand text-on-brand">
+                              مرحله {toPersianDigits(ph.phaseNumber)}
+                            </span>
+                            <span className="font-bold text-ink">
+                              {ph.assignedTeamName || 'بدون اکیپ'}
+                            </span>
+                            <span className="font-mono text-ink-2">
+                              {formatJalali(ph.scheduledDate)}
+                              {ph.endDate && ph.endDate !== ph.scheduledDate ? ` تا ${formatJalali(ph.endDate)}` : ''}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                              ph.qcStatus === 'APPROVED'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                : ph.status === 'COMPLETED'
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                                : 'bg-raised text-ink-2 border-line-strong'
+                            }`}
+                          >
+                            {ph.qcStatus === 'APPROVED'
+                              ? `تأیید QC${ph.qcScore ? ` (${toPersianDigits(ph.qcScore)}/5)` : ''}`
+                              : ph.status === 'COMPLETED'
+                              ? 'در انتظار QC'
+                              : ph.isCurrent
+                              ? 'در حال اجرا / برنامه‌ریزی'
+                              : 'تکمیل‌شده'}
+                          </span>
+                        </div>
+                        {ph.phaseNotes && (
+                          <p className="text-xs text-ink font-medium leading-relaxed">
+                            <strong className="text-ink-3">شرح کار: </strong>
+                            {ph.phaseNotes}
+                          </p>
+                        )}
+                        {ph.completionNotes && (
+                          <p className="text-xs text-ink-2 leading-relaxed">
+                            <strong className="text-ink-3">گزارش اتمام: </strong>
+                            {ph.completionNotes}
+                          </p>
+                        )}
+                        {ph.qcNotes && (
+                          <p className="text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                            <strong>نظر QC: </strong>
+                            {ph.qcNotes}
+                          </p>
+                        )}
+                        <div className="flex items-center gap-3 text-[11px] text-ink-3 flex-wrap">
+                          <span>عکس قبل: {toPersianDigits(ph.beforePhotos.length)}</span>
+                          <span>عکس اتمام: {toPersianDigits(ph.afterPhotos.length)}</span>
+                          <span>امضا: {ph.customerSignature ? 'ثبت شده ✓' : ph.unavailabilityReason ? 'عدم حضور مستند' : '—'}</span>
+                          <span>گزارش روزانه: {toPersianDigits(ph.dailyLogs.length)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* 1. Daily Reports */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">

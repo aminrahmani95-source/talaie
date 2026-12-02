@@ -74,6 +74,12 @@ export function formatAuditDiff(
     );
   }
 
+  if ((newP.currentPhase || 1) > (oldP.currentPhase || 1)) {
+    changes.push(
+      `افزودن مرحله ${newP.currentPhase} به برنامه روزانه${newP.phaseNotes ? ` (${newP.phaseNotes})` : ''}`
+    );
+  }
+
   if (oldP.qcStatus !== newP.qcStatus && newP.qcStatus) {
     changes.push(
       `تغییر وضعیت کنترل کیفی از «${getQcStatusPersianLabel(oldP.qcStatus)}» به «${getQcStatusPersianLabel(newP.qcStatus)}»`

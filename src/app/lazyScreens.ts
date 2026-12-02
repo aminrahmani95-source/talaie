@@ -139,3 +139,6 @@ export const DailyLogModal = lazyWithReload(() =>
 export const ProjectManagerSheet = lazyWithReload(() =>
   import('../components/admin/ProjectManagerSheet').then((m) => ({ default: m.ProjectManagerSheet }))
 );
+export const ContinuationPhaseModal = lazyWithReload(() =>
+  import('../components/admin/ContinuationPhaseModal').then((m) => ({ default: m.ContinuationPhaseModal }))
+);

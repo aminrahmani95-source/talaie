@@ -270,6 +270,7 @@ export function createQCInspectionPayload(params: CreateQCInspectionParams): {
     notes: notes?.trim() || undefined,
     photos,
     customerAcceptanceSnapshot: project.customerAcceptance,
+    phaseNumber: project.currentPhase && project.currentPhase > 1 ? project.currentPhase : 1,
     createdAt: nowIso,
   };
 

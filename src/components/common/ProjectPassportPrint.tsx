@@ -12,6 +12,7 @@ import { getDisplayName } from '../../utils/technicianName';
 import { CloudImage } from './CloudImage';
 import { LOGO_GOLD } from '../../assets/logo';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { getAllProjectPhases, getCombinedProjectPhotos } from '../../utils/workPhases';
 
 interface Props {
   project: Project;
@@ -35,10 +36,10 @@ export const ProjectPassportPrint: React.FC<Props> = ({ project, users = [], onC
   const leadName = users.find((u) => u.id === project.leadTechnicianId)?.name;
   const leadTech = leadName ? getDisplayName(leadName) : project.assignedTeamName || 'اکیپ رسمی گالری طلایی';
 
-  const beforePhoto = project.beforePhotos?.find((ph) => Boolean(ph && ph.trim() !== ''));
-  const afterPhoto =
-    project.afterPhotos?.find((ph) => Boolean(ph && ph.trim() !== '')) ||
-    project.completionPhotos?.find((ph) => Boolean(ph && ph.trim() !== ''));
+  const { beforePhotos, afterPhotos, phases } = getCombinedProjectPhotos(project);
+  const allPhases = phases.length > 0 ? phases : getAllProjectPhases(project);
+  const beforePhoto = beforePhotos[beforePhotos.length - 1] || beforePhotos[0];
+  const afterPhoto = afterPhotos[afterPhotos.length - 1] || afterPhotos[0];
 
   const content = (
     <div
@@ -111,6 +112,12 @@ export const ProjectPassportPrint: React.FC<Props> = ({ project, users = [], onC
                 <span className="text-stone-500 font-sans">تاریخ صدور: </span>
                 <span className="font-bold text-stone-900">{toPersianDigits(getTodayPersianString())}</span>
               </div>
+              {allPhases.length > 1 && (
+                <div>
+                  <span className="text-stone-500 font-sans">مراحل اجرا: </span>
+                  <span className="font-black text-stone-900">{toPersianDigits(allPhases.length)} مرحله پیوسته</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -230,6 +237,51 @@ export const ProjectPassportPrint: React.FC<Props> = ({ project, users = [], onC
               </div>
             </div>
           </div>
+
+          {/* Section 4b: Unified Multi-Phase History (when project has > 1 phase) */}
+          {allPhases.length > 1 && (
+            <div className="border border-stone-300 rounded-lg overflow-hidden text-[10px]">
+              <div className="bg-stone-100 px-3 py-1 font-black text-stone-800 border-b border-stone-300">
+                سوابق پیوسته‌ی مراحل اجرا و تأییدیه‌های کنترل کیفیت ({toPersianDigits(allPhases.length)} مرحله)
+              </div>
+              <table className="w-full text-right border-collapse">
+                <thead>
+                  <tr className="bg-stone-50 border-b border-stone-200 text-stone-600">
+                    <th className="py-1 px-2">مرحله</th>
+                    <th className="py-1 px-2">تاریخ</th>
+                    <th className="py-1 px-2">اکیپ</th>
+                    <th className="py-1 px-2">شرح / گزارش</th>
+                    <th className="py-1 px-2">تأیید QC</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-200">
+                  {allPhases.map((ph) => (
+                    <tr key={ph.phaseNumber}>
+                      <td className="py-1 px-2 font-black text-stone-900 whitespace-nowrap">
+                        مرحله {toPersianDigits(ph.phaseNumber)}
+                      </td>
+                      <td className="py-1 px-2 font-mono text-stone-700 whitespace-nowrap">
+                        {formatJalali(ph.completedAt || ph.scheduledDate)}
+                      </td>
+                      <td className="py-1 px-2 text-stone-800 whitespace-nowrap">
+                        {ph.assignedTeamName || '—'}
+                      </td>
+                      <td className="py-1 px-2 text-stone-700">
+                        {ph.phaseNotes || ph.completionNotes || '—'}
+                      </td>
+                      <td className="py-1 px-2 font-bold text-emerald-800 whitespace-nowrap">
+                        {ph.qcStatus === 'APPROVED'
+                          ? `تأیید (${toPersianDigits(ph.qcScore || 5)}/5)`
+                          : ph.qcStatus === 'PENDING'
+                          ? 'منتظر QC'
+                          : 'در جریان'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {/* Section 5: QC Audit & Stamp */}
           <div className="flex items-center justify-between border-t-2 border-stone-800 pt-3 text-xs">

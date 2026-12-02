@@ -30,9 +30,11 @@ import {
   Plus,
   Check,
   ShieldAlert,
+  CalendarPlus,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { toPersianDigits, formatJalali } from '../../utils/jalali';
+import { getProjectPhaseNumber, getProjectTotalPhases, isEligibleForContinuationPhase } from '../../utils/workPhases';
 import { calculateWorkSessionsSummary } from '../../utils/multiDay';
 import { ActiveJobTimer } from '../ActiveJobTimer';
 import { QcRejectModal } from './QcRejectModal';
@@ -54,11 +56,14 @@ import {
   getHandoverEvidence,
 } from '../../utils/qcWorkflow';
 
-/** Quality criteria are stored on the latest QC inspection record (not on the project root). */
+/** Quality criteria are stored on the latest QC inspection record of the current phase. */
 function getLatestQualityCriteria(project: Project) {
   const inspections = project.qcInspections || [];
+  const currentPhase = getProjectPhaseNumber(project);
   for (let i = inspections.length - 1; i >= 0; i--) {
-    const criteria = inspections[i]?.qualityScoreDetails?.criteria;
+    const ins = inspections[i];
+    if ((ins?.phaseNumber ?? 1) !== currentPhase) continue;
+    const criteria = ins?.qualityScoreDetails?.criteria;
     if (criteria) return criteria;
   }
   return undefined;
@@ -78,6 +83,7 @@ interface Props {
   onOpenCertificate?: (project: Project) => void;
   onOpenEvaluation?: (project: Project) => void;
   onManageProject?: (project: Project) => void;
+  onStartContinuationPhase?: (project: Project) => void;
 }
 
 type FilterTab = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
@@ -93,6 +99,7 @@ export const QcDesk: React.FC<Props> = ({
   onOpenCertificate,
   onOpenEvaluation,
   onManageProject,
+  onStartContinuationPhase,
   autoOpenDetail = false,
 }) => {
   const [filter, setFilter] = useState<FilterTab>('PENDING');
@@ -511,6 +518,17 @@ export const QcDesk: React.FC<Props> = ({
                 icon={<Printer className="w-4 h-4" />}
               >
                 شناسنامه و PDF
+              </Button>
+            )}
+
+            {onStartContinuationPhase && isEligibleForContinuationPhase(selectedProject) && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onStartContinuationPhase(selectedProject)}
+                icon={<CalendarPlus className="w-4 h-4 text-brand-ink" />}
+              >
+                ادامه در برنامه روزانه (مرحله {toPersianDigits(getProjectPhaseNumber(selectedProject) + 1)})
               </Button>
             )}
 
@@ -1296,9 +1314,16 @@ export const QcDesk: React.FC<Props> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between text-xs mb-1">
-                      <span className="font-mono font-black text-xs text-brand-ink">
-                        {p.code}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-black text-xs text-brand-ink">
+                          {p.code}
+                        </span>
+                        {getProjectTotalPhases(p) > 1 && (
+                          <span className="text-[11px] font-black px-1.5 py-0.5 rounded bg-brand-soft text-brand-ink border border-brand/30">
+                            مرحله {toPersianDigits(getProjectPhaseNumber(p))}
+                          </span>
+                        )}
+                      </div>
                       <StatusPill status={p.status} qcStatus={p.qcStatus} size="sm" />
                     </div>
 

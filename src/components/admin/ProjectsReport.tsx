@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, ChevronLeft, FileSpreadsheet, Printer, Search, AlertOctagon, Users, Layers } from 'lucide-react';
+import { BarChart3, CalendarPlus, ChevronLeft, FileSpreadsheet, Printer, Search, AlertOctagon, Users, Layers } from 'lucide-react';
 import type { Project } from '../../types';
 import { formatJalali, formatJalaliDateTime, localDateKey, toPersianDigits } from '../../utils/jalali';
+import { getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
 import { formatProductCounts } from '../../utils/productCounts';
 import { historyRangeBounds, HistoryRange } from '../../utils/warehouseHistory';
 import { addDaysToKey } from '../../utils/warehouseLists';
@@ -41,7 +42,9 @@ const cardTitle = 'text-sm font-black text-ink flex items-center gap-2 mb-3';
 export const ProjectsReport: React.FC<{
   projects: Project[];
   onOpenProject?: (project: Project) => void;
-}> = ({ projects, onOpenProject }) => {
+  canContinueProject?: (project: Project) => boolean;
+  onStartContinuationPhase?: (project: Project) => void;
+}> = ({ projects, onOpenProject, canContinueProject, onStartContinuationPhase }) => {
   const todayKey = localDateKey();
   const [range, setRange] = useState<Range>('MONTH');
   const [group, setGroup] = useState<ReportGroup>('ALL');
@@ -398,16 +401,24 @@ export const ProjectsReport: React.FC<{
           <ul className="bg-surface rounded-xl border border-line divide-y divide-line">
             {rows.slice(0, limit).map((r) => {
               const p = r.project;
+              const phaseNum = getProjectPhaseNumber(p);
+              const totalPhases = getProjectTotalPhases(p);
+              const showContinue = Boolean(onStartContinuationPhase && canContinueProject?.(p));
               return (
-                <li key={p.id}>
+                <li key={p.id} className="flex items-stretch">
                   <button
                     type="button"
                     onClick={() => onOpenProject?.(p)}
-                    className="w-full text-right p-3 flex items-start gap-3 hover:bg-raised/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    className="flex-1 min-w-0 text-right p-3 flex items-start gap-3 hover:bg-raised/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <div className="min-w-0 grow space-y-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-mono text-[12px] text-brand-ink font-bold">{p.code}</span>
+                        {totalPhases > 1 && (
+                          <span className="text-[11px] font-black px-1.5 py-0.5 rounded-md bg-brand-soft text-brand-ink border border-brand/30">
+                            مرحله {toPersianDigits(phaseNum)}
+                          </span>
+                        )}
                         <span className="text-sm font-bold text-ink truncate">{p.title}</span>
                         <StatusPill status={p.status} size="sm" />
                         {r.group === 'DONE' && p.qcStatus !== 'NOT_STARTED' && (
@@ -450,6 +461,20 @@ export const ProjectsReport: React.FC<{
                     </div>
                     {onOpenProject && <ChevronLeft className="w-4 h-4 text-ink-3 shrink-0 mt-1" />}
                   </button>
+                  {showContinue && (
+                    <div className="flex items-center pl-3 pr-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onStartContinuationPhase?.(p)}
+                        className="px-2.5 py-2 rounded-lg bg-brand-soft hover:bg-brand text-brand-ink hover:text-on-brand border border-brand/30 text-[11px] font-black flex items-center gap-1 transition cursor-pointer"
+                        title={`افزودن مرحله ${toPersianDigits(phaseNum + 1)} همین پروژه به برنامه روزانه`}
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">ادامه در برنامه روزانه</span>
+                        <span className="sm:hidden">مرحله {toPersianDigits(phaseNum + 1)}</span>
+                      </button>
+                    </div>
+                  )}
                 </li>
               );
             })}
