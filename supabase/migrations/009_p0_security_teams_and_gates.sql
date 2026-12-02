@@ -327,14 +327,9 @@ create policy "Managers and Coordinators insert projects"
     public.is_coordinator_or_manager() and
     -- پرچم مهاجرت تاریخی به هیچ عنوان در پروژه‌های جدید قابل درج نیست
     ((data->'technicalHandover'->>'isHistoricalMigration') is distinct from 'true') and
-    -- اگر پروژه در وضعیت زمان‌بندی یا دارای تاریخ/تیم است، باید هر دو پیش‌نیاز تایید شده باشد
-    case when (data->>'status') in ('SCHEDULED', 'EN_ROUTE', 'IN_PROGRESS', 'PAUSED') or
-              (data->>'scheduledDate' is not null and data->>'scheduledDate' != '') or
-              (data->>'assignedTeamId' is not null and data->>'assignedTeamId' != '')
-         then (
-           coalesce((data->'technicalHandover'->'productionConfirmation'->>'confirmed')::boolean, false) and
-           coalesce((data->'technicalHandover'->'warehouseConfirmation'->>'confirmed')::boolean, false)
-         )
+    -- فقط در وضعیت اعزام/شروع کار در کارگاه، تایید ورود کالا به انبار الزامی است
+    case when (data->>'status') in ('EN_ROUTE', 'IN_PROGRESS', 'PAUSED')
+         then coalesce((data->'technicalHandover'->'warehouseConfirmation'->>'confirmed')::boolean, false)
          else true
     end
   );

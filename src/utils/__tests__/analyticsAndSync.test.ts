@@ -600,7 +600,7 @@ describe('Phase P4: Analytics, Operational Intelligence & Sync Hardening', () =>
         expect(sql).toContain("where elem->>'id' = ('mat-act-' || (v_new_d->>'id') || '-recv')");
 
         // ۴. ممیزی امنیتی نام کاربر احرازشده (عدم اتکا به نام ارسالی کلاینت و فال‌بک خنثی «کاربر احرازشده»)
-        expect(sql).toContain("select full_name into v_user_name");
+        expect(sql).toContain("select name into v_user_name");
         expect(sql).toContain("from public.profiles");
         expect(sql).toContain("where public.profiles.id = auth.uid();");
         expect(sql).toContain("coalesce(nullif(trim(v_user_name), ''), 'کاربر احرازشده')");

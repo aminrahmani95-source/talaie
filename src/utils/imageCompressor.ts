@@ -106,6 +106,20 @@ async function compressImageFileInner(
   }
 
   let source: Blob = file;
+  // On Android Chrome, reading bytes into an in-memory Blob immediately prevents the OS
+  // from revoking temporary content:// URI permissions while lazy-loading the 3MB HEIC converter.
+  try {
+    const buf = await file.arrayBuffer();
+    source = new Blob([buf], { type: file.type });
+  } catch (readErr: any) {
+    if (readErr?.name === 'NotReadableError') {
+      throw new ImageFormatError(
+        'دسترسی مرورگر به فایل عکس در حافظه‌ی گوشی قطع شد. لطفاً یک بار دیگر انتخاب کنید یا با دکمه‌ی «دوربین» عکس بگیرید.'
+      );
+    }
+    source = file;
+  }
+
   let img: HTMLImageElement | null = null;
 
   const isHeic = await looksLikeHeic(file);
@@ -120,14 +134,13 @@ async function compressImageFileInner(
   // Not decodable as-is (HEIC on Chrome/Android, or an unknown camera format): try converting.
   if (!img) {
     try {
-      source = await heicToJpegBlob(file);
+      source = await heicToJpegBlob(source);
       img = await loadImage(await readAsDataURL(source));
     } catch {
       // Safari can show HEIC natively; use it when the converter is unavailable.
       if (isHeic) {
         try {
-          img = await loadImage(await readAsDataURL(file));
-          source = file;
+          img = await loadImage(await readAsDataURL(source));
         } catch {
           img = null;
         }
@@ -137,8 +150,10 @@ async function compressImageFileInner(
 
   if (!img) {
     // Never upload something that cannot be shown: QC would only see "تصویر در دسترس نیست".
-    const raw = await readAsDataURL(file);
-    if (WEB_SAFE_TYPES.has((file.type || '').toLowerCase())) return raw;
+    try {
+      const raw = await readAsDataURL(source);
+      if (WEB_SAFE_TYPES.has((file.type || '').toLowerCase())) return raw;
+    } catch {}
     throw new ImageFormatError(
       'این عکس با فرمتی ذخیره شده که قابل خواندن نیست. لطفاً با دکمه «دوربین» عکس بگیرید یا عکس دیگری انتخاب کنید.'
     );
