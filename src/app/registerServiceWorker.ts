@@ -7,9 +7,15 @@ export const SW_UPDATE_EVENT = 'talaie-sw-update-available';
 
 let waitingWorker: ServiceWorker | null = null;
 
+export function hasWaitingServiceWorkerUpdate(): boolean {
+  return waitingWorker !== null;
+}
+
 export function applyServiceWorkerUpdate(): void {
   if (waitingWorker) {
     waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    // Fallback reload in case controllerchange does not fire promptly
+    window.setTimeout(() => window.location.reload(), 2000);
   } else {
     window.location.reload();
   }
@@ -25,7 +31,7 @@ export function registerServiceWorker(): void {
 
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('./sw.js')
+      .register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
         // A new version may already be waiting (downloaded in an earlier visit)
         if (reg.waiting && navigator.serviceWorker.controller) announce(reg.waiting);
