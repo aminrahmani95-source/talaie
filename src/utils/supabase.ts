@@ -96,6 +96,17 @@ export async function uploadStorageObjectWithRetry(options: {
     retryDelaysMs = STORAGE_UPLOAD_RETRY_DELAYS_MS,
   } = options;
 
+  let uploadBody: Blob = blob;
+  // Materialize IDB-backed Blobs in memory before fetch/FormData upload (avoids iOS WebKit IDB Blob Read/Load failed quirks)
+  try {
+    if (blob && typeof blob.arrayBuffer === 'function') {
+      const buf = await blob.arrayBuffer();
+      uploadBody = new Blob([buf], { type: contentType || blob.type || 'application/octet-stream' });
+    }
+  } catch {
+    uploadBody = blob;
+  }
+
   let lastError: any = null;
   const maxAttempts = retryDelaysMs.length + 1;
 
@@ -108,7 +119,7 @@ export async function uploadStorageObjectWithRetry(options: {
     try {
       const res = await client.storage
         .from('talaie-photos')
-        .upload(storagePath, blob, {
+        .upload(storagePath, uploadBody, {
           contentType,
           upsert: false,
         });

@@ -180,5 +180,10 @@ async function compressImageFileInner(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, width, height);
-  return canvas.toDataURL('image/jpeg', quality);
+  const firstPass = canvas.toDataURL('image/jpeg', quality);
+  // Keep mobile field uploads light (~<=180KB binary) so slow 3G/VPN connections don't drop mid-upload
+  if (firstPass.length > 245000 && quality > 0.58) {
+    return canvas.toDataURL('image/jpeg', 0.58);
+  }
+  return firstPass;
 }

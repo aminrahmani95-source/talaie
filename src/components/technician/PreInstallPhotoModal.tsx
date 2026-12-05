@@ -51,9 +51,9 @@ export const PreInstallPhotoModal: React.FC<Props> = ({
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         const compressedBase64 = await compressImageFile(file, {
-          maxWidth: 1600,
-          maxHeight: 1600,
-          quality: 0.8,
+          maxWidth: 1280,
+          maxHeight: 1280,
+          quality: 0.72,
         });
         newPhotos.push(compressedBase64);
       }
