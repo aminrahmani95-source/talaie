@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Camera, X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { PhotoSourceButtons } from '../ui/PhotoSourceButtons';
@@ -27,6 +27,15 @@ export const PreInstallPhotoModal: React.FC<Props> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  // Modal stays mounted while closed inside ProjectCard: refresh from project whenever opened
+  // so continuation phases or server updates never leave stale photos in state.
+  useEffect(() => {
+    if (isOpen) {
+      setPhotos((project.beforePhotos || []).filter(Boolean));
+      setError('');
+    }
+  }, [isOpen, project.id, project.currentPhase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!isOpen) return null;
 

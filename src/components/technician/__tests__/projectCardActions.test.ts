@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { ProjectCard } from '../ProjectCard';
+import { OperationsControlCenter } from '../../admin/OperationsControlCenter';
 import { Project, User } from '../../../types';
 
 // سرپرست همین پروژه (فقط او دکمه‌های مراحل کار را دارد)
@@ -173,5 +174,54 @@ describe('ProjectCard Action Hierarchy (Milestone 1A)', () => {
     expect(html).not.toContain('حرکت به محل نصب');
     expect(html).not.toContain('ثبت اتمام');
     expect(html).not.toContain('اعلام توقف');
+  });
+
+  it('Scenario 6: ProjectCard displays sync warning & retry button when Outbox state is HELD or FAILED', () => {
+    const html = renderToString(
+      createElement(ProjectCard, {
+        project: { ...baseProject, status: 'IN_PROGRESS' },
+        currentUser: mockUser,
+        onViewProposal: () => {},
+        onOpenToolChecklist: () => {},
+        onOpenTicketModal: () => {},
+        onOpenCompletionModal: () => {},
+        onUpdateStatus: () => {},
+        syncState: { state: 'HELD', count: 1, reason: 'Failed to fetch' },
+        onRetrySync: () => {},
+      })
+    );
+    expect(html).toContain('ثبت سرور ناموفق');
+    expect(html).toContain('تغییر اخیر این پروژه هنوز روی سرور ثبت نشده است.');
+    expect(html).toContain('بررسی و ارسال مجدد');
+  });
+
+  it('Scenario 7: OperationsControlCenter distinguishes EN_ROUTE (در مسیر) from IN_PROGRESS (در حال نصب)', () => {
+    const manager: User = { id: 'qc-1', name: 'امین', phone: '0912', role: 'QC_MANAGER', active: true };
+    const enRouteProj: Project = { ...baseProject, status: 'EN_ROUTE' };
+    const htmlEnRoute = renderToString(
+      createElement(OperationsControlCenter, {
+        currentUser: manager,
+        projects: [enRouteProj],
+        users: [manager, mockUser],
+        tickets: [],
+        teamsWithMembers: [
+          {
+            id: 'team-1',
+            name: 'اکیپ نصب 1',
+            code: 'TEAM_1',
+            technicians: [],
+            totalMembers: 1,
+            supervisorName: 'رضا سرپرست',
+            createdAt: '',
+            updatedAt: '',
+          },
+        ],
+        scheduleChangeRequests: [],
+        onNavigateTab: () => {},
+        onOpenProject: () => {},
+      })
+    );
+    expect(htmlEnRoute).toContain('در مسیر');
+    expect(htmlEnRoute).not.toContain('در حال نصب');
   });
 });

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Project, User, SystemSettings, ProjectStatus, MaterialRequest, Ticket } from '../../types';
-import { ProjectCard } from './ProjectCard';
+import { ProjectCard, type ProjectSyncBadgeState } from './ProjectCard';
 import { Calendar } from 'lucide-react';
 import { getUpcomingDays, toPersianDigits, getTodayPersianString } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
@@ -30,6 +30,8 @@ interface Props {
   /** پرسنل، برای نمایش سرپرست و نفرات هر پروژه */
   users?: User[];
   inFlightTransitions?: Set<string>;
+  projectSyncStates?: Map<string, ProjectSyncBadgeState>;
+  onRetryProjectSync?: (projectId: string) => Promise<void> | void;
 }
 
 export const TechnicianDashboard: React.FC<Props> = ({
@@ -54,6 +56,8 @@ export const TechnicianDashboard: React.FC<Props> = ({
   tickets = [],
   users = [],
   inFlightTransitions,
+  projectSyncStates,
+  onRetryProjectSync,
 }) => {
   const isLead = currentUser.role === 'LEAD_TECHNICIAN';
 
@@ -137,8 +141,10 @@ export const TechnicianDashboard: React.FC<Props> = ({
 
   // OPEN PROJECT IDS for deduplication so no job ever appears twice!
   const openProjectIds = new Set(openProjects.map((p) => p.id));
-  // a job this person is already driving to / working on (used to warn before starting another one)
-  const busyProjects = projects.filter((p) => p.status === 'IN_PROGRESS' || p.status === 'EN_ROUTE');
+  // a job this crew is already driving to / working on (used to warn before starting another one)
+  const busyProjects = projects.filter(
+    (p) => isProjectAssignedToMe(p) && (p.status === 'IN_PROGRESS' || p.status === 'EN_ROUTE')
+  );
 
   // TODAY'S JOBS (for greeting summary)
   const todayKey = visibleDays.find((d) => d.isToday)?.dateKey;
@@ -267,6 +273,8 @@ export const TechnicianDashboard: React.FC<Props> = ({
                 tickets={tickets}
                 users={users}
                 isTransitioning={inFlightTransitions?.has(proj.id)}
+                syncState={projectSyncStates?.get(proj.id)}
+                onRetrySync={onRetryProjectSync}
                 busyWith={busyProjects.find((b) => b.id !== proj.id)}
               />
             ))}
@@ -377,6 +385,8 @@ export const TechnicianDashboard: React.FC<Props> = ({
               tickets={tickets}
               users={users}
               isTransitioning={inFlightTransitions?.has(proj.id)}
+              syncState={projectSyncStates?.get(proj.id)}
+              onRetrySync={onRetryProjectSync}
               busyWith={busyProjects.find((b) => b.id !== proj.id)}
             />
           ))

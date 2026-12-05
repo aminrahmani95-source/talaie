@@ -476,4 +476,77 @@ describe('Outbox & Upload Production Reliability Fixes', () => {
       })
     ).toBe(true);
   });
+
+  it('reconciles UNKNOWN_OUTCOME PATCH_PROJECT: acknowledges without duplicate write when server already applied it, otherwise requeues', async () => {
+    const patchUpdatedAt = '2026-12-05T09:00:00.000Z';
+    await Outbox.commit(
+      {
+        type: 'PATCH_PROJECT',
+        orderingKey: 'project:p-reconcile-1',
+        payload: {
+          id: 'p-reconcile-1',
+          patch: { status: 'IN_PROGRESS', preInstallPhotosConfirmed: true, updatedAt: patchUpdatedAt },
+        },
+        baselineSnapshot: { projectId: 'p-reconcile-1', status: 'EN_ROUTE' },
+      },
+      'user-tech-1'
+    );
+
+    // Simulate network drop during RPC dispatch -> enters UNKNOWN_OUTCOME
+    await Outbox.processQueue({
+      currentUserId: 'user-tech-1',
+      fetchProjectSnapshot: async () => ({ status: 'EN_ROUTE', updatedAt: 't0', data: { status: 'EN_ROUTE' } }),
+      uploadBlob: async () => 'mock-url',
+      executeMutation: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    let ops = await Outbox.getPendingOperations('user-tech-1');
+    expect(ops).toHaveLength(1);
+    expect(ops[0].executionState).toBe('UNKNOWN_OUTCOME');
+
+    // Case A: server already received the write -> reconcile acknowledges locally without requeuing
+    const ackRes = await Outbox.reconcileAndRetryOperation(ops[0].id, 'user-tech-1', async () => ({
+      status: 'IN_PROGRESS',
+      updatedAt: patchUpdatedAt,
+      data: { id: 'p-reconcile-1', status: 'IN_PROGRESS', preInstallPhotosConfirmed: true, updatedAt: patchUpdatedAt },
+    }));
+    expect(ackRes).toBe('acknowledged');
+    expect(await Outbox.getPendingCount('user-tech-1')).toBe(0);
+
+    // Case B: server still has EN_ROUTE -> reconcile moves op back to QUEUED so it sends immediately
+    await Outbox.commit(
+      {
+        type: 'PATCH_PROJECT',
+        orderingKey: 'project:p-reconcile-2',
+        payload: {
+          id: 'p-reconcile-2',
+          patch: { status: 'IN_PROGRESS', preInstallPhotosConfirmed: true, updatedAt: '2026-12-05T09:05:00.000Z' },
+        },
+        baselineSnapshot: { projectId: 'p-reconcile-2', status: 'EN_ROUTE' },
+      },
+      'user-tech-1'
+    );
+    resetProcessingStateForTesting();
+    await Outbox.processQueue({
+      currentUserId: 'user-tech-1',
+      fetchProjectSnapshot: async () => ({ status: 'EN_ROUTE', updatedAt: 't0', data: { status: 'EN_ROUTE' } }),
+      uploadBlob: async () => 'mock-url',
+      executeMutation: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    ops = await Outbox.getPendingOperations('user-tech-1');
+    expect(ops[0].executionState).toBe('UNKNOWN_OUTCOME');
+
+    const reqRes = await Outbox.reconcileAndRetryOperation(ops[0].id, 'user-tech-1', async () => ({
+      status: 'EN_ROUTE',
+      updatedAt: 't0',
+      data: { id: 'p-reconcile-2', status: 'EN_ROUTE', updatedAt: 't0' },
+    }));
+    expect(reqRes).toBe('requeued');
+    ops = await Outbox.getPendingOperations('user-tech-1');
+    expect(ops[0].executionState).toBe('QUEUED');
+    expect(ops[0].nextRetryAt).toBe(0);
+  });
 });

@@ -1,7 +1,7 @@
 import { createClient, SupabaseClient, User as SupabaseAuthUser } from '@supabase/supabase-js';
 import { Project, Ticket, User, SystemSettings, PersonnelEvaluation, ProjectAuditRecord, InstallationTeam, TeamManagementMode, TeamMember, MaterialRequest } from '../types';
 import { toEnglishDigits } from './jalali';
-import { Outbox, OutboxOperation, PendingUpload, PermanentError, isTransientError } from './offlineQueue';
+import { Outbox, OutboxOperation, PendingUpload, PermanentError, isTransientError, type ProjectSnapshotResult } from './offlineQueue';
 import { configureErrorReporter, reportClientError, describeError, ClientErrorRow, ErrorSendResult } from './errorReporter';
 
 export { PermanentError };
@@ -1406,8 +1406,8 @@ export const SupabaseSyncService = {
           { event: 'INSERT', schema: 'public', table: 'projects' },
           (payload: any) => {
             const project = payload.new?.data;
-            if (project && project.id) {
-              callbacks.onInsert(project);
+            if (project && (project.id || payload.new?.id)) {
+              callbacks.onInsert({ ...project, id: payload.new?.id || project.id });
             }
           }
         )
@@ -1416,8 +1416,8 @@ export const SupabaseSyncService = {
           { event: 'UPDATE', schema: 'public', table: 'projects' },
           (payload: any) => {
             const project = payload.new?.data;
-            if (project && project.id) {
-              callbacks.onUpdate(project);
+            if (project && (project.id || payload.new?.id)) {
+              callbacks.onUpdate({ ...project, id: payload.new?.id || project.id });
             }
           }
         )
@@ -1434,7 +1434,7 @@ export const SupabaseSyncService = {
         .subscribe((status: string) => {
           if (status === 'SUBSCRIBED') {
             setConnectionStatus('CONNECTED');
-          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
+          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
             setConnectionStatus('DISCONNECTED');
           }
         });
@@ -1840,6 +1840,79 @@ export const SupabaseSyncService = {
     }
   },
 
+  async fetchProjectSnapshot(projectId: string): Promise<ProjectSnapshotResult | null> {
+    const client = this.getClient();
+    if (!client) return null;
+    try {
+      const { data, error } = await client
+        .from('projects')
+        .select('data, updated_at')
+        .eq('id', projectId)
+        .maybeSingle();
+
+      if (error) {
+        if (!isTransientError(error, !!getCachedProfile()) && error.name !== 'AbortError') {
+          const d = describeError(error);
+          reportClientError({
+            context: 'SYNC_CHECK_PROJECT',
+            projectId,
+            message: d.message,
+            details: { code: d.code, status: d.status },
+          });
+        }
+        return null;
+      }
+
+      if (!data) {
+        // Only report deleted/missing project when authenticated session is confirmed;
+        // without a session, RLS returns empty and must fail closed into retryable hold.
+        try {
+          const { data: sessionData } = await client.auth.getSession();
+          if (sessionData?.session?.user) {
+            return { notFound: true };
+          }
+        } catch {}
+        return null;
+      }
+
+      const projData = data.data || {};
+      return {
+        status: projData.status,
+        updatedAt: data.updated_at || projData.updatedAt,
+        customerSignature: projData.customerSignature,
+        data: projData,
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  async reconcileAndRetryPendingOp(opId: string, currentUserId?: string) {
+    let uid = currentUserId;
+    if (!uid) {
+      uid = (await this.getCurrentSessionUser())?.id;
+    }
+    if (!uid) return 'missing' as const;
+    const res = await Outbox.reconcileAndRetryOperation(opId, uid, (id) => this.fetchProjectSnapshot(id));
+    if (res === 'requeued') {
+      await this.processOfflineQueue(uid);
+    }
+    return res;
+  },
+
+  async reconcileProjectSync(projectId: string, currentUserId?: string) {
+    let uid = currentUserId;
+    if (!uid) {
+      uid = (await this.getCurrentSessionUser())?.id;
+    }
+    if (!uid) return { acknowledged: 0, requeued: 0, failedMoved: 0, offline: true };
+    const res = await Outbox.reconcileProjectOperations(projectId, uid, (id) => this.fetchProjectSnapshot(id));
+    if (res.requeued > 0 || res.failedMoved > 0) {
+      await this.processOfflineQueue(uid);
+    }
+    return res;
+  },
+
   async processOfflineQueue(currentUserId?: string, sessionEpochGetter?: () => number): Promise<void> {
     const client = this.getClient();
     if (!client) return;
@@ -1854,50 +1927,7 @@ export const SupabaseSyncService = {
     await Outbox.processQueue({
       currentUserId: uid,
       getCurrentSessionEpoch: sessionEpochGetter,
-      fetchProjectSnapshot: async (projectId: string) => {
-        try {
-          const { data, error } = await client
-            .from('projects')
-            .select('data, updated_at')
-            .eq('id', projectId)
-            .maybeSingle();
-
-          if (error) {
-            if (!isTransientError(error, !!getCachedProfile()) && error.name !== 'AbortError') {
-              const d = describeError(error);
-              reportClientError({
-                context: 'SYNC_CHECK_PROJECT',
-                projectId,
-                message: d.message,
-                details: { code: d.code, status: d.status },
-              });
-            }
-            return null;
-          }
-
-          if (!data) {
-            // Only report deleted/missing project when authenticated session is confirmed;
-            // without a session, RLS returns empty and must fail closed into retryable hold.
-            try {
-              const { data: sessionData } = await client.auth.getSession();
-              if (sessionData?.session?.user) {
-                return { notFound: true };
-              }
-            } catch {}
-            return null;
-          }
-
-          const projData = data.data || {};
-          return {
-            status: projData.status,
-            updatedAt: data.updated_at || projData.updatedAt,
-            customerSignature: projData.customerSignature,
-            data: projData,
-          };
-        } catch {
-          return null;
-        }
-      },
+      fetchProjectSnapshot: (projectId: string) => this.fetchProjectSnapshot(projectId),
       uploadBlob: (upload: PendingUpload, signal?: AbortSignal) => {
         const prefix = upload.orderingKey.replace(':', 's/');
         const storagePath = `${prefix}/${upload.fileName}`;

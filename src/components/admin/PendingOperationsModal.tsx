@@ -21,6 +21,28 @@ interface Props {
   currentUserId?: string;
 }
 
+const OP_LABEL: Record<string, string> = {
+  PATCH_PROJECT: 'ثبت تغییر / وضعیت پروژه',
+  CREATE_PROJECT: 'ایجاد پروژه جدید',
+  APPEND_PROJECT_EVALUATION: 'ثبت ارزیابی',
+  DELETE_PROJECT: 'حذف پروژه',
+  CREATE_TICKET: 'ثبت ایراد / تیکت',
+  PATCH_TICKET: 'به‌روزرسانی تیکت',
+  DELETE_TICKET: 'حذف تیکت',
+  UPDATE_SETTINGS: 'ذخیره تنظیمات',
+  CREATE_MATERIAL_REQUEST: 'ثبت درخواست متریال',
+  PATCH_MATERIAL_REQUEST: 'به‌روزرسانی درخواست متریال',
+  DELETE_MATERIAL_REQUEST: 'حذف درخواست متریال',
+};
+
+const STATE_META: Record<string, { label: string; cls: string }> = {
+  QUEUED: { label: 'در صف ارسال', cls: 'bg-amber-500/10 text-amber-300' },
+  IN_FLIGHT: { label: 'در حال ارسال', cls: 'bg-blue-500/10 text-blue-300' },
+  UNKNOWN_OUTCOME: { label: 'نامطمئن (نیاز به بررسی و ارسال مجدد)', cls: 'bg-rose-500/15 text-rose-300' },
+  CONFLICT_HOLD: { label: 'متوقف‌شده به علت تداخل یا قطع شبکه', cls: 'bg-rose-500/15 text-rose-300' },
+  COMMITTED_LOCAL_ACK_PENDING: { label: 'ثبت‌شده در سرور (بستن محلی)', cls: 'bg-emerald-500/10 text-emerald-300' },
+};
+
 export const PendingOperationsModal: React.FC<Props> = ({
   isOpen,
   onClose,
@@ -31,6 +53,7 @@ export const PendingOperationsModal: React.FC<Props> = ({
   const [pendingOps, setPendingOps] = useState<OutboxOperation[]>([]);
   const [loading, setLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [isClearing, setIsClearing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -57,15 +80,46 @@ export const PendingOperationsModal: React.FC<Props> = ({
     setIsSyncing(true);
     setNotice(null);
     try {
+      for (const op of pendingOps) {
+        if (
+          op.executionState === 'UNKNOWN_OUTCOME' ||
+          op.executionState === 'CONFLICT_HOLD' ||
+          (op.nextRetryAt && op.nextRetryAt > Date.now())
+        ) {
+          await SupabaseSyncService.reconcileAndRetryPendingOp(op.id, currentUserId);
+        }
+      }
       await SupabaseSyncService.processOfflineQueue(currentUserId);
       await new Promise((r) => setTimeout(r, 600));
       await loadData();
-      setNotice('درخواست ارسال فوری با موفقیت به موتور همگام‌سازی ارسال گردید.');
+      setNotice('بررسی وضعیت سرور و ارسال تغییرات انجام شد.');
       if (onActionComplete) onActionComplete();
     } catch (err: any) {
       setNotice(`خطا در همگام‌سازی: ${err?.message || 'ارتباط با سرور برقرار نشد.'}`);
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  const handleReconcileSingle = async (op: OutboxOperation) => {
+    setRetryingId(op.id);
+    setNotice(null);
+    try {
+      const res = await SupabaseSyncService.reconcileAndRetryPendingOp(op.id, currentUserId);
+      await new Promise((r) => setTimeout(r, 400));
+      await loadData();
+      if (res === 'acknowledged') {
+        setNotice('تغییر قبلاً در سرور ثبت شده بود و با موفقیت همگام شد.');
+      } else if (res === 'offline') {
+        setNotice('ارتباط با سرور برقرار نشد. اینترنت را بررسی و دوباره تلاش کنید.');
+      } else if (res === 'requeued') {
+        setNotice('درخواست دوباره برای ارسال به سرور فرستاده شد.');
+      }
+      if (onActionComplete) onActionComplete();
+    } catch (err: any) {
+      setNotice(`خطا در بررسی و ارسال مجدد: ${err?.message || 'ارتباط با سرور برقرار نشد.'}`);
+    } finally {
+      setRetryingId(null);
     }
   };
 
@@ -145,45 +199,57 @@ export const PendingOperationsModal: React.FC<Props> = ({
               </p>
             </div>
           ) : (
-            pendingOps.map((op) => (
+            pendingOps.map((op) => {
+              const stateInfo = op.executionState ? STATE_META[op.executionState] : undefined;
+              const isHeld = op.executionState === 'UNKNOWN_OUTCOME' || op.executionState === 'CONFLICT_HOLD';
+              const detailReason = op.conflictDetails?.reason || op.lastError || op.unknownReason;
+              return (
               <div
                 key={op.id}
                 className="p-3.5 rounded-xl bg-canvas border border-line hover:border-line-strong transition space-y-2 text-xs"
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-brand-soft">{op.type}</span>
-                    <span className="font-mono text-[11px] text-ink-3 bg-surface px-1.5 py-0.5 rounded">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-bold text-brand-soft truncate">{OP_LABEL[op.type] || op.type}</span>
+                    <span className="font-mono text-[11px] text-ink-3 bg-surface px-1.5 py-0.5 rounded shrink-0">
                       {op.orderingKey}
                     </span>
                   </div>
-                  <span className="text-[11px] text-ink-3 flex items-center gap-1 font-mono">
+                  <span className="text-[11px] text-ink-3 flex items-center gap-1 font-mono shrink-0">
                     <Clock className="w-3 h-3" />
                     {formatJalaliDateTime(new Date(op.createdAt).toISOString())}
                   </span>
                 </div>
 
                 {op.executionState && (
-                  <div className="text-[11px] text-ink-2 flex items-center gap-1.5">
-                    <span>وضعیت:</span>
-                    <span className={`font-mono px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                      op.executionState === 'QUEUED'
-                        ? 'bg-amber-500/10 text-amber-300'
-                        : op.executionState === 'CONFLICT_HOLD'
-                        ? 'bg-rose-500/10 text-rose-300'
-                        : 'bg-blue-500/10 text-blue-300'
-                    }`}>
-                      {op.executionState}
-                    </span>
-                    {op.conflictDetails?.reason && (
-                      <span className="text-rose-300 truncate max-w-xs">
-                        ({op.conflictDetails.reason})
+                  <div className="text-[11px] text-ink-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span>وضعیت:</span>
+                      <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${stateInfo?.cls || 'bg-blue-500/10 text-blue-300'}`}>
+                        {stateInfo?.label || op.executionState}
                       </span>
+                      {detailReason && (
+                        <span className="text-rose-300 truncate max-w-xs" title={detailReason}>
+                          ({detailReason})
+                        </span>
+                      )}
+                    </div>
+                    {isHeld && (
+                      <button
+                        type="button"
+                        disabled={retryingId === op.id || isSyncing}
+                        onClick={() => handleReconcileSingle(op)}
+                        className="px-2.5 py-1 rounded-lg bg-brand/15 hover:bg-brand/25 text-brand-ink border border-brand/30 font-bold text-[11px] transition flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${retryingId === op.id ? 'animate-spin' : ''}`} />
+                        <span>بررسی و ارسال مجدد</span>
+                      </button>
                     )}
                   </div>
                 )}
               </div>
-            ))
+              );
+            })
           )}
         </div>
 

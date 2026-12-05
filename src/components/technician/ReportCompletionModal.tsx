@@ -64,10 +64,12 @@ export const ReportCompletionModal: React.FC<Props> = ({
   useEscapeKey(onClose);
   const [activeTab, setActiveTab] = useState<'PHOTOS' | 'CHECKLIST' | 'SIGNATURE'>('PHOTOS');
 
-  // Photo states
-  const [beforePhotos, setBeforePhotos] = useState<string[]>(project.beforePhotos || []);
-  const [afterPhotos, setAfterPhotos] = useState<string[]>(
-    project.afterPhotos || project.completionPhotos || []
+  // Photo states (strip empty placeholders from optimistic un-uploaded entries)
+  const [beforePhotos, setBeforePhotos] = useState<string[]>(() =>
+    (project.beforePhotos || []).filter(Boolean)
+  );
+  const [afterPhotos, setAfterPhotos] = useState<string[]>(() =>
+    (project.afterPhotos || project.completionPhotos || []).filter(Boolean)
   );
 
   // Handover checklist states
@@ -95,8 +97,8 @@ export const ReportCompletionModal: React.FC<Props> = ({
   const [representativeRole, setRepresentativeRole] = useState(project.representativeRole || 'مهندس ناظر');
   const [representativePhone, setRepresentativePhone] = useState(project.representativePhone || '');
   const [unavailabilityReason, setUnavailabilityReason] = useState(project.unavailabilityReason || '');
-  const [unavailabilityPhotos, setUnavailabilityPhotos] = useState<string[]>(
-    project.unavailabilityPhotos || []
+  const [unavailabilityPhotos, setUnavailabilityPhotos] = useState<string[]>(() =>
+    (project.unavailabilityPhotos || []).filter(Boolean)
   );
 
   // Signature & optional satisfaction states

@@ -24,6 +24,7 @@ import {
   Camera,
   Flame,
   Users,
+  RefreshCw,
 } from 'lucide-react';
 import { toPersianDigits, localDateKey, getDayInfoFromDateKey } from '../../utils/jalali';
 import { ActiveJobTimer } from '../ActiveJobTimer';
@@ -38,6 +39,12 @@ import { isHandoverGatePassed } from '../../utils/roleGuards';
 import { triggerToast } from '../Toast';
 import { getProjectCrew, isProjectSupervisor } from '../../utils/crew';
 import { getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
+
+export interface ProjectSyncBadgeState {
+  state: 'SYNCING' | 'WAITING' | 'HELD' | 'FAILED';
+  count: number;
+  reason?: string;
+}
 
 interface Props {
   project: Project;
@@ -62,6 +69,10 @@ interface Props {
   /** پرسنل (برای نام و شماره‌ی سرپرست و نفرات همین پروژه) */
   users?: User[];
   isTransitioning?: boolean;
+  /** وضعیت صف همگام‌سازی این پروژه با سرور */
+  syncState?: ProjectSyncBadgeState;
+  /** تلاش مجدد برای ارسال تغییرهای در صف/متوقف این پروژه */
+  onRetrySync?: (projectId: string) => Promise<void> | void;
   /** another job of this person that is already en route / in progress */
   busyWith?: Project;
 }
@@ -87,8 +98,11 @@ export const ProjectCard: React.FC<Props> = ({
   tickets = [],
   users = [],
   isTransitioning = false,
+  syncState,
+  onRetrySync,
   busyWith,
 }) => {
+  const [isRetryingSync, setIsRetryingSync] = useState(false);
   // مراحل کار (حرکت، شروع، پایان، اتمام) فقط با سرپرست همین پروژه است؛ بقیه‌ی نفرات تیکت و کسری ثبت می‌کنند
   const canOperate = isProjectSupervisor(currentUser, project);
   const crew = useMemo(() => getProjectCrew(project, users, currentUser.id), [project, users, currentUser.id]);
@@ -225,9 +239,14 @@ export const ProjectCard: React.FC<Props> = ({
               مرحله {toPersianDigits(getProjectPhaseNumber(project))}
             </span>
           )}
-          {isTransitioning && (
+          {(isTransitioning || syncState?.state === 'SYNCING' || syncState?.state === 'WAITING') && (
             <span className="text-[12px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded font-bold animate-pulse">
-              در صف ارسال
+              در صف ارسال به سرور
+            </span>
+          )}
+          {(syncState?.state === 'HELD' || syncState?.state === 'FAILED') && (
+            <span className="text-[12px] bg-rose-500/15 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded font-bold">
+              ثبت سرور ناموفق
             </span>
           )}
           <StatusPill
@@ -238,6 +257,48 @@ export const ProjectCard: React.FC<Props> = ({
           />
         </div>
       </div>
+
+      {/* Sync Warning Banner when Outbox items for this project need attention */}
+      {syncState && syncState.state !== 'SYNCING' && (
+        <div
+          className={`rounded-md border p-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+            syncState.state === 'FAILED' || syncState.state === 'HELD'
+              ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
+              : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+          }`}
+        >
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="font-bold">
+              {syncState.state === 'FAILED' || syncState.state === 'HELD'
+                ? 'تغییر اخیر این پروژه هنوز روی سرور ثبت نشده است.'
+                : 'تغییر اخیر در صف ارسال به سرور است.'}
+            </div>
+            {syncState.reason && (
+              <div className="text-[11px] opacity-90 truncate" title={syncState.reason}>
+                علت: {syncState.reason}
+              </div>
+            )}
+          </div>
+          {onRetrySync && (
+            <button
+              type="button"
+              disabled={isRetryingSync}
+              onClick={async () => {
+                setIsRetryingSync(true);
+                try {
+                  await onRetrySync(project.id);
+                } finally {
+                  setIsRetryingSync(false);
+                }
+              }}
+              className="px-3 py-1.5 rounded-md bg-surface hover:bg-raised text-ink border border-line-strong text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRetryingSync ? 'animate-spin' : ''}`} />
+              <span>بررسی و ارسال مجدد</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Continuation Phase Scope Note (if phase >= 2) */}
       {getProjectPhaseNumber(project) > 1 && project.phaseNotes && (

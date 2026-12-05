@@ -41,7 +41,8 @@ import { OfflineBanner } from './components/layout/OfflineBanner';
 import { SplashScreen } from './components/layout/SplashScreen';
 import { ImpersonationBanner } from './components/layout/ImpersonationBanner';
 import { computeNavCounts, isStuckOpen } from './utils/navCounts';
-import { Outbox, OutboxMutation, OfflineQueue, OPERATION_FAILED_EVENT, SERVER_COPY_EVENT, getLastServerWriteAt } from './utils/offlineQueue';
+import { Outbox, OutboxMutation, OfflineQueue, OPERATION_FAILED_EVENT, SERVER_COPY_EVENT, getLastServerWriteAt, isRetryableHold } from './utils/offlineQueue';
+import type { ProjectSyncBadgeState } from './components/technician/ProjectCard';
 import {
   validateProjectPatchRoleGuards,
   validateTicketRoleGuards,
@@ -146,6 +147,7 @@ export const App: React.FC = () => {
   const [isOfflineMode, setIsOfflineMode] = useState<boolean>(false);
   const [pendingQueueCount, setPendingQueueCount] = useState<number>(0);
   const [failedQueueCount, setFailedQueueCount] = useState<number>(0);
+  const [projectSyncStates, setProjectSyncStates] = useState<Map<string, ProjectSyncBadgeState>>(() => new Map());
   const [isFailedOpsModalOpen, setIsFailedOpsModalOpen] = useState<boolean>(false);
   const [isPendingOpsModalOpen, setIsPendingOpsModalOpen] = useState<boolean>(false);
 
@@ -352,22 +354,75 @@ export const App: React.FC = () => {
     isSyncedWithServerRef.current = isSyncedWithServer;
   }, [isSyncedWithServer]);
 
-  // Subscribe to user-scoped offline operations queue counts
+  // Subscribe to user-scoped offline operations queue counts & per-project sync state
   useEffect(() => {
     if (!currentUser?.id) {
       setPendingQueueCount(0);
       setFailedQueueCount(0);
+      setProjectSyncStates(new Map());
       return;
     }
     const uid = currentUser.id;
-    OfflineQueue.getPendingCount(uid).then(setPendingQueueCount);
-    OfflineQueue.getFailedCount(uid).then(setFailedQueueCount);
+    const refreshQueueMeta = async () => {
+      try {
+        const [pendingOps, failedOps] = await Promise.all([
+          OfflineQueue.getPendingOperations(uid),
+          OfflineQueue.getFailedOperations(uid),
+        ]);
+        setPendingQueueCount(pendingOps.length);
+        setFailedQueueCount(failedOps.length);
 
+        const rank = { SYNCING: 1, WAITING: 2, HELD: 3, FAILED: 4 } as const;
+        const nextMap = new Map<string, ProjectSyncBadgeState>();
+        const mergeState = (pid: string, state: ProjectSyncBadgeState['state'], reason?: string) => {
+          const prev = nextMap.get(pid);
+          if (!prev) {
+            nextMap.set(pid, { state, count: 1, reason });
+            return;
+          }
+          nextMap.set(pid, {
+            state: rank[state] >= rank[prev.state] ? state : prev.state,
+            count: prev.count + 1,
+            reason: rank[state] >= rank[prev.state] ? (reason || prev.reason) : (prev.reason || reason),
+          });
+        };
+
+        for (const f of failedOps) {
+          if (f.orderingKey?.startsWith('project:')) {
+            mergeState(f.orderingKey.slice('project:'.length), 'FAILED', f.errorReason);
+          }
+        }
+        const now = Date.now();
+        for (const op of pendingOps) {
+          if (!op.orderingKey?.startsWith('project:')) continue;
+          const pid = op.orderingKey.slice('project:'.length);
+          const isHeld =
+            op.executionState === 'UNKNOWN_OUTCOME' ||
+            (op.executionState === 'CONFLICT_HOLD' && !isRetryableHold(op));
+          if (isHeld) {
+            mergeState(pid, 'HELD', op.conflictDetails?.reason || op.lastError || op.unknownReason);
+          } else if (
+            op.executionState === 'CONFLICT_HOLD' ||
+            op.retryCount > 0 ||
+            (op.nextRetryAt && op.nextRetryAt > now)
+          ) {
+            mergeState(pid, 'WAITING', op.conflictDetails?.reason || op.lastError);
+          } else {
+            mergeState(pid, 'SYNCING');
+          }
+        }
+        setProjectSyncStates(nextMap);
+      } catch {
+        // ignore IDB transient read errors during refresh
+      }
+    };
+
+    void refreshQueueMeta();
     const unsubPending = OfflineQueue.subscribePendingCount(() => {
-      OfflineQueue.getPendingCount(uid).then(setPendingQueueCount);
+      void refreshQueueMeta();
     });
     const unsubFailed = OfflineQueue.subscribeFailedCount(() => {
-      OfflineQueue.getFailedCount(uid).then(setFailedQueueCount);
+      void refreshQueueMeta();
     });
     return () => {
       unsubPending();
@@ -533,14 +588,23 @@ export const App: React.FC = () => {
     };
     window.addEventListener('talaie-queue-lease-released', handleLeaseReleased);
 
-    // Polling every 30s ONLY when desynced or offline
+    // Poll every 30s if initial sync hasn't settled OR Realtime WebSocket is disconnected
     const intervalId = setInterval(() => {
-      if (!isSyncedWithServerRef.current || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        if (typeof navigator !== 'undefined' && navigator.onLine) {
-          loadCloudData();
-        }
+      const rtDisconnected = SupabaseSyncService.getRealtimeStatus() !== 'CONNECTED';
+      if ((!isSyncedWithServerRef.current || rtDisconnected) && typeof navigator !== 'undefined' && navigator.onLine) {
+        loadCloudData();
       }
     }, 30000);
+
+    // If Realtime dropped and later reconnects, catch up on any missed project/ticket updates
+    let prevRtStatus = SupabaseSyncService.getRealtimeStatus();
+    const unsubRealtimeStatus = SupabaseSyncService.onRealtimeStatusChange((rtStatus) => {
+      if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+      if (prevRtStatus === 'DISCONNECTED' && rtStatus === 'CONNECTED' && typeof navigator !== 'undefined' && navigator.onLine) {
+        loadCloudData();
+      }
+      prevRtStatus = rtStatus;
+    });
 
     // 2. Realtime row-by-row subscriptions
     const unsubProjects = SupabaseSyncService.subscribeProjects({
@@ -731,6 +795,7 @@ export const App: React.FC = () => {
       window.removeEventListener('talaie-trigger-offline-sync', handleSyncTrigger);
       window.removeEventListener('talaie-queue-lease-released', handleLeaseReleased);
       clearInterval(intervalId);
+      unsubRealtimeStatus();
       unsubProjects();
       unsubTickets();
       unsubSettings();
@@ -1644,7 +1709,7 @@ export const App: React.FC = () => {
         : {}),
     };
 
-    await commit(
+    const ok = await commit(
       {
         type: 'PATCH_PROJECT',
         orderingKey: `project:${projectId}`,
@@ -1659,6 +1724,9 @@ export const App: React.FC = () => {
         setCompletionModalProject(null);
       }
     );
+    if (!ok) {
+      throw new Error('گزارش اتمام کار ثبت نشد. پیام خطا را بررسی کنید.');
+    }
     showToast('success', 'گزارش اتمام کار با موفقیت ثبت شد و به بررسی QC ارسال گردید.');
   };
 
@@ -1736,7 +1804,7 @@ export const App: React.FC = () => {
       updatedAt: nowIso,
     };
 
-    await commit(
+    const ok = await commit(
       {
         type: 'PATCH_PROJECT',
         orderingKey: `project:${project.id}`,
@@ -1751,6 +1819,9 @@ export const App: React.FC = () => {
         setDailyLogModalProject(null);
       }
     );
+    if (!ok) {
+      throw new Error('گزارش پایان شیفت ثبت نشد. پیام خطا را بررسی کنید.');
+    }
     showToast('success', 'پایان کار امروز ثبت شد و پروژه در وضعیت نیمه‌کاره قرار گرفت.');
   };
 
@@ -1859,7 +1930,7 @@ export const App: React.FC = () => {
       };
     }
 
-    await commit(
+    const ok = await commit(
       {
         type: 'PATCH_PROJECT',
         orderingKey: `project:${projectId}`,
@@ -1874,6 +1945,7 @@ export const App: React.FC = () => {
         setStuckModalProject(null);
       }
     );
+    if (!ok) return;
 
     // If stoppage is due to missing parts or shortage, auto-generate urgent ticket for warehouse
     if (
@@ -1945,8 +2017,29 @@ export const App: React.FC = () => {
   // Pre-Install Photos Confirmation and Start Execution Gate
   const handleSavePreInstallPhotosAndStart = async (projectId: string, photos: string[]) => {
     if (!currentUser) return;
+    if (transitioningLockRef.current.has(projectId)) return;
+
     const current = projectsRef.current.find((p) => p.id === projectId);
-    if (!current) return;
+    if (!current) {
+      throw new Error('پروژه یافت نشد. لطفاً صفحه را تازه کنید.');
+    }
+
+    if (current.status !== 'IN_PROGRESS' && !isValidStatusTransition(current.status, 'IN_PROGRESS')) {
+      const msg = `شروع نصب از وضعیت فعلی (${current.status}) مجاز نیست.`;
+      showToast('error', msg);
+      throw new Error(msg);
+    }
+
+    const latestTransfer = getLatestTeamTransfer(current);
+    if (latestTransfer && !isTransferResolved(latestTransfer)) {
+      const msg =
+        'پروژه به اکیپ جدید منتقل شده و در انتظار تایید رسمی تحویل اقلام سر کارگاه یا رفع انسداد مدیر QC است.';
+      showToast('error', msg);
+      throw new Error(msg);
+    }
+
+    transitioningLockRef.current.add(projectId);
+    setInFlightTransitions((prev) => new Set(prev).add(projectId));
 
     const nowIso = new Date().toISOString();
     const existingSessions = current.workSessions || [];
@@ -1960,6 +2053,7 @@ export const App: React.FC = () => {
             startedAt: nowIso,
             byUserId: currentUser.id,
             byUserName: currentUser.name,
+            phaseNumber: current.currentPhase && current.currentPhase > 1 ? current.currentPhase : 1,
           },
         ];
 
@@ -1973,21 +2067,52 @@ export const App: React.FC = () => {
       updatedAt: nowIso,
     };
 
-    await commit(
-      {
-        type: 'PATCH_PROJECT',
-        orderingKey: `project:${projectId}`,
-        payload: { id: projectId, patch },
-      },
-      () => {
-        const next = projectsRef.current.map((p) =>
-          p.id === projectId ? { ...p, ...patch } : p
-        );
-        setProjects(next);
-        projectsRef.current = next;
+    try {
+      const ok = await commit(
+        {
+          type: 'PATCH_PROJECT',
+          orderingKey: `project:${projectId}`,
+          payload: { id: projectId, patch },
+        },
+        () => {
+          const next = projectsRef.current.map((p) =>
+            p.id === projectId ? { ...p, ...patch } : p
+          );
+          setProjects(next);
+          projectsRef.current = next;
+        }
+      );
+      if (!ok) {
+        throw new Error('شروع کار ثبت نشد. پیام خطا را بررسی کنید.');
       }
-    );
-    showToast('success', 'عکس‌های قبل از نصب تایید و وضعیت پروژه به «در حال اجرا» تغییر یافت.');
+      showToast(
+        isOfflineMode || (typeof navigator !== 'undefined' && !navigator.onLine)
+          ? 'info'
+          : 'success',
+        isOfflineMode || (typeof navigator !== 'undefined' && !navigator.onLine)
+          ? 'عکس‌های قبل از نصب روی گوشی ذخیره شد و با وصل اینترنت به سرور ارسال می‌شود.'
+          : 'عکس‌های قبل از نصب تایید و درخواست شروع کار به سرور ارسال شد.'
+      );
+    } finally {
+      transitioningLockRef.current.delete(projectId);
+      setInFlightTransitions((prev) => {
+        const next = new Set(prev);
+        next.delete(projectId);
+        return next;
+      });
+    }
+  };
+
+  const handleRetryProjectSync = async (projectId: string) => {
+    if (!currentUser) return;
+    const res = await SupabaseSyncService.reconcileProjectSync(projectId, currentUser.id);
+    if (res.offline) {
+      showToast('warning', 'اینترنت برقرار نیست؛ با اتصال اینترنت دوباره تلاش کنید.');
+    } else if (res.acknowledged > 0 && res.requeued === 0 && res.failedMoved === 0) {
+      showToast('success', 'تغییرات قبلاً روی سرور ثبت شده بود و با گوشی همگام شد.');
+    } else {
+      showToast('info', 'درخواست دوباره برای ثبت در سرور ارسال شد.');
+    }
   };
 
   // 2nd Measurement Lead: Save verification and readiness checks
@@ -2183,7 +2308,7 @@ export const App: React.FC = () => {
   // Ticket handlers
   const handleCreateTicket = async (newTicket: Ticket) => {
     if (!currentUser) return;
-    await commit(
+    const ok = await commit(
       {
         type: 'CREATE_TICKET',
         orderingKey: `ticket:${newTicket.id}`,
@@ -2194,6 +2319,7 @@ export const App: React.FC = () => {
         setTicketModalProject(null);
       }
     );
+    if (!ok) return;
     showToast(
       newTicket.isBlocking ? 'warning' : 'success',
       newTicket.isBlocking
@@ -2216,7 +2342,7 @@ export const App: React.FC = () => {
       });
     }
 
-    await commit(
+    const ok = await commit(
       {
         type: 'PATCH_TICKET',
         orderingKey: `ticket:${updatedTicket.id}`,
@@ -2228,13 +2354,14 @@ export const App: React.FC = () => {
         );
       }
     );
+    if (!ok) return;
     showToast('success', 'تیکت با موفقیت به‌روزرسانی شد.');
   };
 
   // Material Request handlers (Phase P2.3)
   const handleCreateMaterialRequest = async (newRequest: MaterialRequest) => {
     if (!currentUser) return;
-    await commit(
+    const ok = await commit(
       {
         type: 'CREATE_MATERIAL_REQUEST',
         orderingKey: `material:${newRequest.id}`,
@@ -2245,12 +2372,13 @@ export const App: React.FC = () => {
         setMaterialModalProject(null);
       }
     );
+    if (!ok) return;
     showToast('success', 'درخواست متریال با موفقیت ثبت و جهت آماده‌سازی به دفتر ارسال شد.');
   };
 
   const handleUpdateMaterialRequest = async (updatedRequest: MaterialRequest) => {
     if (!currentUser) return;
-    await commit(
+    const ok = await commit(
       {
         type: 'PATCH_MATERIAL_REQUEST',
         orderingKey: `material:${updatedRequest.id}`,
@@ -2262,6 +2390,7 @@ export const App: React.FC = () => {
         );
       }
     );
+    if (!ok) return;
     showToast('success', 'درخواست متریال با موفقیت به‌روزرسانی شد.');
   };
 
@@ -3147,6 +3276,8 @@ export const App: React.FC = () => {
               onUpdateStatus={transitionStatus}
               onSavePreInstallPhotosAndStart={handleSavePreInstallPhotosAndStart}
               inFlightTransitions={inFlightTransitions}
+              projectSyncStates={projectSyncStates}
+              onRetryProjectSync={handleRetryProjectSync}
               onOpenCertificate={(p) => setCertificateModalProject(p)}
               onReportStuck={handleReportStuck}
               onConfirmTransfer={handleConfirmTransferReceipt}

@@ -51,6 +51,7 @@ const GROUP_ORDER: ActionGroup[] = ['ISSUES', 'QC', 'PLAN'];
 
 const TEAM_STATUS = {
   ON_MISSION: { label: 'در حال نصب', dot: 'bg-amber-500 animate-pulse', text: 'text-amber-600 dark:text-amber-400' },
+  EN_ROUTE: { label: 'در مسیر', dot: 'bg-sky-500 animate-pulse', text: 'text-sky-600 dark:text-sky-400' },
   STANDBY: { label: 'برنامه دارد', dot: 'bg-blue-500', text: 'text-blue-600 dark:text-blue-400' },
   AVAILABLE: { label: 'آزاد', dot: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
   STUCK: { label: 'متوقف', dot: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400' },
@@ -185,9 +186,11 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
         ? 'AVAILABLE'
         : activeProject.status === 'STUCK'
           ? 'STUCK'
-          : activeProject.status === 'IN_PROGRESS' || activeProject.status === 'EN_ROUTE'
+          : activeProject.status === 'IN_PROGRESS'
             ? 'ON_MISSION'
-            : 'STANDBY';
+            : activeProject.status === 'EN_ROUTE'
+              ? 'EN_ROUTE'
+              : 'STANDBY';
       const teamName = team.supervisorName ? `اکیپ ${getDisplayName(team.supervisorName)}` : team.name;
       return { team, teamName, activeProject, todayCount: today.length, tomorrow, status };
     });

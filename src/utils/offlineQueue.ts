@@ -676,6 +676,52 @@ export function isOperationRetrySafe(type: OutboxMutationType): boolean {
 /**
  * Exponential backoff: 15s, 30s, 60s, 120s, 240s, 480s, up to max 15 minutes (900s)
  */
+function isPatchAlreadyAppliedOnServer(op: OutboxOperation, serverData: Record<string, any> | undefined): boolean {
+  if (!serverData || op.type !== 'PATCH_PROJECT') return false;
+  const patch = op.payload?.patch || op.payload;
+  if (!patch || typeof patch !== 'object') return false;
+
+  if (typeof patch.updatedAt === 'string' && patch.updatedAt && serverData.updatedAt === patch.updatedAt) {
+    return true;
+  }
+
+  // Fallback check: server already moved from baseline to target status and carries all appended records
+  if (!patch.status || serverData.status !== patch.status || op.baselineSnapshot?.status === patch.status) {
+    return false;
+  }
+  const hasUnuploadedPlaceholders = ['beforePhotos', 'afterPhotos', 'completionPhotos', 'unavailabilityPhotos'].some(
+    (f) => Array.isArray(patch[f]) && patch[f].some((ph: unknown) => ph === '')
+  );
+  if (hasUnuploadedPlaceholders) return false;
+
+  const hasNewItemCheck = (field: string, keyFn: (item: any) => string | undefined): boolean => {
+    if (!Array.isArray(patch[field])) return true;
+    const baseIds = new Set<string>(op.baselineSnapshot?.arrayIds?.[field] || []);
+    const serverItems: any[] = Array.isArray(serverData[field]) ? serverData[field] : [];
+    const serverIds = new Set(serverItems.map(keyFn).filter(Boolean));
+    for (const item of patch[field]) {
+      const k = keyFn(item);
+      if (k && !baseIds.has(k) && !serverIds.has(k)) {
+        return false;
+      }
+    }
+    return true;
+  };
+  if (
+    hasNewItemCheck('dailyLogs', (i) => i?.id) &&
+    hasNewItemCheck('stuckIncidents', (i) => i?.id) &&
+    hasNewItemCheck('workSessions', (i) => (i?.startedAt ? `${i.byUserId || ''}@${i.startedAt}` : undefined))
+  ) {
+    if (
+      patch.preInstallPhotosConfirmed === undefined ||
+      Boolean(serverData.preInstallPhotosConfirmed) === Boolean(patch.preInstallPhotosConfirmed)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function getNextBackoffDelay(retryCount: number): number {
   const base = 15 * 1000;
   const delay = base * Math.pow(2, retryCount);
@@ -1141,6 +1187,108 @@ export const Outbox = {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('talaie-trigger-offline-sync'));
     }
+  },
+
+  /**
+   * بررسی ایمن یک عملیات متوقف‌شده (UNKNOWN_OUTCOME / CONFLICT_HOLD / دارای تاخیر):
+   * برای PATCH_PROJECT ابتدا آخرین نسخه‌ی سرور را می‌خواند؛ اگر تغییر قبلاً روی سرور ثبت شده باشد
+   * بدون ارسال تکراری فقط محلی پاک می‌شود و در غیر این صورت دوباره در صف اجرا قرار می‌گیرد.
+   */
+  async reconcileAndRetryOperation(
+    id: string,
+    currentUserId: string,
+    fetchProjectSnapshot?: (projectId: string) => Promise<ProjectSnapshotResult | null>
+  ): Promise<'acknowledged' | 'requeued' | 'offline' | 'failed' | 'in_flight' | 'missing'> {
+    if (!currentUserId || typeof currentUserId !== 'string' || currentUserId.trim() === '') {
+      return 'missing';
+    }
+    const cleanUserId = currentUserId.trim();
+    const pending = await this.getPendingOperations(cleanUserId);
+    const op = pending.find((o) => o.id === id);
+    if (!op) return 'missing';
+
+    if (op.executionState === 'IN_FLIGHT' || isOpInFlight(op.id)) {
+      return 'in_flight';
+    }
+    if (op.executionState === 'COMMITTED_LOCAL_ACK_PENDING') {
+      await ackCommittedOpLocally(op.id);
+      await updateCountsInternal();
+      return 'acknowledged';
+    }
+
+    if (op.type === 'PATCH_PROJECT' && fetchProjectSnapshot) {
+      const projectId = op.payload?.id || op.orderingKey.replace('project:', '');
+      const snapshot = await fetchProjectSnapshot(projectId);
+      if (snapshot && 'notFound' in snapshot && snapshot.notFound) {
+        await moveOpToFailed(op, 'پروژه مورد نظر یافت نشد');
+        return 'failed';
+      }
+      if (!snapshot) {
+        return 'offline';
+      }
+      if (isPatchAlreadyAppliedOnServer(op, snapshot.data)) {
+        lastServerWriteAt.set(op.orderingKey, Date.now());
+        await ackCommittedOpLocally(op.id);
+        await updateCountsInternal();
+        notifyServerCopy(op.orderingKey, { ...(snapshot.data || {}), id: projectId });
+        return 'acknowledged';
+      }
+    }
+
+    op.executionState = 'QUEUED';
+    op.nextRetryAt = 0;
+    op.unknownReason = undefined;
+    op.conflictDetails = undefined;
+    op.lastError = undefined;
+    await putPendingOp(op);
+    await updateCountsInternal();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('talaie-trigger-offline-sync'));
+    }
+    return 'requeued';
+  },
+
+  /**
+   * بررسی و ارسال مجدد عملیات‌های گیرکرده یا ناموفق یک پروژه خاص
+   */
+  async reconcileProjectOperations(
+    projectId: string,
+    currentUserId: string,
+    fetchProjectSnapshot?: (projectId: string) => Promise<ProjectSnapshotResult | null>
+  ): Promise<{ acknowledged: number; requeued: number; failedMoved: number; offline: boolean }> {
+    const key = `project:${projectId}`;
+    const [pending, failed] = await Promise.all([
+      this.getPendingOperations(currentUserId),
+      this.getFailedOperations(currentUserId),
+    ]);
+    let acknowledged = 0;
+    let requeued = 0;
+    let failedMoved = 0;
+    let offline = false;
+
+    for (const f of failed.filter((x) => x.orderingKey === key)) {
+      await this.retryFailedOperation(f.id, currentUserId);
+      failedMoved++;
+    }
+    const freshPending = failedMoved > 0 ? await this.getPendingOperations(currentUserId) : pending;
+    for (const op of freshPending.filter((x) => x.orderingKey === key).sort((a, b) => a.createdAt - b.createdAt)) {
+      if (
+        op.executionState === 'UNKNOWN_OUTCOME' ||
+        op.executionState === 'CONFLICT_HOLD' ||
+        op.executionState === 'COMMITTED_LOCAL_ACK_PENDING' ||
+        (op.nextRetryAt && op.nextRetryAt > Date.now()) ||
+        op.retryCount > 0
+      ) {
+        const res = await this.reconcileAndRetryOperation(op.id, currentUserId, fetchProjectSnapshot);
+        if (res === 'acknowledged') acknowledged++;
+        else if (res === 'requeued') requeued++;
+        else if (res === 'offline') offline = true;
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('talaie-trigger-offline-sync'));
+    }
+    return { acknowledged, requeued, failedMoved, offline };
   },
 
   async deleteFailedOperation(id: string, currentUserId: string): Promise<void> {
