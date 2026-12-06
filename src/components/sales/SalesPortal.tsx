@@ -21,8 +21,13 @@ import {
   X,
   FileText,
   AlertTriangle,
+  ClipboardList,
 } from 'lucide-react';
-import { User, SalesProjectBooking, SalesAllocationMode, DailyLathCapacity, ProposalImage } from '../../types';
+import { User, SalesProjectBooking, SalesAllocationMode, DailyLathCapacity, ProposalImage, Project, Ticket, MaterialRequest } from '../../types';
+import { MySalesProjects } from './MySalesProjects';
+import { StatTile } from '../ui/StatTile';
+import { TabBar } from '../ui/TabBar';
+import { getDisplayName } from '../../utils/technicianName';
 import { ProductCountsInput } from './ProductCountsInput';
 import { ProposalUploader } from './ProposalUploader';
 import { type ProductCounts, formatProductCounts, capacityUnits, bookingProductCounts } from '../../utils/productCounts';
@@ -45,11 +50,17 @@ interface Props {
   currentUser: User;
   /** فقط دیدن رزروها (هماهنگ‌کننده‌ی جدا): بدون ثبت و ویرایش و حذف */
   readOnly?: boolean;
+  /** کارتابل «پروژه‌های من» کارشناس فروش (فقط وقتی این‌ها داده شوند نشان داده می‌شود) */
+  projects?: Project[];
+  tickets?: Ticket[];
+  materialRequests?: MaterialRequest[];
+  users?: User[];
 }
 
-type TabType = 'calendar' | 'all-bookings';
+type TabType = 'calendar' | 'all-bookings' | 'my-projects';
 
-export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false }) => {
+export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, projects, tickets = [], materialRequests = [], users = [] }) => {
+  const showMyProjects = currentUser.role === 'SALES_REP' && Array.isArray(projects);
   const isCeo = currentUser.role === 'CEO';
   const isQcManager = currentUser.role === 'QC_MANAGER';
   const isFullAdmin = isCeo || isQcManager;
@@ -478,6 +489,20 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false }) 
     return getDailyCapacity(selectedDateKey, bookings);
   }, [selectedDateKey, bookings]);
 
+  // عددهای سربرگ
+  const salesKpi = useMemo(() => {
+    const mine = currentUser.role === 'SALES_REP' ? bookings.filter((b) => b.salesRepId === currentUser.id) : bookings;
+    const days30 = upcoming30Days;
+    const days7 = days30.slice(0, 7).filter((d) => !d.cap.isClosed && d.cap.maxLaths > 0);
+    return {
+      myOpen: mine.filter((b) => !b.convertedToProjectId).length,
+      myConverted: mine.filter((b) => b.convertedToProjectId).length,
+      free7: days7.reduce((s, d) => s + Math.max(0, d.cap.remainingLaths), 0),
+      total7: days7.reduce((s, d) => s + d.cap.maxLaths, 0),
+      fullDays: days30.filter((d) => !d.cap.isClosed && d.cap.maxLaths > 0 && d.cap.remainingLaths <= 0).length,
+    };
+  }, [bookings, currentUser.id, currentUser.role, upcoming30Days]);
+
   // Escape closes the top-most window (the stack in useEscapeKey keeps nested ones apart)
   useEscapeKey(() => setBookingDayModal(null), Boolean(bookingDayModal));
   useEscapeKey(() => setEditingBooking(null), Boolean(editingBooking));
@@ -485,45 +510,65 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false }) 
   useEscapeKey(() => setJustBooked(null), Boolean(justBooked));
 
   return (
-    <div className="space-y-6 dir-rtl text-right font-sans pb-16" dir="rtl">
-      {/* سربرگ فشرده */}
+    <div className="@container space-y-5 dir-rtl text-right font-sans pb-16" dir="rtl">
+      {/* سربرگ: سلام (کارشناس فروش) یا عنوان، عددهای کلیدی و زبانه‌ها */}
       <header className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-lg sm:text-xl font-black text-ink">فروش و ظرفیت نصب</h1>
-          <p className="text-xs text-ink-3 mt-0.5 tabular-nums">
+        <div className="min-w-0">
+          <p className="text-[12.5px] text-ink-3 tabular-nums">
             ظرفیت روزانه {capacity.dailyTotal} لت · {capacity.teamCount} اکیپ × {capacity.lathsPerTeam} لت
           </p>
-        </div>
-        <div role="tablist" className="flex items-center gap-1 p-1 rounded-xl bg-sunken border border-line">
-          {(
-            [
-              { key: 'calendar' as const, label: 'تقویم ظرفیت', icon: CalendarDays, count: undefined },
-              { key: 'all-bookings' as const, label: 'رزروها', icon: FileText, count: bookings.length },
-            ]
-          ).map((t) => {
-            const Icon = t.icon;
-            const selected = activeTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setActiveTab(t.key)}
-                className={`px-3.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                  selected ? 'bg-surface text-ink shadow-sm border border-line' : 'text-ink-2 hover:text-ink'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${selected ? 'text-brand-ink' : ''}`} />
-                {t.label}
-                {t.count !== undefined && (
-                  <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-raised text-ink-2 tabular-nums">{t.count}</span>
-                )}
-              </button>
-            );
-          })}
+          <h1 className="text-[26px] sm:text-[32px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5">
+            {currentUser.role === 'SALES_REP' ? `سلام، ${getDisplayName(currentUser.name)}` : 'فروش و ظرفیت نصب'}
+          </h1>
         </div>
       </header>
+
+      <div className="grid grid-cols-2 @min-[700px]:grid-cols-4 gap-3">
+        <StatTile
+          label={currentUser.role === 'SALES_REP' ? 'رزروهای من' : 'رزروهای باز'}
+          value={salesKpi.myOpen}
+          hint="هنوز به برنامه‌ی نصب نرفته"
+          tone="info"
+          muted={salesKpi.myOpen === 0}
+          onClick={() => setActiveTab('all-bookings')}
+        />
+        <StatTile
+          label="منتقل‌شده به نصب"
+          value={salesKpi.myConverted}
+          hint="از رزروهای ثبت‌شده"
+          tone="ok"
+          muted={salesKpi.myConverted === 0}
+        />
+        <StatTile
+          label="ظرفیت آزاد ۷ روز آینده"
+          value={`${salesKpi.free7} لت`}
+          hint={`از ${salesKpi.total7} لت`}
+          tone="brand"
+          onClick={() => setActiveTab('calendar')}
+        />
+        <StatTile
+          label="روزهای پر"
+          value={salesKpi.fullDays}
+          hint="در ۳۰ روز آینده"
+          tone="danger"
+          muted={salesKpi.fullDays === 0}
+          onClick={() => {
+            setActiveTab('calendar');
+            setCalendarFilter('FULL');
+          }}
+        />
+      </div>
+
+      <TabBar<TabType>
+        ariaLabel="بخش‌های فروش"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { id: 'calendar', label: 'تقویم ظرفیت', icon: <CalendarDays className="w-4 h-4" /> },
+          { id: 'all-bookings', label: 'رزروها', icon: <FileText className="w-4 h-4" />, count: bookings.length, tone: 'neutral' },
+          { id: 'my-projects', label: 'پروژه‌های من', icon: <ClipboardList className="w-4 h-4" />, hidden: !showMyProjects },
+        ]}
+      />
 
       {/* مودال موفقیت پس از ثبت */}
       {justBooked && (
@@ -596,6 +641,17 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false }) 
       )}
 
       {/* ================= تب 2: مدیریت و اصلاح پروژه‌ها (ویرایش برای همه، حذف فقط برای مدیر QC) ================= */}
+      {activeTab === 'my-projects' && showMyProjects && (
+        <MySalesProjects
+          currentUser={currentUser}
+          projects={projects || []}
+          tickets={tickets}
+          materialRequests={materialRequests}
+          users={users}
+          bookings={bookings}
+        />
+      )}
+
       {activeTab === 'all-bookings' && (
         <div className="space-y-5">
           {/* نوار جستجو و فیلترها */}

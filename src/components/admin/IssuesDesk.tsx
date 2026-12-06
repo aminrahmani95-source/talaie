@@ -109,6 +109,7 @@ export const IssuesDesk: React.FC<{
       ) : (
         <TicketCenter
           tickets={tickets}
+          projects={projects}
           currentUser={currentUser}
           users={users}
           focusProjectId={focusProjectId}

@@ -7,7 +7,11 @@ import {
   Search,
   Settings2,
   Package,
+  FileText,
 } from 'lucide-react';
+import { ClientReferralLetter } from '../common/ClientReferralLetter';
+import { letterSourceFromStuck, ROLE_TITLE_FOR_LETTER } from '../../utils/clientLetterSources';
+import { referralSummary } from '../../utils/clientLetter';
 import { toPersianDigits, getUpcomingDays, formatJalaliDateTime } from '../../utils/jalali';
 import { PageHeader } from '../ui/PageHeader';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -25,6 +29,8 @@ interface Props {
   focusProjectId?: string | null;
   /** داخل صفحه‌ی «توقف و تیکت»: سربرگ صفحه تکرار نشود */
   embedded?: boolean;
+  /** داخل صفحه‌ی پروژه: فقط فرم توقف همین پروژه، بدون فهرست */
+  singleProjectId?: string;
 }
 
 export const StuckProjectsDesk: React.FC<Props> = ({
@@ -35,8 +41,10 @@ export const StuckProjectsDesk: React.FC<Props> = ({
   onReferToWarehouse,
   focusProjectId,
   embedded = false,
+  singleProjectId,
 }) => {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(focusProjectId || null);
+  const [letterOpen, setLetterOpen] = useState(false);
   const detailRef = useRef<HTMLDivElement>(null);
   // روی گوشی فرم رفع توقف زیر فهرست است؛ بعد از انتخاب، تا آن پایین برو
   const revealDetail = () => {
@@ -98,7 +106,9 @@ export const StuckProjectsDesk: React.FC<Props> = ({
     return true;
   });
 
-  const selectedProject = projects.find((p) => p.id === selectedProjectId) || filteredProjects[0];
+  const selectedProject = singleProjectId
+    ? projects.find((p) => p.id === singleProjectId)
+    : projects.find((p) => p.id === selectedProjectId) || filteredProjects[0];
   const activeIncident = selectedProject ? getLatestIncident(selectedProject) : undefined;
 
   const getRemainingTime = (incident?: StuckIncident) => {
@@ -243,6 +253,194 @@ export const StuckProjectsDesk: React.FC<Props> = ({
     }
   };
 
+  const detailCard = selectedProject ? (
+            <div className={singleProjectId ? 'space-y-4' : 'bg-surface rounded-lg p-5 border border-line  space-y-4'}>
+              <div className={`flex items-start justify-between border-b border-line pb-3 ${singleProjectId ? 'hidden' : ''}`}>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-black px-2 py-0.5 rounded-md bg-canvas text-brand-ink border border-line whitespace-nowrap">
+                      {selectedProject.code}
+                    </span>
+                    <h3 className="font-black text-base text-ink">
+                      {selectedProject.title}
+                    </h3>
+                  </div>
+                  <p className="text-xs text-ink-3 mt-1">
+                    {selectedProject.customerName && selectedProject.customerName !== selectedProject.title
+                      ? `کارفرما: ${selectedProject.customerName} · `
+                      : ''}
+                    {selectedProject.address}
+                  </p>
+                </div>
+                {onManageProject && (
+                  <button
+                    type="button"
+                    onClick={() => onManageProject(selectedProject)}
+                    className="shrink-0 px-3 min-h-[44px] text-xs font-bold rounded-md bg-raised text-brand-ink hover:bg-[#EFEBE4] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Settings2 className="w-4 h-4" />
+                    مدیریت کامل
+                  </button>
+                )}
+              </div>
+
+              {/* Incident Details Card */}
+              <div className="bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 rounded-lg p-4 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-bold text-rose-800 dark:text-rose-300">
+                  <div className="flex items-center gap-1.5">
+                    <Flame className="w-4 h-4 text-rose-500" />
+                    <span>علت اعلام توقف:</span>
+                  </div>
+                  <span className="text-xs">
+                    {activeIncident?.stuckAt ? formatJalaliDateTime(activeIncident.stuckAt) : ''}
+                  </span>
+                </div>
+
+                <div className="text-xs text-ink bg-sunken p-3 rounded-md border border-rose-200 dark:border-rose-900/30 leading-relaxed">
+                  {activeIncident?.description || 'کسری یراق یا مغایرت فنی در محل پروژه.'}
+                </div>
+              </div>
+
+              {/* اگر رفع مشکل با کارفرماست (فضا، کناف، برق، …): نامه‌ی رسمی با سربرگ گالری */}
+              <button
+                type="button"
+                onClick={() => setLetterOpen(true)}
+                className="w-full min-h-[44px] px-3 rounded-lg border border-brand/50 text-brand-ink hover:bg-brand/10 text-xs font-bold transition flex items-center justify-center gap-1.5"
+              >
+                <FileText className="w-4 h-4" />
+                ارجاع به کارفرما (نامه‌ی رسمی PDF)
+              </button>
+              {letterOpen && (
+                <ClientReferralLetter
+                  source={letterSourceFromStuck(selectedProject, activeIncident)}
+                  signerName={currentUser?.name}
+                  signerTitle={currentUser ? ROLE_TITLE_FOR_LETTER[currentUser.role] : undefined}
+                  onClose={() => setLetterOpen(false)}
+                  onConfirmReferral={
+                    activeIncident?.resolutionStatus !== 'RESOLVED' || selectedProject.status === 'STUCK'
+                      ? (d) => {
+                          setFmeaRootCause('SITE_PREP_ERROR');
+                          setResolutionNote(referralSummary(d));
+                        }
+                      : undefined
+                  }
+                  confirmLabel="ثبت ارجاع در فرم رفع توقف"
+                  confirmHint="متن ارجاع و «عدم آمادگی بستر ساختمان» در فرم رفع توقف نوشته می‌شود. بعد تاریخ اعزام مجدد را انتخاب کنید و «رفع توقف» را بزنید."
+                />
+              )}
+
+              {/* Action Form if open */}
+              {activeIncident?.resolutionStatus !== 'RESOLVED' || selectedProject.status === 'STUCK' ? (
+                <div className="space-y-3 pt-2">
+                  <h4 className="text-xs font-bold text-ink flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>ثبت اقدام و رفع توقف پروژه:</span>
+                  </h4>
+
+                  {resolutionError && (
+                    <div className="text-xs text-rose-600 bg-rose-50 dark:bg-rose-950/30 p-2.5 rounded-md border border-rose-200">
+                      {resolutionError}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-ink-2 mb-1">
+                      ریشه‌یابی خطا:
+                    </label>
+                    <select
+                      value={fmeaRootCause}
+                      onChange={(e) => setFmeaRootCause(e.target.value as FmeaRootCause)}
+                      className="w-full text-xs p-2.5 rounded-md border border-line bg-sunken text-ink"
+                    >
+                      <option value="SUPPLIER_DEFECT">خطای تامین‌کننده یراق یا موتور</option>
+                      <option value="SALES_ORDER_ERROR">اشتباه در سفارش‌گذاری فروش</option>
+                      <option value="SEWING_WORKSHOP_ERROR">اشتباه در کارگاه دوخت و خیاطی</option>
+                      <option value="LOGISTICS_DAMAGE">آسیب حین حمل با ناوگان لجستیک</option>
+                      <option value="SITE_PREP_ERROR">عدم آمادگی بستر ساختمان مشتری</option>
+                      <option value="OTHER">سایر موارد فنی</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-ink-2 mb-1">
+                      شرح اقدام اصلاحی انجام‌شده:
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="مثال: قطعه کسری از انبار مرکزی تامین و به نصاب تحویل شد..."
+                      value={resolutionNote}
+                      onChange={(e) => setResolutionNote(e.target.value)}
+                      className="w-full text-xs p-2.5 rounded-md border border-line bg-sunken text-ink"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-ink-2 mb-1">
+                      تاریخ اعزام مجدد (اختیاری):
+                    </label>
+                    <select
+                      value={newScheduledDate}
+                      onChange={(e) => setNewScheduledDate(e.target.value)}
+                      className="w-full text-xs p-2.5 rounded-md border border-line bg-sunken text-ink"
+                    >
+                      <option value="">همان روز قبلی باقی بماند</option>
+                      {upcomingDays.map((d) => (
+                        <option key={d.dateKey} value={d.dateKey}>
+                          {d.persianDayName} {d.persianDayNum} {d.persianMonthName} ({toPersianDigits(d.persianDateStr)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="pt-2 space-y-2">
+                    {onReferToWarehouse && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const note = resolutionNote.trim() || 'کسری فوری قطعه سر پروژه — نیازمند تامین و ارسال از انبار';
+                          onReferToWarehouse(selectedProject, note);
+                        }}
+                        className="w-full py-2.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95"
+                      >
+                        <Package className="w-4 h-4" />
+                        <span>ارجاع فوری به کارتابل انبار (تامین قطعه/پیک)</span>
+                      </button>
+                    )}
+
+                    <Button
+                      variant="primary"
+                      size="md"
+                      disabled={isResolving}
+                      loading={isResolving}
+                      onClick={() => handleResolveStuck(selectedProject)}
+                      icon={<CheckCircle2 className="w-4 h-4" />}
+                      className="w-full"
+                    >
+                      رفع توقف و بازگشت به چرخه نصب
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-emerald-500/10 dark:bg-emerald-950/20 border border-emerald-500/30 rounded-lg p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>توقف این پروژه رفع شده است</span>
+                  </div>
+                  {activeIncident?.resolutionNote && (
+                    <p className="text-xs text-ink-2">
+                      اقدام انجام‌شده: «{activeIncident.resolutionNote}»
+                    </p>
+                  )}
+                  <div className="text-xs text-ink-3">
+                    ثبت توسط {getDisplayName(activeIncident?.resolvedBy)} در تاریخ {formatJalaliDateTime(activeIncident?.resolvedAt)}
+                  </div>
+                </div>
+              )}
+            </div>
+  ) : null;
+
+  if (singleProjectId) return detailCard;
+
   return (
     <div className="space-y-5 pb-10">
       {/* Page Header */}
@@ -361,163 +559,7 @@ export const StuckProjectsDesk: React.FC<Props> = ({
 
         {/* Right Column: Detail and Resolution Form */}
         <div ref={detailRef} className="@min-[900px]:col-span-7 scroll-mt-20">
-          {selectedProject ? (
-            <div className="bg-surface rounded-lg p-5 border border-line  space-y-4">
-              <div className="flex items-start justify-between border-b border-line pb-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-black px-2 py-0.5 rounded-md bg-canvas text-brand-ink border border-line whitespace-nowrap">
-                      {selectedProject.code}
-                    </span>
-                    <h3 className="font-black text-base text-ink">
-                      {selectedProject.title}
-                    </h3>
-                  </div>
-                  <p className="text-xs text-ink-3 mt-1">
-                    {selectedProject.customerName && selectedProject.customerName !== selectedProject.title
-                      ? `کارفرما: ${selectedProject.customerName} · `
-                      : ''}
-                    {selectedProject.address}
-                  </p>
-                </div>
-                {onManageProject && (
-                  <button
-                    type="button"
-                    onClick={() => onManageProject(selectedProject)}
-                    className="shrink-0 px-3 min-h-[44px] text-xs font-bold rounded-md bg-raised text-brand-ink hover:bg-[#EFEBE4] flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Settings2 className="w-4 h-4" />
-                    مدیریت کامل
-                  </button>
-                )}
-              </div>
-
-              {/* Incident Details Card */}
-              <div className="bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 rounded-lg p-4 space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-bold text-rose-800 dark:text-rose-300">
-                  <div className="flex items-center gap-1.5">
-                    <Flame className="w-4 h-4 text-rose-500" />
-                    <span>علت اعلام توقف:</span>
-                  </div>
-                  <span className="text-xs">
-                    {activeIncident?.stuckAt ? formatJalaliDateTime(activeIncident.stuckAt) : ''}
-                  </span>
-                </div>
-
-                <div className="text-xs text-ink bg-sunken p-3 rounded-md border border-rose-200 dark:border-rose-900/30 leading-relaxed">
-                  {activeIncident?.description || 'کسری یراق یا مغایرت فنی در محل پروژه.'}
-                </div>
-              </div>
-
-              {/* Action Form if open */}
-              {activeIncident?.resolutionStatus !== 'RESOLVED' || selectedProject.status === 'STUCK' ? (
-                <div className="space-y-3 pt-2">
-                  <h4 className="text-xs font-bold text-ink flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>ثبت اقدام و رفع توقف پروژه:</span>
-                  </h4>
-
-                  {resolutionError && (
-                    <div className="text-xs text-rose-600 bg-rose-50 dark:bg-rose-950/30 p-2.5 rounded-md border border-rose-200">
-                      {resolutionError}
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="block text-xs font-semibold text-ink-2 mb-1">
-                      ریشه‌یابی خطا:
-                    </label>
-                    <select
-                      value={fmeaRootCause}
-                      onChange={(e) => setFmeaRootCause(e.target.value as FmeaRootCause)}
-                      className="w-full text-xs p-2.5 rounded-md border border-line bg-sunken text-ink"
-                    >
-                      <option value="SUPPLIER_DEFECT">خطای تامین‌کننده یراق یا موتور</option>
-                      <option value="SALES_ORDER_ERROR">اشتباه در سفارش‌گذاری فروش</option>
-                      <option value="SEWING_WORKSHOP_ERROR">اشتباه در کارگاه دوخت و خیاطی</option>
-                      <option value="LOGISTICS_DAMAGE">آسیب حین حمل با ناوگان لجستیک</option>
-                      <option value="SITE_PREP_ERROR">عدم آمادگی بستر ساختمان مشتری</option>
-                      <option value="OTHER">سایر موارد فنی</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-ink-2 mb-1">
-                      شرح اقدام اصلاحی انجام‌شده:
-                    </label>
-                    <textarea
-                      rows={2}
-                      placeholder="مثال: قطعه کسری از انبار مرکزی تامین و به نصاب تحویل شد..."
-                      value={resolutionNote}
-                      onChange={(e) => setResolutionNote(e.target.value)}
-                      className="w-full text-xs p-2.5 rounded-md border border-line bg-sunken text-ink"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-ink-2 mb-1">
-                      تاریخ اعزام مجدد (اختیاری):
-                    </label>
-                    <select
-                      value={newScheduledDate}
-                      onChange={(e) => setNewScheduledDate(e.target.value)}
-                      className="w-full text-xs p-2.5 rounded-md border border-line bg-sunken text-ink"
-                    >
-                      <option value="">همان روز قبلی باقی بماند</option>
-                      {upcomingDays.map((d) => (
-                        <option key={d.dateKey} value={d.dateKey}>
-                          {d.persianDayName} {d.persianDayNum} {d.persianMonthName} ({toPersianDigits(d.persianDateStr)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="pt-2 space-y-2">
-                    {onReferToWarehouse && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const note = resolutionNote.trim() || 'کسری فوری قطعه سر پروژه — نیازمند تامین و ارسال از انبار';
-                          onReferToWarehouse(selectedProject, note);
-                        }}
-                        className="w-full py-2.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95"
-                      >
-                        <Package className="w-4 h-4" />
-                        <span>ارجاع فوری به کارتابل انبار (تامین قطعه/پیک)</span>
-                      </button>
-                    )}
-
-                    <Button
-                      variant="primary"
-                      size="md"
-                      disabled={isResolving}
-                      loading={isResolving}
-                      onClick={() => handleResolveStuck(selectedProject)}
-                      icon={<CheckCircle2 className="w-4 h-4" />}
-                      className="w-full"
-                    >
-                      رفع توقف و بازگشت به چرخه نصب
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-emerald-500/10 dark:bg-emerald-950/20 border border-emerald-500/30 rounded-lg p-4 space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>توقف این پروژه رفع شده است</span>
-                  </div>
-                  {activeIncident?.resolutionNote && (
-                    <p className="text-xs text-ink-2">
-                      اقدام انجام‌شده: «{activeIncident.resolutionNote}»
-                    </p>
-                  )}
-                  <div className="text-xs text-ink-3">
-                    ثبت توسط {getDisplayName(activeIncident?.resolvedBy)} در تاریخ {formatJalaliDateTime(activeIncident?.resolvedAt)}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : null}
+          {detailCard}
         </div>
       </div>
     </div>

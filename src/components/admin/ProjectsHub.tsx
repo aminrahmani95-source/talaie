@@ -1,13 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, FileCheck2 } from 'lucide-react';
+import { BarChart3, FileCheck2, List, Plus } from 'lucide-react';
 import type { InstallationTeam, MaterialRequest, Project, ProjectAuditRecord, Ticket, User } from '../../types';
 import { ProjectsReport } from './ProjectsReport';
 import { CeoMasterRegistry } from '../ceo/CeoMasterRegistry';
 import { computeSlaMetrics } from '../../utils/sla';
 import { toPersianDigits } from '../../utils/jalali';
 import { canUserStartContinuationPhase } from '../../utils/workPhases';
+import { ProjectsBoard } from '../project/ProjectsBoard';
+import type { ProjectFilter } from '../project/projectFilters';
+import { TabBar } from '../ui/TabBar';
+import { Button } from '../ui/Button';
 
-type HubTab = 'report' | 'registry';
+type HubTab = 'list' | 'report' | 'registry';
 
 /**
  * «پروژه‌ها و گزارش»: گزارش دوره‌ای (برنامه‌ریزی‌شده، تمام‌شده، متوقف) و فهرست کامل پروژه‌ها با شناسنامه.
@@ -23,8 +27,11 @@ export const ProjectsHub: React.FC<{
   /** فقط مدیر QC و مدیرعامل شناسنامه‌ی رسمی را می‌بینند */
   canSeeRegistry: boolean;
   fetchAudit: (projectId: string) => Promise<ProjectAuditRecord[]>;
-  onOpenProject: (project: Project) => void;
+  onOpenProject: (project: Project, tab?: 'issues' | 'qc') => void;
   onStartContinuationPhase?: (project: Project) => void;
+  /** فیلتر اولیه‌ی فهرست (از کاشی‌های پیشخوان یا اعلان) */
+  initialFilter?: ProjectFilter;
+  onNewProject?: () => void;
 }> = ({
   currentUser,
   projects,
@@ -36,8 +43,10 @@ export const ProjectsHub: React.FC<{
   fetchAudit,
   onOpenProject,
   onStartContinuationPhase,
+  initialFilter,
+  onNewProject,
 }) => {
-  const [tab, setTab] = useState<HubTab>('report');
+  const [tab, setTab] = useState<HubTab>('list');
 
   const kpis = useMemo(() => {
     const sla = computeSlaMetrics(tickets);
@@ -56,38 +65,33 @@ export const ProjectsHub: React.FC<{
     ];
   }, [projects, tickets, materialRequests]);
 
-  const tabs: Array<{ id: HubTab; label: string; icon: React.ReactNode }> = [
-    { id: 'report', label: 'گزارش کلی', icon: <BarChart3 className="w-4 h-4" /> },
-    ...(canSeeRegistry ? [{ id: 'registry' as const, label: 'همه‌ی پروژه‌ها و شناسنامه', icon: <FileCheck2 className="w-4 h-4" /> }] : []),
-  ];
-
   return (
     <div className="space-y-4">
-      <h1 className="text-lg sm:text-xl font-black text-ink">پروژه‌ها و گزارش</h1>
-      {tabs.length > 1 && (
-        <div role="tablist" aria-label="پروژه‌ها و گزارش" className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-sunken border border-line">
-          {tabs.map((t) => {
-            const selected = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setTab(t.id)}
-                className={`min-h-[44px] rounded-lg text-sm font-bold flex items-center justify-center gap-2 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                  selected ? 'bg-surface text-ink shadow-sm border border-line' : 'text-ink-2 hover:text-ink'
-                }`}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-[24px] leading-tight font-black text-ink">پروژه‌ها</h1>
+          <p className="text-[12.5px] text-ink-3 mt-0.5">هر پروژه را باز کنید تا همه‌ی کارهایش را در یک صفحه ببینید.</p>
         </div>
-      )}
+        {onNewProject && (
+          <Button size="sm" icon={<Plus className="w-4 h-4" />} onClick={() => onNewProject()} className="shrink-0">
+            پروژه جدید
+          </Button>
+        )}
+      </div>
+      <TabBar<HubTab>
+        ariaLabel="پروژه‌ها و گزارش"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'list', label: 'فهرست پروژه‌ها', icon: <List className="w-4 h-4" /> },
+          { id: 'report', label: 'گزارش دوره‌ای', icon: <BarChart3 className="w-4 h-4" /> },
+          { id: 'registry', label: 'شناسنامه‌ها', icon: <FileCheck2 className="w-4 h-4" />, hidden: !canSeeRegistry },
+        ]}
+      />
 
-      {tab === 'report' || !canSeeRegistry ? (
+      {tab === 'list' ? (
+        <ProjectsBoard projects={projects} tickets={tickets} initialFilter={initialFilter} onOpenProject={onOpenProject} />
+      ) : tab === 'report' || !canSeeRegistry ? (
         <>
           <ProjectsReport
             projects={projects}

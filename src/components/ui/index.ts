@@ -12,3 +12,6 @@ export * from './Avatar';
 export * from './Field';
 export * from './Toast';
 export * from './DashboardSkeleton';
+export * from './TabBar';
+export * from './StatTile';
+export * from './Section';

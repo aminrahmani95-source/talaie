@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { getDisplayName } from '../../utils/technicianName';
+import { StatTile } from '../ui/StatTile';
 import { NavigateSheet } from '../common/NavigateSheet';
 import { Project, User } from '../../types';
 import {
@@ -118,48 +120,36 @@ export const MeasurementDashboard: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="bg-surface rounded-2xl p-5 border border-line flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg sm:text-xl font-black text-ink flex items-center gap-2">
-            <span>میز کار اندازه‌گیری دوم و تایید بستر فضا</span>
-            <span className="text-xs font-bold bg-brand/15 text-brand-ink border border-brand/30 px-2.5 py-0.5 rounded-full">
-              مسئول فنی متراژ
-            </span>
-          </h2>
-          <p className="text-xs text-ink-2 mt-1">
-            برنامه روزانه بازدید درگاه‌ها، تطبیق دقیق ابعاد با برگه سفارش و تایید کناف و سیم‌کشی برق
-          </p>
-        </div>
+    <div className="space-y-5">
+      {/* سربرگ */}
+      <header className="px-0.5">
+        <p className="text-[12.5px] text-ink-3">اندازه‌گیری دوم و تأیید بستر (کناف، برق، دیوار)</p>
+        <h1 className="text-[26px] sm:text-[32px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5">
+          سلام، {getDisplayName(currentUser.name)}
+        </h1>
+      </header>
 
-        {/* Tab Toggle */}
-        <div className="flex items-center gap-1.5 bg-canvas p-1.5 rounded-xl border border-line w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => setViewTab('PENDING')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-black transition cursor-pointer ${
-              viewTab === 'PENDING'
-                ? 'bg-brand text-on-brand shadow-md shadow-brand/20'
-                : 'text-ink-2 hover:text-ink'
-            }`}
-          >
-            <Clock className="w-4 h-4" />
-            <span>در انتظار متراژ ({toPersianDigits(pendingVisits.length)})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewTab('COMPLETED')}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-black transition cursor-pointer ${
-              viewTab === 'COMPLETED'
-                ? 'bg-brand text-on-brand shadow-md shadow-brand/20'
-                : 'text-ink-2 hover:text-ink'
-            }`}
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>سوابق و تاییدشده ({toPersianDigits(completedVisits.length)})</span>
-          </button>
-        </div>
+      <div className="grid grid-cols-2 gap-3">
+        <StatTile
+          label="در انتظار متراژ"
+          value={toPersianDigits(pendingVisits.length)}
+          hint="بازدیدهای مانده"
+          tone="warn"
+          muted={pendingVisits.length === 0}
+          icon={<Clock className="w-4 h-4" />}
+          selected={viewTab === 'PENDING'}
+          onClick={() => setViewTab('PENDING')}
+        />
+        <StatTile
+          label="تأییدشده"
+          value={toPersianDigits(completedVisits.length)}
+          hint="سوابق بازدید"
+          tone="ok"
+          muted={completedVisits.length === 0}
+          icon={<CheckCircle2 className="w-4 h-4" />}
+          selected={viewTab === 'COMPLETED'}
+          onClick={() => setViewTab('COMPLETED')}
+        />
       </div>
 
       {/* Main List */}

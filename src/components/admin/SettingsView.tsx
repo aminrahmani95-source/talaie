@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Project, SystemSettings, InstallationTeamWithMembers, TeamManagementMode, User } from '../../types';
 import {
-  Layers,
   Eye,
   Wrench,
   Download,
@@ -18,7 +17,11 @@ import {
   Check,
   ImageIcon,
   Loader2,
+  Users,
+  Smartphone,
 } from 'lucide-react';
+import { TabBar } from '../ui/TabBar';
+import { ClientErrorsPanel } from './ClientErrorsPanel';
 import { StorageService } from '../../utils/storage';
 import { SupabaseSyncService, RealtimeConnectionStatus } from '../../utils/supabase';
 import { toPersianDigits } from '../../utils/jalali';
@@ -43,11 +46,16 @@ interface Props {
   /** «اکیپ‌ها و مسئول برنامه‌ریزی» (فقط مدیر QC) */
   teamsWithMembers?: InstallationTeamWithMembers[];
   coordinators?: User[];
+  /** خطاهای ثبت‌شده‌ی گوشی‌ها (فقط مدیر QC) */
+  showClientErrors?: boolean;
+  onManageProject?: (project: Project) => void;
   onUpdateTeamAssignment?: (
     teamId: string,
     patch: { coordinatorId?: string | null; managementMode?: TeamManagementMode; active?: boolean }
   ) => Promise<boolean>;
 }
+
+type SettingsSection = 'teams' | 'field' | 'system' | 'look';
 
 export const SettingsView: React.FC<Props> = ({
   settings,
@@ -63,13 +71,17 @@ export const SettingsView: React.FC<Props> = ({
   teamsWithMembers = [],
   coordinators = [],
   onUpdateTeamAssignment,
+  showClientErrors = false,
+  onManageProject,
 }) => {
+  const [section, setSection] = useState<SettingsSection>('teams');
   // یادآوری «پشتیبان» در پیشخوان مستقیم به همین بخش می‌آورد
   const backupRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     try {
       if (sessionStorage.getItem('talaie_focus_backup')) {
         sessionStorage.removeItem('talaie_focus_backup');
+        setSection('system');
         setTimeout(() => backupRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
       }
     } catch {
@@ -208,22 +220,25 @@ export const SettingsView: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto pb-10">
-      {/* Banner */}
-      <div className="bg-surface rounded-3xl p-6 text-ink shadow-xl flex items-center justify-between border border-brand/30">
-        <div>
-          <div className="flex items-center gap-2">
-            <Layers className="w-6 h-6 text-brand-ink" aria-hidden="true" />
-            <h2 className="text-xl font-black text-ink">تنظیمات و همگام‌سازی گالری طلایی</h2>
-          </div>
-          <p className="text-xs text-ink-2 mt-1">
-            شخصی‌سازی ظاهر (تم تیره/روشن)، بانک ابزارها، پنجره دید تکنسین‌ها و پشتیبان‌گیری
-          </p>
-        </div>
+    <div className="space-y-4 max-w-4xl pb-10">
+      <div>
+        <h1 className="text-xl sm:text-[24px] leading-tight font-black text-ink">تنظیمات</h1>
+        <p className="text-[12.5px] text-ink-3 mt-0.5">اکیپ‌ها و ظرفیت، کارگاه و ابزار، سرور و پشتیبان، ظاهر برنامه</p>
       </div>
+      <TabBar<SettingsSection>
+        ariaLabel="بخش‌های تنظیمات"
+        value={section}
+        onChange={setSection}
+        items={[
+          { id: 'teams', label: 'اکیپ‌ها و ظرفیت', icon: <Users className="w-4 h-4" /> },
+          { id: 'field', label: 'کارگاه و ابزار', icon: <Wrench className="w-4 h-4" /> },
+          { id: 'system', label: 'سرور و پشتیبان', icon: <Cloud className="w-4 h-4" /> },
+          { id: 'look', label: 'ظاهر', icon: <Sparkles className="w-4 h-4" /> },
+        ]}
+      />
 
       {/* Theme Switcher Card */}
-      <div className="bg-surface rounded-3xl p-6 border border-line shadow-xs space-y-4">
+      <div className={`bg-surface rounded-xl p-5 border border-line space-y-4 ${section === 'look' ? '' : 'hidden'}`}>
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-sm text-ink flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-brand-ink" aria-hidden="true" />
@@ -267,11 +282,14 @@ export const SettingsView: React.FC<Props> = ({
         </div>
       </div>
 
-      {onUpdateTeamAssignment && (
-        <TeamAssignmentCard teams={teamsWithMembers} coordinators={coordinators} onUpdate={onUpdateTeamAssignment} />
+      {section === 'teams' && (
+        <>
+          {onUpdateTeamAssignment && (
+            <TeamAssignmentCard teams={teamsWithMembers} coordinators={coordinators} onUpdate={onUpdateTeamAssignment} />
+          )}
+          <CapacitySettingsCard settings={settings} canEdit={canEditCapacity} onSave={onUpdateSettings} definedTeamCount={definedTeamCount} />
+        </>
       )}
-
-      <CapacitySettingsCard settings={settings} canEdit={canEditCapacity} onSave={onUpdateSettings} definedTeamCount={definedTeamCount} />
 
       {!canEdit && (
         <p className="text-xs text-ink-2 bg-sunken border border-line rounded-xl p-3">
@@ -279,10 +297,10 @@ export const SettingsView: React.FC<Props> = ({
         </p>
       )}
 
-      <form onSubmit={handleSaveGeneral} className="space-y-6">
+      <form onSubmit={handleSaveGeneral} className={`space-y-6 ${section === 'field' || section === 'system' ? '' : 'hidden'}`}>
         <fieldset disabled={!canEdit} className="space-y-6 min-w-0 disabled:opacity-70">
         {/* Section 1: General & Visibility */}
-        <div className="bg-surface rounded-3xl p-6 border border-line shadow-xs space-y-4">
+        <div className={`bg-surface rounded-xl p-5 border border-line space-y-4 ${section === 'field' ? '' : 'hidden'}`}>
           <h3 className="font-bold text-sm text-ink flex items-center gap-2">
             <Eye className="w-4 h-4 text-brand-ink" aria-hidden="true" />
             پنجره دید تکنسین‌ها و نام مجموعه
@@ -351,7 +369,7 @@ export const SettingsView: React.FC<Props> = ({
         </div>
 
         {/* Section 2: Master Tools Bank */}
-        <div className="bg-surface rounded-3xl p-6 border border-line shadow-xs space-y-4">
+        <div className={`bg-surface rounded-xl p-5 border border-line space-y-4 ${section === 'field' ? '' : 'hidden'}`}>
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm text-ink flex items-center gap-2">
               <Wrench className="w-4 h-4 text-brand-ink" aria-hidden="true" />
@@ -408,7 +426,7 @@ export const SettingsView: React.FC<Props> = ({
         </div>
 
         {/* Section 3: Supabase Cloud Realtime Status & Photo Migration */}
-        <div className="bg-surface rounded-3xl p-6 border border-line shadow-xs space-y-4">
+        <div className={`bg-surface rounded-xl p-5 border border-line space-y-4 ${section === 'system' ? '' : 'hidden'}`}>
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2">
               <Cloud className="w-5 h-5 text-brand-ink" aria-hidden="true" />
@@ -519,6 +537,7 @@ export const SettingsView: React.FC<Props> = ({
 
         <button
           type="submit"
+          hidden={section !== 'field'}
           className="w-full py-3.5 bg-brand hover:bg-brand-hover text-on-brand font-bold rounded-lg shadow-lg transition flex items-center justify-center gap-2 text-sm border border-brand/30 active:scale-[0.99] min-h-[48px] cursor-pointer"
         >
           <CheckCircle2 className="w-5 h-5 text-on-brand" aria-hidden="true" />
@@ -528,7 +547,7 @@ export const SettingsView: React.FC<Props> = ({
       </form>
 
       {/* Section 4: Backup & Restore */}
-      <div ref={backupRef} id="settings-backup" className="bg-surface rounded-3xl p-6 border border-line shadow-xs space-y-4 scroll-mt-20">
+      <div ref={backupRef} id="settings-backup" className={`bg-surface rounded-xl p-5 border border-line space-y-4 scroll-mt-20 ${section === 'system' ? '' : 'hidden'}`}>
         <h3 className="font-bold text-sm text-ink flex items-center gap-2">
           <Download className="w-4 h-4 text-brand-ink" aria-hidden="true" />
           پشتیبان‌گیری از اطلاعات
@@ -576,6 +595,16 @@ export const SettingsView: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {section === 'system' && showClientErrors && (
+        <div className="bg-surface rounded-xl p-5 border border-line space-y-3">
+          <h3 className="font-bold text-sm text-ink flex items-center gap-2">
+            <Smartphone className="w-4 h-4 text-brand-ink" aria-hidden="true" />
+            خطاهای گوشی‌ها
+          </h3>
+          <ClientErrorsPanel projects={projects} onManageProject={onManageProject} />
+        </div>
+      )}
     </div>
   );
 };

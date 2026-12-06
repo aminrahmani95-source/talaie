@@ -24,6 +24,8 @@ interface Props {
   onExitImpersonation?: () => void;
   /** کلیک روی لوگو: برگشت به صفحه‌ی اصلی همان نقش */
   onGoHome?: () => void;
+  /** منوی کنار تمام‌قد دارد (مدیران روی دسکتاپ): لوگو آن‌جاست و این‌جا تکرار نمی‌شود */
+  hasSidebar?: boolean;
 }
 
 export const Header: React.FC<Props> = ({
@@ -40,13 +42,18 @@ export const Header: React.FC<Props> = ({
   onGoHome,
   impersonatorCeo,
   onExitImpersonation,
+  hasSidebar = false,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const roleTitle = getUserRoleLabel(currentUser.role);
 
   return (
-    <header className="sticky top-0 z-40 bg-canvas/95 backdrop-blur-md border-b border-line transition-colors duration-150">
+    <header
+      className={`sticky top-0 z-30 backdrop-blur-xl transition-colors duration-150 ${
+        hasSidebar ? 'bg-canvas/70 border-b border-line lg:border-transparent lg:bg-transparent lg:backdrop-blur-none' : 'bg-canvas/80 border-b border-line'
+      }`}
+    >
       <div className="max-w-7xl mx-auto px-3 sm:px-6">
         <div className="flex items-center justify-between h-14 gap-3">
           {/* Logo & Brand Name on ONE single line */}
@@ -55,9 +62,11 @@ export const Header: React.FC<Props> = ({
             onClick={onGoHome}
             aria-label="برگشت به صفحه‌ی اصلی"
             title="صفحه‌ی اصلی"
-            className="flex items-center gap-2.5 min-w-0 rounded-lg cursor-pointer text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:scale-[0.98] transition"
+            className={`flex items-center gap-2.5 min-w-0 rounded-lg cursor-pointer text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:scale-[0.98] transition ${
+              hasSidebar ? 'lg:invisible' : ''
+            }`}
           >
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-surface p-1.5 border border-brand/40 flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center shrink-0">
               <img
                 src={LOGO_GOLD}
                 alt="لوگوی گالری طلایی"
@@ -65,11 +74,11 @@ export const Header: React.FC<Props> = ({
               />
             </div>
             <div className="flex items-baseline gap-2 min-w-0">
-              <span className="font-black text-sm sm:text-base text-ink truncate tracking-tight">
+              <span className="font-black text-sm sm:text-base gold-text truncate tracking-tight">
                 گالری طلایی
               </span>
-              <span className="hidden md:inline-block text-[12px] text-brand-ink font-bold">
-                سامانه عملیات و QC
+              <span className="hidden md:inline-block text-[12px] text-ink-3 font-bold">
+                عملیات و کنترل کیفیت
               </span>
             </div>
           </button>

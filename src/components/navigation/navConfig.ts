@@ -10,6 +10,7 @@ import {
   FileCheck2,
   Trophy,
   BarChart3,
+  FolderKanban,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -73,7 +74,7 @@ const ITEM: Record<ManagerTab, Omit<NavItem, 'badge' | 'badgeTone'>> = {
   technicians: { id: 'technicians', label: 'پرسنل و اکیپ‌ها', shortLabel: 'پرسنل', hint: 'نصابان، سرپرستان و تیم‌ها', icon: Users },
   registry: { id: 'registry', label: 'شناسنامه پروژه‌ها', shortLabel: 'شناسنامه', hint: 'سوابق کامل و چاپ شناسنامه', icon: FileCheck2 },
   issues: { id: 'issues', label: 'توقف و تیکت', shortLabel: 'موانع', hint: 'رفع توقف‌ها (72 ساعت) و تیکت‌ها', icon: AlertOctagon },
-  projects: { id: 'projects', label: 'پروژه‌ها و گزارش', shortLabel: 'پروژه‌ها', hint: 'همه‌ی پروژه‌ها، شناسنامه و گزارش دوره‌ای', icon: BarChart3 },
+  projects: { id: 'projects', label: 'پروژه‌ها', shortLabel: 'پروژه‌ها', hint: 'همه‌ی پروژه‌ها، موانع، QC و گزارش دوره‌ای', icon: FolderKanban },
   settings: { id: 'settings', label: 'تنظیمات', shortLabel: 'تنظیمات', hint: 'پیکربندی و ابزارهای سیستم', icon: Settings },
 };
 
@@ -117,21 +118,22 @@ export function getNavSections(role: string | undefined, counts: NavCounts): Nav
         : { ...it, label: 'رزروهای فروش', shortLabel: 'فروش', hint: 'برنامه‌ی فروشنده‌ها (دیدن)' }
     );
     return [
-      { title: 'کار روزانه', items: mk(['control', 'planner', 'qc', 'issues']) },
+      { title: 'کار روزانه', items: mk(['control', 'projects', 'planner']) },
       { title: 'انبار و فروش', items },
     ];
   }
-  // مدیر QC و هماهنگ‌کننده: کار روزانه اول، بعد تدارکات، بعد پروژه‌ها و تیم
+  // مدیر QC: کار روزانه (پیشخوان، پروژه‌ها، تقویم)، بعد تدارکات، بعد سازمان.
+  // QC و موانع دیگر منوی جدا نیستند: فیلتر «پروژه‌ها» و زبانه‌های صفحه‌ی هر پروژه‌اند.
   return [
-    { title: 'کار روزانه', items: mk(['control', 'planner', 'qc', 'issues']) },
+    { title: 'کار روزانه', items: mk(['control', 'projects', 'planner']) },
     { title: 'تدارکات و فروش', items: mk(['materials', 'sales']) },
-    { title: 'پروژه‌ها و تیم', items: mk(['projects', 'technicians', 'settings']) },
+    { title: 'سازمان', items: mk(['technicians', 'settings']) },
   ];
 }
 
 /** شناسه‌های قدیمی که حالا داخل یک صفحه‌ی ادغام‌شده‌اند */
 export function canonicalTab(tab: ManagerTab): ManagerTab {
-  if (tab === 'stuck' || tab === 'tickets') return 'issues';
+  if (tab === 'stuck' || tab === 'tickets' || tab === 'issues' || tab === 'qc') return 'projects';
   return tab;
 }
 
@@ -139,7 +141,7 @@ export function canonicalTab(tab: ManagerTab): ManagerTab {
 export function getBottomBarIds(role: string | undefined): ManagerTab[] {
   if (role === 'CEO') return ['registry', 'planner', 'sales'];
   if (role === 'WAREHOUSE') return ['materials', 'planner'];
-  return ['control', 'planner', 'qc', 'issues'];
+  return ['control', 'projects', 'planner', 'materials'];
 }
 
 export const BADGE_TONE_CLASS: Record<BadgeTone, string> = {

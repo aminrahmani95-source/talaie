@@ -16,7 +16,7 @@ export const isCoordinatorRole = (user?: Pick<User, 'role'> | null): boolean =>
   user?.role === 'SCHEDULING_COORDINATOR';
 
 /** صفحه‌هایی که هماهنگ‌کننده دارد */
-export const COORDINATOR_TABS = ['control', 'planner', 'qc', 'issues', 'materials', 'sales'] as const;
+export const COORDINATOR_TABS = ['control', 'projects', 'planner', 'qc', 'issues', 'materials', 'sales'] as const;
 
 export function isTabAllowedForCoordinator(tab: string): boolean {
   return (COORDINATOR_TABS as readonly string[]).includes(tab) || tab === 'stuck' || tab === 'tickets';

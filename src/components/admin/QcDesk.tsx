@@ -84,6 +84,8 @@ interface Props {
   onOpenEvaluation?: (project: Project) => void;
   onManageProject?: (project: Project) => void;
   onStartContinuationPhase?: (project: Project) => void;
+  /** داخل صفحه‌ی پروژه: فقط فرم QC همین پروژه، بدون فهرست و سربرگ */
+  singleProjectId?: string;
 }
 
 type FilterTab = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
@@ -101,6 +103,7 @@ export const QcDesk: React.FC<Props> = ({
   onManageProject,
   onStartContinuationPhase,
   autoOpenDetail = false,
+  singleProjectId,
 }) => {
   const [filter, setFilter] = useState<FilterTab>('PENDING');
   const [internalSelectedProjectId, setInternalSelectedProjectId] = useState<string | null>(null);
@@ -179,8 +182,9 @@ export const QcDesk: React.FC<Props> = ({
       return 0;
     });
 
-  const selectedProject =
-    relevantProjects.find((p) => p.id === selectedProjectId) || relevantProjects[0];
+  const selectedProject = singleProjectId
+    ? projects.find((p) => p.id === singleProjectId)
+    : relevantProjects.find((p) => p.id === selectedProjectId) || relevantProjects[0];
 
   useEffect(() => {
     if (selectedProject) {
@@ -475,8 +479,8 @@ export const QcDesk: React.FC<Props> = ({
     return (
       <div className="space-y-5">
         {/* Project Header Info */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-line gap-3">
-          <div>
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${singleProjectId ? '' : 'pb-4 border-b border-line'}`}>
+          <div className={singleProjectId ? 'hidden' : ''}>
             <div className="flex items-center gap-2">
               <span className="font-mono text-xs font-black bg-canvas text-brand-ink border border-line px-2 py-0.5 rounded whitespace-nowrap">
                 {selectedProject.code}
@@ -1252,6 +1256,10 @@ export const QcDesk: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
+      {singleProjectId ? (
+        renderDetailWorkspace()
+      ) : (
+      <>
       {/* Page Header */}
       <PageHeader
         title="کنترل کیفیت"
@@ -1383,6 +1391,8 @@ export const QcDesk: React.FC<Props> = ({
         </div>
       </Sheet>
 
+      </>
+      )}
       {/* QC Rejection Modal */}
       {selectedProject && (
         <QcRejectModal

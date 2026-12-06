@@ -207,9 +207,9 @@ export const DailyLogModal: React.FC<Props> = ({
     <Portal><div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex justify-center items-start bg-black/80 backdrop-blur-sm p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex justify-center items-start bg-black/80 backdrop-blur-sm p-0 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-surface rounded-lg max-w-lg w-full shadow-2xl border border-line overflow-hidden my-auto transition-all max-h-[92vh] flex flex-col">
+      <div className="bg-surface sm:rounded-2xl max-w-lg w-full shadow-2xl sm:border border-line overflow-hidden sm:my-auto transition-all h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col">
         {/* Header - Auto-populated metadata */}
         <div className="bg-canvas px-5 py-4 text-ink flex items-center justify-between border-b border-line shrink-0">
           <div className="flex items-center gap-2.5">

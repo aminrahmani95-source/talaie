@@ -47,7 +47,7 @@ export const BottomNav: React.FC<Props> = ({ activeTab, onSelectTab, userRole, .
     <>
       <nav
         aria-label="ناوبری اصلی"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-canvas/95 backdrop-blur-lg border-t border-line pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 rounded-[22px] bg-surface/90 backdrop-blur-xl border border-line-strong shadow-[0_12px_32px_-14px_rgb(0_0_0/0.3)] dark:shadow-[0_12px_40px_-12px_rgb(0_0_0/0.7)]"
       >
         <div className="grid h-16 max-w-lg mx-auto px-1" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
           {barItems.map((item) => {
@@ -65,7 +65,7 @@ export const BottomNav: React.FC<Props> = ({ activeTab, onSelectTab, userRole, .
               >
                 <span
                   className={`relative flex items-center justify-center w-12 h-7 rounded-full transition-colors ${
-                    isSelected ? 'bg-brand/15' : ''
+                    isSelected ? 'bg-brand/20' : ''
                   }`}
                 >
                   <Icon className="w-5 h-5" />

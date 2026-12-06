@@ -202,7 +202,7 @@ export const ProjectCard: React.FC<Props> = ({
 
   return (
     <div
-      className={`bg-surface rounded-lg p-4 sm:p-5 relative transition-all duration-150 space-y-3.5 border shadow-xs ${
+      className={`bg-surface rounded-[18px] p-4 sm:p-5 relative transition-all duration-150 space-y-3.5 border shadow-xs ${
         isInProgress
           ? 'border-brand ring-1 ring-brand/30'
           : isStuck
@@ -261,7 +261,7 @@ export const ProjectCard: React.FC<Props> = ({
       {/* Sync Warning Banner when Outbox items for this project need attention */}
       {syncState && syncState.state !== 'SYNCING' && (
         <div
-          className={`rounded-md border p-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+          className={`rounded-xl border p-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
             syncState.state === 'FAILED' || syncState.state === 'HELD'
               ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
               : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
@@ -291,7 +291,7 @@ export const ProjectCard: React.FC<Props> = ({
                   setIsRetryingSync(false);
                 }
               }}
-              className="px-3 py-1.5 rounded-md bg-surface hover:bg-raised text-ink border border-line-strong text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+              className="px-3 py-1.5 rounded-xl bg-surface hover:bg-raised text-ink border border-line-strong text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRetryingSync ? 'animate-spin' : ''}`} />
               <span>بررسی و ارسال مجدد</span>
@@ -302,7 +302,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Continuation Phase Scope Note (if phase >= 2) */}
       {getProjectPhaseNumber(project) > 1 && project.phaseNotes && (
-        <div className="bg-brand-soft/60 border border-brand/30 rounded-md p-2.5 text-xs text-ink space-y-0.5">
+        <div className="bg-brand-soft/60 border border-brand/30 rounded-xl p-2.5 text-xs text-ink space-y-0.5">
           <span className="font-black text-brand-ink block">
             شرح کار مرحله {toPersianDigits(getProjectPhaseNumber(project))}:
           </span>
@@ -312,7 +312,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* QC Rejected Alert Strip (with notes immediately visible) */}
       {isRejected && (
-        <div className="bg-rose-500/15 border border-rose-500/40 rounded-md p-3 text-xs space-y-1.5 animate-in fade-in duration-150">
+        <div className="bg-rose-500/15 border border-rose-500/40 rounded-xl p-3 text-xs space-y-1.5 animate-in fade-in duration-150">
           <div className="flex items-center justify-between text-rose-300 font-bold">
             <span className="flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
@@ -330,7 +330,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Special Tools Assigned Banner */}
       {project.specialTools && project.specialTools.length > 0 && (
-        <div className="bg-raised border border-brand/40 rounded-md p-2.5 text-xs flex items-center justify-between text-brand-soft">
+        <div className="bg-raised border border-brand/40 rounded-xl p-2.5 text-xs flex items-center justify-between text-brand-soft">
           <div className="flex items-center gap-2 font-bold">
             <Wrench className="w-4 h-4 text-brand-ink shrink-0" />
             <span>ابزار ویژه تحویلی این مأموریت: {project.specialTools.join('، ')}</span>
@@ -343,7 +343,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Active Warehouse & Courier Referral Section */}
       {activeTicket && (
-        <div className="bg-[#191426] border border-purple-500/40 rounded-md p-3 text-xs space-y-1.5 text-purple-200">
+        <div className="bg-[#191426] border border-purple-500/40 rounded-xl p-3 text-xs space-y-1.5 text-purple-200">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 font-bold text-purple-300">
               <Package className="w-4 h-4 text-purple-400 shrink-0" />
@@ -366,7 +366,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Inter-Team Handover Dossier (from previous crew) */}
       {project.interTeamHandover && (
-        <div className="bg-sky-500/10 border border-sky-500/30 rounded-md p-3 text-xs space-y-2 text-sky-200">
+        <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl p-3 text-xs space-y-2 text-sky-200">
           <div className="flex items-center justify-between font-bold">
             <span className="flex items-center gap-1.5">
               <Layers className="w-4 h-4 text-sky-400 shrink-0" />
@@ -410,7 +410,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* QC Defects Section (Phase P3) */}
       {project.qcDefects && project.qcDefects.length > 0 && (
-        <div className="bg-sunken border border-line rounded-md p-3 text-xs space-y-2">
+        <div className="bg-sunken border border-line rounded-xl p-3 text-xs space-y-2">
           <div className="flex items-center justify-between font-bold text-ink">
             <span className="flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
@@ -559,7 +559,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Team Transfer Handover Strip (Phase P2.2) */}
       {latestTransfer && isPendingTransfer && (
-        <div className="bg-sky-500/10 border border-sky-500/30 rounded-md p-3 text-xs text-sky-200 space-y-2 animate-in fade-in duration-150">
+        <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl p-3 text-xs text-sky-200 space-y-2 animate-in fade-in duration-150">
           <div className="flex items-center justify-between font-bold">
             <span className="flex items-center gap-1.5">
               <ArrowRightLeft className="w-4 h-4 text-sky-400 shrink-0" />
@@ -581,7 +581,7 @@ export const ProjectCard: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onConfirmTransfer(project)}
-              className="w-full mt-1 py-2 px-3 bg-sky-600 hover:bg-sky-700 text-white rounded-md text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-xs active:scale-[0.99]"
+              className="w-full mt-1 py-2 px-3 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-xs active:scale-[0.99]"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>تایید تحویل‌گیری پروژه و صورت‌جلسه کار سر کارگاه</span>
@@ -592,7 +592,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Team Transfer Manager Override Strip (Phase P2.2 Hardening) */}
       {latestTransfer && latestTransfer.isManagerOverride && (
-        <div className="bg-purple-500/10 border border-purple-500/30 rounded-md p-3 text-xs text-purple-200 space-y-1.5 animate-in fade-in duration-150">
+        <div className="bg-purple-500/10 border border-purple-500/30 rounded-xl p-3 text-xs text-purple-200 space-y-1.5 animate-in fade-in duration-150">
           <div className="flex items-center justify-between font-bold">
             <span className="flex items-center gap-1.5">
               <ArrowRightLeft className="w-4 h-4 text-purple-400 shrink-0" />
@@ -610,7 +610,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Active Material Deliveries / Pending Receipt Confirmation (Phase P2.3) */}
       {pendingMaterialDispatches.length > 0 && (
-        <div className="bg-purple-500/10 border border-purple-500/30 rounded-md p-3 text-xs text-purple-200 space-y-2 animate-in fade-in duration-150">
+        <div className="bg-purple-500/10 border border-purple-500/30 rounded-xl p-3 text-xs text-purple-200 space-y-2 animate-in fade-in duration-150">
           <div className="flex items-center justify-between font-bold">
             <span className="flex items-center gap-1.5">
               <Package className="w-4 h-4 text-purple-400 shrink-0" />
@@ -642,7 +642,7 @@ export const ProjectCard: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmingReceiptTarget({ request, dispatch })}
-                  className="w-full mt-1 py-1.5 px-3 bg-purple-600 hover:bg-purple-700 text-white rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.99]"
+                  className="w-full mt-1 py-1.5 px-3 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.99]"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>تایید دریافت این بسته سر کارگاه</span>
@@ -655,7 +655,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Paused (Multi-day Continuation) Strip */}
       {isPaused && (
-        <div className="bg-amber-500/10 border border-amber-500/30 rounded-md p-3 text-xs text-amber-200 space-y-1 animate-in fade-in duration-150">
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 space-y-1 animate-in fade-in duration-150">
           <div className="flex items-center justify-between font-bold">
             <span className="flex items-center gap-1.5">
               <Moon className="w-4 h-4 text-amber-400 shrink-0" />
@@ -704,7 +704,7 @@ export const ProjectCard: React.FC<Props> = ({
       </div>
 
       {/* Technical Summary & Itemized Plan Progress */}
-      <div className="bg-sunken rounded-md p-3 border border-line space-y-2">
+      <div className="bg-sunken rounded-xl p-3 border border-line space-y-2">
         <div className="flex items-center justify-between text-xs font-semibold gap-2 flex-wrap">
           <div className="flex items-center gap-2 text-ink-2">
             <Layers className="w-4 h-4 text-brand-ink shrink-0" />
@@ -762,7 +762,7 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* اکیپ همین پروژه: سرپرست و نفرات با شماره (اکیپ‌ها ثابت نیستند و برای هر پروژه فرق می‌کنند) */}
       {(crew.lead || crew.members.length > 0) && (
-        <div className="rounded-md border border-line bg-sunken/60 p-2.5 space-y-1.5" aria-label="اکیپ این پروژه">
+        <div className="rounded-xl border border-line bg-sunken/60 p-2.5 space-y-1.5" aria-label="اکیپ این پروژه">
           <div className="flex items-center gap-1.5 text-[12px] font-bold text-ink-2">
             <Users className="w-3.5 h-3.5 text-brand-ink" aria-hidden="true" />
             <span>اکیپ این پروژه</span>
@@ -806,7 +806,7 @@ export const ProjectCard: React.FC<Props> = ({
           <a
             href={`tel:${project.customerPhone}`}
             aria-label={`تماس تلفنی با مشتری ${project.customerName || ''}`}
-            className="flex-1 flex flex-col items-center justify-center p-2 rounded-md bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             title={`تماس با ${project.customerPhone}`}
           >
             <Phone className="w-4 h-4 text-brand-ink mb-0.5" />
@@ -819,7 +819,7 @@ export const ProjectCard: React.FC<Props> = ({
             type="button"
             onClick={() => setIsNavigateOpen(true)}
             aria-label={`مسیریابی آدرس ${project.address}`}
-            className="flex-1 flex flex-col items-center justify-center p-2 rounded-md bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             title="مسیریابی با نشان / بلد"
           >
             <Navigation className="w-4 h-4 text-brand-ink mb-0.5" />
@@ -832,7 +832,7 @@ export const ProjectCard: React.FC<Props> = ({
             type="button"
             onClick={() => onViewProposal(project)}
             aria-label="مشاهده پروپوزال و نقشه"
-            className="flex-1 flex flex-col items-center justify-center p-2 rounded-md bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             <FileText className="w-4 h-4 text-brand-ink mb-0.5" />
             <span className="text-xs font-bold">پروپوزال</span>
@@ -843,7 +843,7 @@ export const ProjectCard: React.FC<Props> = ({
           type="button"
           onClick={() => onOpenToolChecklist(project)}
           aria-label="چک‌لیست ابزار مورد نیاز"
-          className="flex-1 flex flex-col items-center justify-center p-2 rounded-md bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <Wrench className="w-4 h-4 text-brand-ink mb-0.5" />
           <span className="text-xs font-bold">ابزار</span>
@@ -853,7 +853,7 @@ export const ProjectCard: React.FC<Props> = ({
       {/* ONE BIG OBVIOUS PRIMARY ACTION BUTTON (Unmissable in sunlight) */}
       <div className="pt-1">
         {projectHasPendingTransfer ? (
-          <div className="p-3.5 bg-amber-500/10 border border-amber-500/40 rounded-md text-center space-y-1.5 animate-in fade-in duration-150">
+          <div className="p-3.5 bg-amber-500/10 border border-amber-500/40 rounded-xl text-center space-y-1.5 animate-in fade-in duration-150">
             <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-amber-300">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
               <span>
@@ -870,7 +870,7 @@ export const ProjectCard: React.FC<Props> = ({
           </div>
         ) : !canOperate ? (
           (isScheduled || isPaused || isEnRoute || isInProgress) && (
-            <div className="rounded-md border border-line bg-sunken/60 p-3 space-y-2.5">
+            <div className="rounded-xl border border-line bg-sunken/60 p-3 space-y-2.5">
               <p className="text-xs text-ink-2 leading-6">
                 <span className="font-bold text-ink">
                   حرکت، شروع کار و ثبت مراحل با سرپرست این پروژه{crew.lead ? ` (${crew.lead.name})` : ''} است.
@@ -881,7 +881,7 @@ export const ProjectCard: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => onOpenTicketModal(project)}
-                  className="py-2.5 px-2 bg-surface hover:bg-raised rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-amber-700 dark:text-amber-300 border border-amber-500/40"
+                  className="py-2.5 px-2 bg-surface hover:bg-raised rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-amber-700 dark:text-amber-300 border border-amber-500/40"
                 >
                   <AlertTriangle className="w-4 h-4" aria-hidden="true" />
                   <span>ثبت ایراد</span>
@@ -890,7 +890,7 @@ export const ProjectCard: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => onOpenMaterialModal(project)}
-                    className="py-2.5 px-2 bg-surface hover:bg-raised rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-purple-700 dark:text-purple-300 border border-purple-500/40"
+                    className="py-2.5 px-2 bg-surface hover:bg-raised rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-purple-700 dark:text-purple-300 border border-purple-500/40"
                   >
                     <Package className="w-4 h-4" aria-hidden="true" />
                     <span>درخواست متریال / کسری</span>
@@ -915,7 +915,7 @@ export const ProjectCard: React.FC<Props> = ({
                   disabled={isTransitioning}
                   onClick={handleStartTravel}
                   aria-disabled={isScheduled && !isHandoverGatePassed(project)}
-                  className={`w-full py-3.5 px-4 bg-surface hover:bg-raised disabled:opacity-50 text-brand-ink rounded-md text-sm font-bold shadow-xs transition flex items-center justify-center gap-2.5 border border-brand active:scale-[0.99] min-h-[48px] cursor-pointer ${
+                  className={`w-full py-3.5 px-4 bg-surface hover:bg-raised disabled:opacity-50 text-brand-ink rounded-xl text-sm font-bold shadow-xs transition flex items-center justify-center gap-2.5 border border-brand active:scale-[0.99] min-h-[48px] cursor-pointer ${
                     isScheduled && !isHandoverGatePassed(project) ? 'opacity-50' : ''
                   }`}
                 >
@@ -937,7 +937,7 @@ export const ProjectCard: React.FC<Props> = ({
                     type="button"
                     disabled={isTransitioning}
                     onClick={() => onUpdateStatus(project.id, 'PAUSED', 'IN_PROGRESS')}
-                    className="w-full py-2.5 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-md text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99]"
+                    className="w-full py-2.5 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99]"
                   >
                     <Play className="w-4 h-4 text-amber-400" />
                     <span>در محل پروژه هستم (شروع مستقیم ادامه نصب)</span>
@@ -952,7 +952,7 @@ export const ProjectCard: React.FC<Props> = ({
                   type="button"
                   disabled={isTransitioning}
                   onClick={() => setIsPreInstallModalOpen(true)}
-                  className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover disabled:opacity-50 text-on-brand rounded-md text-sm font-black shadow-lg shadow-brand/20 transition flex items-center justify-center gap-2.5 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
+                  className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover disabled:opacity-50 text-on-brand rounded-xl text-sm font-black shadow-lg shadow-brand/20 transition flex items-center justify-center gap-2.5 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
                 >
                   {isTransitioning ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
@@ -974,7 +974,7 @@ export const ProjectCard: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onOpenMaterialModal(project)}
-                      className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-md text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-purple-700 dark:text-purple-300 border border-purple-500/40"
+                      className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-purple-700 dark:text-purple-300 border border-purple-500/40"
                     >
                       <Package className="w-4 h-4" />
                       <span>درخواست متریال</span>
@@ -983,7 +983,7 @@ export const ProjectCard: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => onOpenTicketModal(project)}
-                    className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-md text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-amber-700 dark:text-amber-300 border border-amber-500/40"
+                    className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-amber-700 dark:text-amber-300 border border-amber-500/40"
                   >
                     <AlertTriangle className="w-4 h-4" />
                     <span>ثبت ایراد</span>
@@ -992,7 +992,7 @@ export const ProjectCard: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onReportStuck(project)}
-                      className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-md text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-rose-700 dark:text-rose-300 border border-rose-500/40"
+                      className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-rose-700 dark:text-rose-300 border border-rose-500/40"
                     >
                       <AlertOctagon className="w-4 h-4" />
                       <span>اعلام توقف</span>
@@ -1005,7 +1005,7 @@ export const ProjectCard: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onOpenDailyLogModal?.(project)}
-                      className="w-full py-2.5 px-4 bg-surface hover:bg-raised text-brand-ink border border-brand rounded-md text-xs sm:text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 active:scale-[0.99] min-h-[44px] cursor-pointer"
+                      className="w-full py-2.5 px-4 bg-surface hover:bg-raised text-brand-ink border border-brand rounded-xl text-xs sm:text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 active:scale-[0.99] min-h-[44px] cursor-pointer"
                     >
                       <Moon className="w-4 h-4 text-brand-ink" />
                       <span>{`پایان شیفت امروز (ثبت پیشرفت و ادامه در ${nextWorkDayText})`}</span>
@@ -1013,7 +1013,7 @@ export const ProjectCard: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onOpenCompletionModal(project)}
-                      className="w-full py-3 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-md text-xs sm:text-sm font-black shadow-xs transition flex items-center justify-center gap-2 active:scale-[0.99] min-h-[46px] cursor-pointer border border-brand"
+                      className="w-full py-3 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-xs sm:text-sm font-black shadow-xs transition flex items-center justify-center gap-2 active:scale-[0.99] min-h-[46px] cursor-pointer border border-brand"
                     >
                       <CheckCircle2 className="w-4 h-4 text-on-brand" />
                       <span>نصب کل پروژه امروز تمام شد؟ ثبت اتمام کامل و ارسال به QC</span>
@@ -1024,7 +1024,7 @@ export const ProjectCard: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onOpenCompletionModal(project)}
-                      className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-md text-sm font-black shadow-lg shadow-brand/20 transition flex items-center justify-center gap-2.5 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
+                      className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-sm font-black shadow-lg shadow-brand/20 transition flex items-center justify-center gap-2.5 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
                     >
                       <CheckCircle2 className="w-5 h-5 text-on-brand" />
                       <span>ثبت اتمام کار و ارسال به QC</span>
@@ -1034,7 +1034,7 @@ export const ProjectCard: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => onOpenDailyLogModal(project)}
-                        className="w-full py-2.5 px-4 text-ink-2 hover:text-ink hover:bg-raised rounded-md text-xs font-bold transition flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
+                        className="w-full py-2.5 px-4 text-ink-2 hover:text-ink hover:bg-raised rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
                       >
                         <Moon className="w-4 h-4" aria-hidden="true" />
                         <span>کار امروز تمام نشد؟ ثبت پیشرفت و ادامه در روز بعد</span>
@@ -1048,7 +1048,7 @@ export const ProjectCard: React.FC<Props> = ({
         )}
 
         {isStuck && (
-          <div className="bg-rose-500/10 border border-rose-500/30 rounded-md p-3 text-xs text-rose-300">
+          <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 text-xs text-rose-300">
             <div className="flex items-center gap-1.5 font-bold">
               <AlertOctagon className="w-4 h-4 text-rose-400" />
               <span>پروژه متوقف است — در حال پیگیری توسط مسئولین فنی</span>
@@ -1063,7 +1063,7 @@ export const ProjectCard: React.FC<Props> = ({
 
         {isCompleted && (
           <div
-            className={`border rounded-md p-3 text-xs flex items-center justify-between ${
+            className={`border rounded-xl p-3 text-xs flex items-center justify-between ${
               project.isExceptionalCompletion
                 ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
                 : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
@@ -1089,7 +1089,7 @@ export const ProjectCard: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => onOpenCertificate(project)}
-                className="px-3 py-1.5 min-h-[38px] bg-raised border border-brand/40 text-brand-ink rounded-md text-xs font-bold hover:bg-hover transition cursor-pointer flex items-center justify-center shrink-0"
+                className="px-3 py-1.5 min-h-[38px] bg-raised border border-brand/40 text-brand-ink rounded-xl text-xs font-bold hover:bg-hover transition cursor-pointer flex items-center justify-center shrink-0"
               >
                 شناسنامه تحویل
               </button>

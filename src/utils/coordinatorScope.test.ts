@@ -68,10 +68,11 @@ describe('تفکیک واقعی و حالت اشتراکی («هر دو») بی�
 
   it('has only the daily-work, warehouse-status and sales pages for coordinator', () => {
     const ids = getNavSections('SCHEDULING_COORDINATOR', {}).flatMap((s) => s.items.map((i) => i.id));
-    expect(ids).toEqual(['control', 'planner', 'qc', 'issues', 'materials', 'sales']);
+    expect(ids).toEqual(['control', 'projects', 'planner', 'materials', 'sales']);
     expect(isTabAllowedForCoordinator('settings')).toBe(false);
     expect(isTabAllowedForCoordinator('technicians')).toBe(false);
-    expect(isTabAllowedForCoordinator('projects')).toBe(false);
+    expect(isTabAllowedForCoordinator('projects')).toBe(true);
+    expect(isTabAllowedForCoordinator('registry')).toBe(false);
     expect(isTabAllowedForCoordinator('stuck')).toBe(true);
   });
 

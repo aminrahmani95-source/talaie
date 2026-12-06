@@ -31,8 +31,9 @@ import {
   Loader2,
   History,
 } from 'lucide-react';
-import { PageHeader } from '../ui/PageHeader';
-import { toPersianDigits, formatJalaliDateTime, localDateKey } from '../../utils/jalali';
+import { StatTile } from '../ui/StatTile';
+import { getDisplayName } from '../../utils/technicianName';
+import { toPersianDigits, formatJalaliDateTime, localDateKey, getTodayPersianString } from '../../utils/jalali';
 import { triggerToast } from '../Toast';
 import { WarehouseDesk } from '../warehouse/WarehouseDesk';
 import {
@@ -454,39 +455,36 @@ export const MaterialCenter: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <PageHeader title="انبار و متریال" />
+      <header className="px-0.5">
+        <p className="text-[12.5px] text-ink-3 tabular-nums">{getTodayPersianString()}</p>
+        <h1 className="text-[26px] sm:text-[32px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5">
+          {currentUser?.role === 'WAREHOUSE' ? `سلام، ${getDisplayName(currentUser.name)}` : 'انبار و متریال'}
+        </h1>
+      </header>
 
-      {/* بخش‌های انبار: هر کاشی هم آمار است و هم تب (قبلاً کارت‌ها و نوار تب تکراری بودند) */}
-      <div role="tablist" className="grid grid-cols-4 gap-2 sm:gap-3">
+      {/* بخش‌های انبار: هر کاشی هم عدد است و هم زبانه */}
+      <div role="tablist" className="grid grid-cols-2 @min-[700px]:grid-cols-4 gap-3">
         {(
           [
-            { key: 'REFERRALS' as const, label: 'ارجاعات فوری', count: warehouseTickets.length, icon: AlertTriangle, tone: 'text-purple-400', ring: 'ring-purple-500' },
-            { key: 'REQUESTS' as const, label: 'درخواست متریال', count: metrics.pending + metrics.inTransit, icon: Package, tone: 'text-brand-ink', ring: 'ring-brand' },
-            { key: 'GOODS_RECEIPT' as const, label: 'ورود کالا', count: pendingReceiptCount, icon: ArrowDownToLine, tone: 'text-amber-400', ring: 'ring-amber-500' },
-            { key: 'PACKING' as const, label: 'بارگیری', count: upcomingDispatchCount, icon: Truck, tone: 'text-emerald-400', ring: 'ring-emerald-500' },
+            { key: 'REFERRALS' as const, label: 'ارجاعات فوری', count: warehouseTickets.length, hint: 'تیکت‌هایی که به انبار رسیده', tone: 'danger' as const, icon: AlertTriangle },
+            { key: 'REQUESTS' as const, label: 'درخواست متریال', count: metrics.pending + metrics.inTransit, hint: 'باز یا در راه', tone: 'brand' as const, icon: Package },
+            { key: 'GOODS_RECEIPT' as const, label: 'ورود کالا', count: pendingReceiptCount, hint: 'منتظر رسیدن به انبار', tone: 'warn' as const, icon: ArrowDownToLine },
+            { key: 'PACKING' as const, label: 'بارگیری', count: upcomingDispatchCount, hint: 'تا پس‌فردا', tone: 'ok' as const, icon: Truck },
           ]
         ).map((t) => {
           const Icon = t.icon;
-          const selected = hubTab === t.key;
           return (
-            <button
+            <StatTile
               key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={selected}
+              label={t.label}
+              value={toPersianDigits(t.count)}
+              hint={t.hint}
+              tone={t.tone}
+              muted={t.count === 0}
+              icon={<Icon className="w-4 h-4" />}
+              selected={hubTab === t.key}
               onClick={() => setHubTab(t.key)}
-              className={`text-right p-2.5 sm:p-3.5 rounded-xl border bg-surface transition cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                selected ? `border-transparent ring-2 ${t.ring}` : 'border-line hover:border-line-strong'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className={`text-xl sm:text-2xl font-black tabular-nums leading-none ${t.count > 0 ? t.tone : 'text-ink-3'}`}>
-                  {toPersianDigits(t.count)}
-                </span>
-                <Icon className={`w-4 h-4 shrink-0 ${selected ? t.tone : 'text-ink-3'}`} />
-              </div>
-              <div className="text-[12px] sm:text-xs font-bold text-ink-2 mt-1.5 leading-tight">{t.label}</div>
-            </button>
+            />
           );
         })}
       </div>
@@ -496,8 +494,8 @@ export const MaterialCenter: React.FC<Props> = ({
         type="button"
         aria-pressed={hubTab === 'HISTORY'}
         onClick={() => setHubTab('HISTORY')}
-        className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border bg-surface transition cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-          hubTab === 'HISTORY' ? 'border-transparent ring-2 ring-brand' : 'border-line hover:border-line-strong'
+        className={`w-full flex items-center justify-between gap-2 px-4 py-3 rounded-[18px] border bg-surface transition cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+          hubTab === 'HISTORY' ? 'border-brand/70 ring-1 ring-brand/50' : 'border-line hover:border-line-strong'
         }`}
       >
         <span className="flex items-center gap-2 text-sm font-bold text-ink">

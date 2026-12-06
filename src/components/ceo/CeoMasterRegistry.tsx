@@ -1,4 +1,6 @@
 import { isStuckOpen } from '../../utils/navCounts';
+import { getDisplayName } from '../../utils/technicianName';
+import { StatTile } from '../ui/StatTile';
 import React, { useState, useMemo } from 'react';
 import { formatProductCounts, projectProductCounts } from '../../utils/productCounts';
 import { InstallationTeam, Project, User, ProjectAuditRecord } from '../../types';
@@ -9,13 +11,8 @@ import {
   ShieldCheck,
   Flame,
   Star,
-  CheckCircle2,
-  Clock,
   AlertTriangle,
-  Layers,
-  Filter,
   X,
-  Check,
   FileText,
   Lock,
   CalendarPlus,
@@ -138,144 +135,38 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
   }, [projects, statusFilter, searchQuery]);
 
   return (
-    <div className="space-y-6">
-      {/* Executive Welcome Banner */}
-      <div className="bg-surface rounded-2xl p-6 border border-line flex flex-col @min-[700px]:flex-row items-start @min-[700px]:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-xl @min-[700px]:text-2xl font-black text-ink">
-              {currentUser.role === 'CEO' ? 'داشبورد مدیرعامل' : 'شناسنامه پروژه‌ها'}
-            </h2>
-            <span className="whitespace-nowrap text-xs font-bold bg-brand/15 text-brand-ink border border-brand/30 px-3 py-1 rounded-full">
-              {currentUser.role === 'CEO' ? 'مدیریت عامل' : 'مدیر QC'}
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-ink-2 mt-1.5 leading-relaxed">
-            کارتابل اشراف 360 درجه، آمار کلان اجرایی و صدور شناسنامه رسمی پروژه‌های گالری طلایی
-          </p>
-        </div>
+    <div className="space-y-5">
+      {/* سربرگ */}
+      <header className="px-0.5">
+        <p className="text-[12.5px] text-ink-3 tabular-nums">{toPersianDigits(getTodayPersianString())}</p>
+        <h1 className="text-[26px] sm:text-[32px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5">
+          {currentUser.role === 'CEO' ? `سلام، ${getDisplayName(currentUser.name)}` : 'شناسنامه پروژه‌ها'}
+        </h1>
+        <p className="text-[12.5px] text-ink-3 mt-0.5">وضعیت همه‌ی پروژه‌ها و شناسنامه‌ی رسمی هر کدام</p>
+      </header>
 
-        <div className="text-left font-mono text-xs text-brand-ink font-bold shrink-0">
-          تاریخ امروز: {toPersianDigits(getTodayPersianString())}
-        </div>
-      </div>
-
-      {/* Interactive KPI Filter Cards (Acts as Primary Status Filter) */}
+      {/* کاشی‌های عدد: هر کدام فیلتر فهرست زیر هم هست */}
       <div className="grid grid-cols-2 sm:grid-cols-3 @min-[900px]:grid-cols-5 gap-3" role="tablist" aria-label="فیلتر وضعیت پروژه‌ها">
-        {[
-          {
-            id: 'ALL' as const,
-            label: 'همه مأموریت‌ها',
-            count: metrics.total,
-            icon: Layers,
-            desc: 'تمام پرونده‌های فعال',
-            badgeClass: 'bg-brand text-on-brand',
-            activeClass: 'border-brand ring-2 ring-brand/50 bg-brand/10 shadow-lg shadow-brand/10 scale-[1.02]',
-            activeTextClass: 'text-brand-ink',
-          },
-          {
-            id: 'APPROVED' as const,
-            label: 'تایید QC شده ✅',
-            count: metrics.approved,
-            icon: CheckCircle2,
-            desc: 'تکمیل و شناسنامه‌دار',
-            badgeClass: 'bg-emerald-500 text-on-brand',
-            activeClass: 'border-emerald-500 ring-2 ring-emerald-500/50 bg-emerald-500/10 shadow-lg shadow-emerald-500/10 scale-[1.02]',
-            activeTextClass: 'text-emerald-400',
-          },
-          {
-            id: 'IN_PROGRESS' as const,
-            label: 'در حال نصب',
-            count: metrics.inProgress,
-            icon: Flame,
-            desc: 'اکیپ فعال سر کارگاه',
-            badgeClass: 'bg-amber-400 text-on-brand',
-            activeClass: 'border-amber-400 ring-2 ring-amber-400/50 bg-amber-400/10 shadow-lg shadow-amber-400/10 scale-[1.02]',
-            activeTextClass: 'text-amber-400',
-          },
-          {
-            id: 'SCHEDULED' as const,
-            label: 'در صف اجرا و متراژ',
-            count: metrics.scheduled,
-            icon: Clock,
-            desc: 'زمان‌بندی و اعزام',
-            badgeClass: 'bg-sky-400 text-on-brand',
-            activeClass: 'border-sky-400 ring-2 ring-sky-400/50 bg-sky-400/10 shadow-lg shadow-sky-400/10 scale-[1.02]',
-            activeTextClass: 'text-sky-400',
-          },
-          {
-            id: 'STUCK' as const,
-            label: 'متوقف یا نیاز به اقدام ⚠️',
-            count: metrics.stuck,
-            icon: AlertTriangle,
-            desc: 'پیگیری فوری مدیریتی',
-            badgeClass: 'bg-rose-500 text-white',
-            activeClass: 'border-rose-500 ring-2 ring-rose-500/50 bg-rose-500/10 shadow-lg shadow-rose-500/10 scale-[1.02]',
-            activeTextClass: 'text-rose-400',
-          },
-        ].map((card) => {
-          const isSelected = statusFilter === card.id;
-          const Icon = card.icon;
-          return (
-            <button
-              key={card.id}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              onClick={() => setStatusFilter(card.id)}
-              className={`group relative p-4 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3 text-right focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                isSelected
-                  ? card.activeClass
-                  : 'bg-surface border-line hover:border-line-strong hover:bg-[#1A222D] hover:-translate-y-0.5'
-              }`}
-            >
-              {/* Card Top: Icon + Selection Badge */}
-              <div className="flex items-center justify-between w-full">
-                <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${
-                    isSelected
-                      ? `${card.badgeClass} shadow-sm`
-                      : 'bg-canvas text-ink-2 group-hover:text-ink group-hover:bg-line'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                </div>
-
-                {isSelected ? (
-                  <span className={`text-[11px] font-black px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs ${card.badgeClass}`}>
-                    <Check className="w-3 h-3 stroke-[3]" />
-                    فیلتر فعال
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-ink-3 group-hover:text-ink-2 font-medium transition-colors">
-                    کلیک برای فیلتر
-                  </span>
-                )}
-              </div>
-
-              {/* Card Bottom: Number + Label + Desc */}
-              <div>
-                <p
-                  className={`text-2xl sm:text-3xl font-black tabular-nums transition-colors ${
-                    isSelected ? card.activeTextClass : 'text-ink'
-                  }`}
-                >
-                  {toPersianDigits(card.count)}
-                </p>
-                <div className="mt-1">
-                  <span
-                    className={`text-xs font-bold transition-colors ${
-                      isSelected ? card.activeTextClass : 'text-ink-2 group-hover:text-ink'
-                    }`}
-                  >
-                    {card.label}
-                  </span>
-                </div>
-                <p className="text-[11px] text-ink-3 mt-0.5 truncate">{card.desc}</p>
-              </div>
-            </button>
-          );
-        })}
+        {(
+          [
+            { id: 'ALL' as const, label: 'همه‌ی پروژه‌ها', count: metrics.total, hint: 'همه‌ی پرونده‌ها', tone: 'brand' as const },
+            { id: 'APPROVED' as const, label: 'تأیید QC شده', count: metrics.approved, hint: 'تمام و شناسنامه‌دار', tone: 'ok' as const },
+            { id: 'IN_PROGRESS' as const, label: 'در حال نصب', count: metrics.inProgress, hint: 'اکیپ سر کار', tone: 'warn' as const },
+            { id: 'SCHEDULED' as const, label: 'در صف اجرا', count: metrics.scheduled, hint: 'زمان‌بندی‌شده', tone: 'info' as const },
+            { id: 'STUCK' as const, label: 'متوقف', count: metrics.stuck, hint: 'نیاز به پیگیری', tone: 'danger' as const },
+          ]
+        ).map((card) => (
+          <StatTile
+            key={card.id}
+            label={card.label}
+            value={toPersianDigits(card.count)}
+            hint={card.hint}
+            tone={card.tone}
+            muted={card.count === 0 && card.id !== 'ALL'}
+            selected={statusFilter === card.id}
+            onClick={() => setStatusFilter(card.id)}
+          />
+        ))}
       </div>
 
       {/* Search & Results Summary Bar (Filter Chips completely removed) */}

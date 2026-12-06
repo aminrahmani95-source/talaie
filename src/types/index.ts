@@ -683,6 +683,9 @@ export interface Project {
   /** آرشیو مراحل تکمیل‌شده قبلی برای نمایش یکپارچه در یک شناسنامه و گزارش جامع */
   workPhases?: ProjectWorkPhase[];
 
+  /** ارجاع گزارش کامل پروژه به کارشناسان فروش (در کارتابل «پروژه‌های من» آن‌ها دیده می‌شود) */
+  salesShares?: ProjectSalesShare[];
+
   createdAt: string;
   updatedAt: string;
   __fromCache?: boolean; // علامت‌گذاری موقت برای پروژه‌های خوانده‌شده از کش محلی
@@ -765,6 +768,27 @@ export interface Ticket {
   verifiedByUserName?: string;
   verifiedAt?: string;
   actionHistory?: TicketActionLog[];
+  /** ارجاع به کارفرما با نامه‌ی رسمی (مشکل بر عهده‌ی کارفرماست؛ تیکت با همین ارجاع بسته می‌شود) */
+  clientReferral?: ClientReferralRecord;
+}
+
+export interface ProjectSalesShare {
+  userId: string;
+  userName: string;
+  note?: string;
+  at: string;
+  byUserName?: string;
+}
+
+export interface ClientReferralRecord {
+  letterNo: string;
+  letterDate: string;
+  subject: string;
+  actions: string[];
+  deadline?: string;
+  byUserId?: string;
+  byUserName?: string;
+  at: string;
 }
 
 export interface ScheduleChangeRequest {

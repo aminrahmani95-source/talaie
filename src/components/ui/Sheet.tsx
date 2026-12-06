@@ -8,14 +8,14 @@ import { useEscapeKey } from '../../hooks/useEscapeKey';
 // اسکرول صفحه‌ی زیرین نباید باز شود (قبلاً هر برگه مقدار قبلی را برمی‌گرداند).
 let scrollLocks = 0;
 let savedOverflow = '';
-function lockBodyScroll() {
+export function lockBodyScroll() {
   if (scrollLocks === 0) {
     savedOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
   }
   scrollLocks++;
 }
-function unlockBodyScroll() {
+export function unlockBodyScroll() {
   scrollLocks = Math.max(0, scrollLocks - 1);
   if (scrollLocks === 0) document.body.style.overflow = savedOverflow;
 }

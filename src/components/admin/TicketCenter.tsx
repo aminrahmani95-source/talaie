@@ -1,6 +1,9 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Portal } from '../ui/Portal';
-import { Ticket, User } from '../../types';
+import { Project, Ticket, User } from '../../types';
+import { ClientReferralLetter } from '../common/ClientReferralLetter';
+import { letterSourceFromTicket, ROLE_TITLE_FOR_LETTER } from '../../utils/clientLetterSources';
+import { referralSummary, splitActions, type ClientLetterDraft } from '../../utils/clientLetter';
 import {
   CheckCircle2,
   User as UserIcon,
@@ -9,6 +12,7 @@ import {
   AlertOctagon,
   Truck,
   Send,
+  FileText,
 } from 'lucide-react';
 import { toPersianDigits, formatJalaliDateTime } from '../../utils/jalali';
 import { CloudImage } from '../common/CloudImage';
@@ -34,13 +38,18 @@ interface Props {
   focusProjectId?: string | null;
   /** داخل صفحه‌ی «توقف و تیکت»: عنوان کوتاه‌تر */
   embedded?: boolean;
+  /** برای نامه‌ی ارجاع به کارفرما (نام کارفرما و نشانی) */
+  projects?: Project[];
+  /** داخل صفحه‌ی پروژه: فقط تیکت‌های همین پروژه، بدون سربرگ و جستجو */
+  compact?: boolean;
 }
 
 type TicketStatusFilter = 'ACTIVE' | 'ALL' | 'OPEN' | 'CRITICAL' | 'RESOLVED';
 
-export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, currentUser, users, onNavigateTab, focusProjectId }) => {
+export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, currentUser, users, onNavigateTab, focusProjectId, projects = [], compact = false }) => {
+  const [letterTicket, setLetterTicket] = useState<Ticket | null>(null);
   // پیش‌فرض: همه‌ی تیکت‌های باز (قبلاً «همه» بود و حل‌شده‌ها هم قاطی بودند)
-  const [filter, setFilter] = useState<TicketStatusFilter>('ACTIVE');
+  const [filter, setFilter] = useState<TicketStatusFilter>(compact ? 'ALL' : 'ACTIVE');
   const focusRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!focusProjectId) return;
@@ -159,6 +168,35 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
     setResolutionNote('');
   };
 
+  /** ارجاع به کارفرما: تیکت بسته می‌شود و شماره‌ی نامه و اقدامات کارفرما در آن می‌ماند */
+  const handleClientReferral = (ticket: Ticket, d: ClientLetterDraft) => {
+    const at = new Date().toISOString();
+    const by = currentUser ? getDisplayName(currentUser.name) : 'مدیریت QC';
+    const note = referralSummary(d);
+    onUpdateTicket({
+      ...ticket,
+      status: 'RESOLVED',
+      resolutionNote: note,
+      resolvedAt: at,
+      verifiedByUserId: currentUser?.id,
+      verifiedByUserName: currentUser ? getDisplayName(currentUser.name) : undefined,
+      clientReferral: {
+        letterNo: d.letterNo,
+        letterDate: d.date,
+        subject: d.subject,
+        actions: splitActions(d.actions),
+        deadline: d.deadline.trim() || undefined,
+        byUserId: currentUser?.id,
+        byUserName: by,
+        at,
+      },
+      actionHistory: [
+        ...(ticket.actionHistory || []),
+        { id: `act-${Date.now()}`, timestamp: at, action: 'REFERRED_TO_CLIENT', byUserId: currentUser?.id || 'qc-mgr', byUserName: by, note },
+      ],
+    });
+  };
+
   const handleStartReferral = (ticket: Ticket) => {
     setReferringTicketId(ticket.id);
     setResolvingId(null);
@@ -233,19 +271,19 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className={compact ? 'space-y-4' : 'space-y-6 pb-12'}>
       {/* Page Header */}
-      <PageHeader
+      {!compact && <PageHeader
         title="تیکت‌ها"
         subtitle={`مهلت پاسخ 72 ساعت${
           resolvedCount > 0
             ? ` · ${toPersianDigits(Math.round(slaMetrics.onTimeRate))}٪ در مهلت · میانگین حل ${toPersianDigits(slaMetrics.averageResolutionHours.toFixed(1))} ساعت`
             : ''
         }`}
-      />
+      />}
 
       {/* عددهای باز/بحرانی روی تب‌ها هست؛ اینجا فقط هشدار تاخیر، اگر باشد */}
-      {slaMetrics.openOverdue > 0 && (
+      {!compact && slaMetrics.openOverdue > 0 && (
         <button
           type="button"
           onClick={() => setFilter('CRITICAL')}
@@ -257,7 +295,7 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
       )}
 
       {/* Filter and Search Bar */}
-      <div className="bg-surface rounded-lg p-4 border border-line space-y-3">
+      <div className={compact ? '' : 'bg-surface rounded-lg p-4 border border-line space-y-3'}>
         {/* Status Tabs */}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {[
@@ -297,7 +335,7 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
         </div>
 
         {/* Category & Search Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-line">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-line ${compact ? 'hidden' : ''}`}>
           {/* Category Dropdown */}
           <div>
             <select
@@ -337,7 +375,7 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 @min-[700px]:grid-cols-2 gap-4">
+        <div className={`grid grid-cols-1 gap-4 ${compact ? '' : '@min-[700px]:grid-cols-2'}`}>
           {filteredTickets.map((t) => {
             const slaStatus = getTicketSlaStatus(t);
             const slaConfig = SLA_STATUS_LABELS[slaStatus];
@@ -456,6 +494,11 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                         </span>
                       )}
                     </div>
+                    {t.clientReferral && (
+                      <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-brand/15 text-brand-ink border border-brand/40">
+                        ارجاع‌شده به کارفرما — نامه‌ی {t.clientReferral.letterNo}
+                      </span>
+                    )}
                     <p className="text-xs text-ink-2">{t.resolutionNote}</p>
                     {t.verifiedByUserName && (
                       <span className="text-[11px] text-ink-2 block pt-1">
@@ -464,6 +507,16 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                     )}
                   </div>
                 )}
+
+                {/* نامه‌ی رسمی برای مشکلاتی که رفعشان با کارفرماست */}
+                <button
+                  type="button"
+                  onClick={() => setLetterTicket(t)}
+                  className="w-full min-h-[44px] px-3 rounded-lg border border-brand/50 text-brand-ink hover:bg-brand/10 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                >
+                  <FileText className="w-4 h-4" />
+                  ارجاع به کارفرما (نامه‌ی رسمی PDF)
+                </button>
 
                 {/* Action Form for Open Tickets */}
                 {t.status === 'OPEN' && (
@@ -613,6 +666,18 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
             );
           })}
         </div>
+      )}
+
+      {letterTicket && (
+        <ClientReferralLetter
+          source={letterSourceFromTicket(letterTicket, projects.find((pp) => pp.id === letterTicket.projectId))}
+          signerName={currentUser?.name}
+          signerTitle={currentUser ? ROLE_TITLE_FOR_LETTER[currentUser.role] : undefined}
+          onClose={() => setLetterTicket(null)}
+          onConfirmReferral={letterTicket.status === 'OPEN' ? (d) => handleClientReferral(letterTicket, d) : undefined}
+          confirmLabel="ثبت ارجاع و بستن تیکت"
+          confirmHint="تیکت بسته می‌شود و در «اقدام انجام‌شده» می‌نویسد که با نامه‌ی شماره‌ی بالا به کارفرما ارجاع شده و رفع موارد بر عهده‌ی اوست."
+        />
       )}
 
       {/* Lightbox for Ticket Photo */}

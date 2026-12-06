@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { buildActionQueue, isBookingAwaitingAssignment } from './actionQueue';
 import type { Project, SalesProjectBooking, Ticket } from '../types';
 
+// تاریخ ثابت نگذارید: بعد از گذشتن آن روز، پروژه «عقب‌افتاده» حساب می‌شود و آزمون خراب می‌شود
+const inDays = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 const proj = (id: string, extra: Partial<Project> = {}) =>
-  ({ id, code: id, title: id, status: 'SCHEDULED', assignedTeamId: 'T1', scheduledDate: '2026-12-01', ...extra }) as Project;
+  ({ id, code: id, title: id, status: 'SCHEDULED', assignedTeamId: 'T1', scheduledDate: inDays(3), ...extra }) as Project;
 const ticket = (id: string, projectId: string, extra: Partial<Ticket> = {}) =>
   ({ id, projectId, projectCode: projectId, status: 'OPEN', description: id, ...extra }) as Ticket;
 

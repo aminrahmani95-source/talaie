@@ -93,11 +93,12 @@ import {
   OperationsControlCenter,
   MonthPlanner,
   QcDesk,
+  StuckProjectsDesk,
+  TicketCenter,
   MaterialCenter,
   CoordinatorWarehouseView,
   TechniciansManager,
   SettingsView,
-  IssuesDesk,
   ProjectsHub,
   PreInstallationModal,
   PersonnelEvaluationModal,
@@ -120,6 +121,11 @@ import {
   ProjectManagerSheet,
   ContinuationPhaseModal,
 } from './app/lazyScreens';
+
+import type { ProjectWorkspaceTab } from './components/admin/ProjectManagerSheet';
+import type { ProjectFilter } from './components/project/projectFilters';
+import { Section } from './components/ui/Section';
+import { isStuckOpen as isProjectStuckOpen } from './utils/navCounts';
 
 // Re-exported for backward compatibility (tests import it from App)
 export { getUserRoleLabel } from './utils/roleLabels';
@@ -830,36 +836,34 @@ export const App: React.FC = () => {
 
   // Navigation tab for QC Manager / Coordinator - default to Operational Command Center ('control')
   const [activeTab, setActiveTabState] = useState<ManagerTab>('control');
-  // «توقف و تیکت» یک صفحه است؛ 'stuck' و 'tickets' (اعلان‌ها، لینک‌های قدیمی) به تب خودش در همان صفحه می‌رسند
-  const [issuesTab, setIssuesTab] = useState<'stuck' | 'tickets' | undefined>(undefined);
-  const [issuesFocusProjectId, setIssuesFocusProjectId] = useState<string | null>(null);
-  const [issuesNonce, setIssuesNonce] = useState(0);
-  // QC از پیشخوان باز شده: روی گوشی جزئیات همان پروژه فوراً باز شود
-  const [qcAutoOpen, setQcAutoOpen] = useState(false);
+  // QC و موانع دیگر صفحه‌ی جدا نیستند: فیلترهای «پروژه‌ها» و زبانه‌های صفحه‌ی هر پروژه‌اند.
+  // 'qc'، 'issues'، 'stuck' و 'tickets' (اعلان‌ها، لینک‌های قدیمی) به همان فیلتر می‌رسند.
+  const [projectsFilter, setProjectsFilter] = useState<{ filter?: ProjectFilter; nonce: number }>({ nonce: 0 });
+  // صفحه‌ی کامل پروژه (و زبانه‌ای که با آن باز می‌شود)
+  const [managedProjectId, setManagedProjectId] = useState<string | null>(null);
+  const [managedProjectTab, setManagedProjectTab] = useState<ProjectWorkspaceTab | undefined>(undefined);
+  const [managedNonce, setManagedNonce] = useState(0);
+  const openProject = useCallback((p: Project, tab?: ProjectWorkspaceTab) => {
+    setManagedProjectTab(tab);
+    setManagedProjectId(p.id);
+    setManagedNonce((n) => n + 1);
+  }, []);
   // تقویم از پیشخوان: فرم یک رزرو یا فهرست درخواست‌های تغییر برنامه باز شود
   const [plannerFocus, setPlannerFocus] = useState<{ bookingId?: string; alerts?: boolean; nonce: number }>({ nonce: 0 });
   const setActiveTab = useCallback((tab: ManagerTab) => {
-    setQcAutoOpen(false);
     setPlannerFocus((f) => (f.bookingId || f.alerts ? { nonce: f.nonce + 1 } : f));
-    if (tab === 'stuck' || tab === 'tickets') {
-      setIssuesTab(tab);
-      setIssuesFocusProjectId(null);
-      setIssuesNonce((n) => n + 1);
-      setActiveTabState('issues');
+    if (tab === 'stuck' || tab === 'tickets' || tab === 'issues' || tab === 'qc') {
+      const filter: ProjectFilter = tab === 'qc' ? 'QC' : tab === 'stuck' ? 'STUCK' : tab === 'tickets' ? 'TICKETS' : 'ACTION';
+      setProjectsFilter((f) => ({ filter, nonce: f.nonce + 1 }));
+      setActiveTabState('projects');
       return;
     }
-    if (tab === 'issues') {
-      setIssuesTab(undefined);
-      setIssuesFocusProjectId(null);
-      setIssuesNonce((n) => n + 1);
-    }
+    if (tab === 'projects') setProjectsFilter((f) => ({ nonce: f.nonce + 1 }));
     setActiveTabState(tab);
   }, []);
-  const openIssue = useCallback((tab: 'stuck' | 'tickets', projectId?: string | null) => {
-    setIssuesTab(tab);
-    setIssuesFocusProjectId(projectId || null);
-    setIssuesNonce((n) => n + 1);
-    setActiveTabState('issues');
+  const openProjectsFilter = useCallback((filter: ProjectFilter) => {
+    setProjectsFilter((f) => ({ filter, nonce: f.nonce + 1 }));
+    setActiveTabState('projects');
   }, []);
 
   // Each section opens at the top (otherwise the previous page's scroll position was kept)
@@ -1028,9 +1032,7 @@ export const App: React.FC = () => {
   const [evaluationProject, setEvaluationProject] = useState<Project | null>(null);
   const [stuckModalProject, setStuckModalProject] = useState<Project | null>(null);
   const [dailyLogModalProject, setDailyLogModalProject] = useState<Project | null>(null);
-  const [managedProjectId, setManagedProjectId] = useState<string | null>(null);
   const [continuationModalProject, setContinuationModalProject] = useState<Project | null>(null);
-  const [selectedQcProjectId, setSelectedQcProjectId] = useState<string | null>(null);
 
   // Modern Toast notification system
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -2972,7 +2974,11 @@ export const App: React.FC = () => {
   const isManagerOrCoordinator = isQcManager || isCoordinator || isCeo || isWarehouse;
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-canvas text-ink flex flex-col font-sans selection:bg-brand selection:text-on-brand transition-colors duration-150">
+    <div
+      className={`min-h-screen w-full max-w-full overflow-x-hidden app-bg text-ink flex flex-col font-sans selection:bg-brand selection:text-on-brand transition-colors duration-150 ${
+        isManagerOrCoordinator ? 'lg:pr-[248px]' : ''
+      }`}
+    >
       {/* Skip to Content for Accessibility */}
       <a
         href="#main-content"
@@ -3002,6 +3008,7 @@ export const App: React.FC = () => {
         impersonatorCeo={impersonatorCeo}
         onExitImpersonation={handleExitImpersonation}
         onGoHome={handleGoHome}
+        hasSidebar={isManagerOrCoordinator}
       />
 
       <OfflineBanner visible={isOfflineMode} />
@@ -3026,12 +3033,20 @@ export const App: React.FC = () => {
         ) : currentUser.role === 'SALES_REP' ? (
           // ================= SALES REPRESENTATIVE DESK =================
           <React.Suspense fallback={<DashboardSkeleton />}>
-            <SalesPortal currentUser={currentUser} />
+            <SalesPortal
+              currentUser={currentUser}
+              projects={projects}
+              tickets={tickets}
+              materialRequests={materialRequests}
+              users={usersWithTeams}
+            />
           </React.Suspense>
         ) : isManagerOrCoordinator ? (
           // ================= MANAGER / COORDINATOR VIEW =================
-          <div className="flex gap-6 pb-20 lg:pb-6">
+          <div className="flex gap-6 pb-28 lg:pb-6">
             <Sidebar
+              onGoHome={handleGoHome}
+              currentUser={currentUser}
               activeTab={activeTab}
               onSelectTab={(tab) => setActiveTab(tab)}
               userRole={currentUser.role}
@@ -3077,13 +3092,14 @@ export const App: React.FC = () => {
                     salesBookings={salesBookings}
                     settings={settings}
                     onNavigateTab={(tab) => setActiveTab(tab)}
-                    onOpenProject={(p) => setManagedProjectId(p.id)}
-                    onOpenQcProject={(p) => {
-                      setSelectedQcProjectId(p.id);
-                      setActiveTab('qc');
-                      setQcAutoOpen(true);
+                    onOpenProject={(p) => openProject(p)}
+                    onOpenQcProject={(p) => openProject(p, 'qc')}
+                    onOpenIssue={(tab, projectId) => {
+                      const target = projectId ? viewProjects.find((p) => p.id === projectId) : undefined;
+                      if (target) openProject(target, 'issues');
+                      else setActiveTab(tab);
                     }}
-                    onOpenIssue={openIssue}
+                    onOpenProjectsFilter={openProjectsFilter}
                     onEditProject={isCeo ? undefined : handleOpenEditProject}
                     onOpenScheduleRequests={() => {
                       setActiveTab('planner');
@@ -3112,7 +3128,7 @@ export const App: React.FC = () => {
                     onUpdateSettings={isQcManager ? handleUpdateSettings : undefined}
                     onNewProject={isCeo || isWarehouse ? undefined : handleOpenNewProject}
                     onEditProject={isCeo || isWarehouse ? undefined : handleOpenEditProject}
-                    onManageProject={(p) => setManagedProjectId(p.id)}
+                    onManageProject={(p) => openProject(p)}
                     onMoveProjectDate={isCeo || isWarehouse ? undefined : handleMoveProjectDate}
                     onViewProposal={(p) => setProposalModalProject(p)}
                     onOpenPreInspection={isWarehouse ? undefined : (p) => setPreInspectionProject(p)}
@@ -3121,51 +3137,20 @@ export const App: React.FC = () => {
                   />
                 )}
 
-                {activeTab === 'qc' && (
-                  <QcDesk
-                    projects={viewProjects}
-                    users={usersWithTeams}
-                    currentUser={currentUser}
-                    selectedProjectId={selectedQcProjectId}
-                    onSelectProject={setSelectedQcProjectId}
-                    onPatchProject={handlePatchProject}
-                    onViewProposal={(p) => setProposalModalProject(p)}
-                    onOpenCertificate={(p) => setCertificateModalProject(p)}
-                    onOpenEvaluation={isCoordinator ? undefined : (p) => setEvaluationProject(p)}
-                    onManageProject={(p) => setManagedProjectId(p.id)}
-                    onStartContinuationPhase={isQcManager || isCoordinator ? (p) => setContinuationModalProject(p) : undefined}
-                    autoOpenDetail={qcAutoOpen}
-                  />
-                )}
-
-                {activeTab === 'issues' && (
-                  <IssuesDesk
-                    key={issuesNonce}
-                    projects={viewProjects}
-                    tickets={viewTickets}
-                    users={usersWithTeams}
-                    currentUser={currentUser}
-                    initialTab={issuesTab}
-                    focusProjectId={issuesFocusProjectId}
-                    onPatchProject={handlePatchProject}
-                    onManageProject={(p) => setManagedProjectId(p.id)}
-                    onReferToWarehouse={handleReferProjectToWarehouse}
-                    onUpdateTicket={handleUpdateTicket}
-                    onNavigateTab={(tab) => setActiveTab(tab)}
-                  />
-                )}
-
                 {activeTab === 'projects' && (
                   <ProjectsHub
+                    key={projectsFilter.nonce}
+                    initialFilter={projectsFilter.filter}
+                    onNewProject={isCeo ? undefined : () => handleOpenNewProject()}
                     currentUser={currentUser}
-                    projects={projects}
+                    projects={isCoordinator ? viewProjects : projects}
                     users={usersWithTeams}
                     teams={teams}
-                    tickets={tickets}
+                    tickets={isCoordinator ? viewTickets : tickets}
                     materialRequests={materialRequests}
                     canSeeRegistry={isQcManager || isCeo}
                     fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
-                    onOpenProject={(p) => setManagedProjectId(p.id)}
+                    onOpenProject={(p, tab) => openProject(p, tab)}
                     onStartContinuationPhase={isQcManager || isCoordinator ? (p) => setContinuationModalProject(p) : undefined}
                   />
                 )}
@@ -3174,7 +3159,7 @@ export const App: React.FC = () => {
                   <CoordinatorWarehouseView
                     projects={viewProjects}
                     materialRequests={viewMaterialRequests}
-                    onOpenProject={(p) => setManagedProjectId(p.id)}
+                    onOpenProject={(p) => openProject(p)}
                   />
                 )}
 
@@ -3240,6 +3225,8 @@ export const App: React.FC = () => {
                     teamsWithMembers={teamsWithMembers}
                     coordinators={usersWithTeams.filter((u) => u.role === 'SCHEDULING_COORDINATOR' && u.active !== false)}
                     onUpdateTeamAssignment={isQcManager || isCeo ? handleUpdateTeamAssignment : undefined}
+                    showClientErrors={isQcManager}
+                    onManageProject={(p) => openProject(p)}
                   />
                 )}
 
@@ -3394,9 +3381,12 @@ export const App: React.FC = () => {
           );
           return (
             <ProjectManagerSheet
+              key={`${managed.id}-${managedNonce}`}
+              initialTab={managedProjectTab}
               project={managed}
               users={usersWithTeams}
               tickets={isQcExcludedProject ? tickets : viewTickets}
+              materialRequests={materialRequests}
               teams={teamsWithMembers}
               currentUser={currentUser}
               restricted={isCoordinator || isQcExcludedProject}
@@ -3414,23 +3404,72 @@ export const App: React.FC = () => {
                   : undefined
               }
               fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
-              onOpenStuck={
-                isCeo
+              layout="workspace"
+              renderIssuesPanel={
+                isCeo || isQcExcludedProject
                   ? undefined
                   : (p) => {
-                      setManagedProjectId(null);
-                      openIssue('stuck', p.id);
+                      const projectTickets = tickets.filter((t) => t.projectId === p.id);
+                      const stuck = isProjectStuckOpen(p);
+                      return (
+                        <React.Suspense fallback={<DashboardSkeleton />}>
+                          <div className="grid grid-cols-1 @min-[900px]:grid-cols-2 gap-4 items-start">
+                            {stuck && (
+                              <Section title="توقف کار" description="مهلت رفع هر توقف 72 ساعت است.">
+                                <StuckProjectsDesk
+                                  singleProjectId={p.id}
+                                  projects={projects}
+                                  currentUser={currentUser}
+                                  onPatchProject={handlePatchProject}
+                                  onReferToWarehouse={handleReferProjectToWarehouse}
+                                />
+                              </Section>
+                            )}
+                            <Section
+                              title="تیکت‌ها"
+                              description={projectTickets.length ? undefined : 'برای این پروژه تیکتی ثبت نشده است.'}
+                              className={stuck ? '' : '@min-[900px]:col-span-2'}
+                            >
+                              {projectTickets.length > 0 && (
+                                <TicketCenter
+                                  compact
+                                  tickets={projectTickets}
+                                  projects={projects}
+                                  currentUser={currentUser}
+                                  users={usersWithTeams}
+                                  onUpdateTicket={handleUpdateTicket}
+                                  onNavigateTab={(tab) => {
+                                    setManagedProjectId(null);
+                                    setActiveTab(tab);
+                                  }}
+                                />
+                              )}
+                            </Section>
+                          </div>
+                        </React.Suspense>
+                      );
                     }
               }
-              onOpenQc={
-                isCeo
+              renderQcPanel={
+                isCeo || isQcExcludedProject
                   ? undefined
-                  : (p) => {
-                      setManagedProjectId(null);
-                      setSelectedQcProjectId(p.id);
-                      setActiveTab('qc');
-                      setQcAutoOpen(true);
-                    }
+                  : (p) => (
+                      <React.Suspense fallback={<DashboardSkeleton />}>
+                        <div className="rounded-xl border border-line bg-surface p-4 sm:p-5">
+                          <QcDesk
+                            singleProjectId={p.id}
+                            projects={projects}
+                            users={usersWithTeams}
+                            currentUser={currentUser}
+                            onPatchProject={handlePatchProject}
+                            onViewProposal={(pp) => setProposalModalProject(pp)}
+                            onOpenCertificate={(pp) => setCertificateModalProject(pp)}
+                            onOpenEvaluation={isCoordinator ? undefined : (pp) => setEvaluationProject(pp)}
+                            onStartContinuationPhase={isQcManager || isCoordinator ? (pp) => setContinuationModalProject(pp) : undefined}
+                          />
+                        </div>
+                      </React.Suspense>
+                    )
               }
             />
           );

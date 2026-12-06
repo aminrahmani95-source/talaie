@@ -24,11 +24,27 @@ import {
   ImagePlus,
   Maximize2,
   CalendarPlus,
+  ClipboardList,
+  LayoutDashboard,
+  AlertOctagon,
+  Images,
+  Wrench,
+  Phone,
+  Printer,
 } from 'lucide-react';
+import { ProjectWorkspaceShell } from '../project/ProjectWorkspaceShell';
+import { ProjectOverview } from '../project/ProjectOverview';
+import { EventTimeline } from '../project/EventTimeline';
+import { Section } from '../ui/Section';
+import type { TabBarItem } from '../ui/TabBar';
+import { buildProjectDetail } from '../../utils/projectDetail';
+import { isStuckOpen } from '../../utils/navCounts';
+import { isAwaitingQc } from '../../utils/qcWorkflow';
 import { canUserStartContinuationPhase, getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
 import { compressImageFile } from '../../utils/imageCompressor';
+import { ProjectDetailReport } from '../common/ProjectDetailReport';
 import { movePhotoBetweenGroups, PHOTO_GROUP_LABEL } from '../../utils/photoGroups';
-import { Project, ProjectAuditRecord, ProjectStatus, QCStatus, Ticket, User, InstallationTeam } from '../../types';
+import { MaterialRequest, Project, ProjectAuditRecord, ProjectStatus, QCStatus, Ticket, User, InstallationTeam } from '../../types';
 import { Sheet, Button, StatusPill, SegmentedControl, Badge } from '../ui';
 import { WarehouseStageBadge } from '../warehouse/WarehouseStageBadge';
 import { getWarehouseStage, warehouseAlert } from '../../utils/warehouseStatus';
@@ -58,7 +74,9 @@ import {
 } from '../../utils/teamTransfer';
 
 export type ProjectSheetTab = 'info' | 'status' | 'docs' | 'history';
-type TabId = ProjectSheetTab;
+/** زبانه‌های صفحه‌ی کامل پروژه (حالت workspace) */
+export type ProjectWorkspaceTab = ProjectSheetTab | 'overview' | 'issues' | 'qc';
+type TabId = ProjectWorkspaceTab;
 type PhotoField = 'beforePhotos' | 'afterPhotos' | 'completionPhotos';
 
 const ALL_STATUSES: ProjectStatus[] = [
@@ -89,7 +107,7 @@ export interface ProjectManagerSheetProps {
   onViewProposal: (project: Project) => void;
   fetchAudit: (projectId: string) => Promise<ProjectAuditRecord[]>;
   /** تبی که برگه با آن باز می‌شود (پیش‌فرض: اطلاعات) */
-  initialTab?: ProjectSheetTab;
+  initialTab?: ProjectWorkspaceTab;
   /** «قدم بعدی»: رفتن به رفع توقف یا بررسی QC همین پروژه */
   onOpenStuck?: (project: Project) => void;
   onOpenQc?: (project: Project) => void;
@@ -102,6 +120,14 @@ export interface ProjectManagerSheetProps {
   restricted?: boolean;
   /** وقتی پروژه متعلق به اکیپ اختصاصی هماهنگ‌کننده است، مدیر QC فقط می‌تواند ببیند یا حذف کند */
   readOnlyReason?: string;
+  /** برای گزارش کامل پروژه */
+  materialRequests?: MaterialRequest[];
+  /** 'workspace': صفحه‌ی کامل پروژه با همه‌ی بخش‌ها (پیش‌فرض: برگه‌ی کوچک قدیمی) */
+  layout?: 'sheet' | 'workspace';
+  /** زبانه‌ی «موانع»: فرم رفع توقف و تیکت‌های همین پروژه (از App) */
+  renderIssuesPanel?: (project: Project) => React.ReactNode;
+  /** زبانه‌ی «کنترل کیفیت»: فرم QC همین پروژه (از App) */
+  renderQcPanel?: (project: Project) => React.ReactNode;
 }
 
 const sectionCls =
@@ -130,14 +156,29 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
   onOpenCertificate,
   onViewProposal,
   fetchAudit,
-  initialTab = 'info',
+  initialTab,
   onOpenStuck,
   onOpenQc,
   onStartContinuationPhase,
   restricted = false,
   readOnlyReason,
+  materialRequests,
+  layout = 'sheet',
+  renderIssuesPanel,
+  renderQcPanel,
 }) => {
-  const [tab, setTab] = useState<TabId>(initialTab);
+  const workspace = layout === 'workspace';
+  const [reportOpen, setReportOpen] = useState(false);
+  const [tab, setTab] = useState<TabId>(() =>
+    workspace
+      ? initialTab || 'overview'
+      : initialTab && (['info', 'status', 'docs', 'history'] as TabId[]).includes(initialTab)
+        ? initialTab
+        : 'info'
+  );
+  // در صفحه‌ی کامل، «رفع توقف» و «بررسی QC» زبانه‌ی خودشان را باز می‌کنند
+  const openQc = workspace && renderQcPanel ? () => setTab('qc') : onOpenQc ? () => onOpenQc(project) : undefined;
+  const openStuck = workspace && renderIssuesPanel ? () => setTab('issues') : onOpenStuck ? () => onOpenStuck(project) : undefined;
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -333,10 +374,10 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
   const nextAction =
     next.action === 'EDIT' && !readOnlyReason
       ? () => onEditInfo(project)
-      : next.action === 'QC' && onOpenQc && !readOnlyReason
-        ? () => onOpenQc(project)
-        : next.action === 'STUCK' && onOpenStuck && !readOnlyReason
-          ? () => onOpenStuck(project)
+      : next.action === 'QC' && openQc && !readOnlyReason
+        ? openQc
+        : next.action === 'STUCK' && openStuck && !readOnlyReason
+          ? openStuck
           : next.action === 'CERT' && project.qcStatus === 'APPROVED'
             ? () => onOpenCertificate(project)
             : undefined;
@@ -349,6 +390,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
 
   const infoTab = (
     <div className="space-y-4">
+      {!workspace && (<>
       <div className={`rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center gap-2.5 ${nextTone}`}>
         <div className="min-w-0 grow">
           <div className="text-[12px] font-bold opacity-80">قدم بعدی</div>
@@ -417,7 +459,16 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
             پروپوزال
           </Button>
         )}
+        <Button variant="secondary" icon={<ClipboardList className="w-4 h-4 text-brand-ink" />} onClick={() => setReportOpen(true)}>
+          گزارش کامل پروژه
+          {(project.salesShares || []).length > 0 && (
+            <span className="text-[11px] px-1.5 rounded-full bg-brand/15 text-brand-ink">
+              ارجاع به {toPersianDigits((project.salesShares || []).length)} کارشناس
+            </span>
+          )}
+        </Button>
       </div>
+      </>)}
 
       {/* Original Installation Plan & Progress */}
       <div className={sectionCls}>
@@ -632,6 +683,33 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
         </div>
       )}
     </div>
+  );
+
+  const reportModal = (
+    <>
+      {reportOpen && (
+        <ProjectDetailReport
+          project={project}
+          tickets={tickets}
+          materialRequests={materialRequests}
+          users={users}
+          audience="MANAGER"
+          currentUserName={currentUser.name}
+          onClose={() => setReportOpen(false)}
+          onShareWithSales={
+            restricted || readOnlyReason
+              ? undefined
+              : (shares) =>
+                  run(
+                    { salesShares: shares },
+                    shares.length ? 'گزارش پروژه برای کارشناس فروش ارجاع شد.' : 'ارجاع به کارشناس فروش برداشته شد.',
+                    `ارجاع گزارش کامل پروژه به کارشناس فروش: ${shares.map((s) => s.userName).join('، ') || '—'}`
+                  )
+          }
+        />
+      )}
+
+    </>
   );
 
   const statusTab = (
@@ -900,9 +978,9 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
             >
               لغو تایید QC
             </Button>
-          ) : onOpenQc ? (
+          ) : openQc ? (
             // تأیید فقط از «کنترل کیفیت»: آنجا عکس، امضا، امتیاز و ایرادهای باز بررسی و برگه‌ی بازرسی ثبت می‌شود
-            <Button icon={<ShieldCheck className="w-4 h-4" />} onClick={() => onOpenQc(project)}>
+            <Button icon={<ShieldCheck className="w-4 h-4" />} onClick={openQc}>
               بررسی و تأیید در کنترل کیفیت
             </Button>
           ) : null}
@@ -1447,6 +1525,195 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
     </div>
   );
 
+  if (workspace) {
+    const openTickets = projectTickets.filter((t) => t.status === 'OPEN').length;
+    const stuckOpen = isStuckOpen(project);
+    const issuesCount = openTickets + (stuckOpen ? 1 : 0);
+    const qcRelevant =
+      project.status === 'COMPLETED' || project.qcStatus !== 'NOT_STARTED' || (project.qcDefects || []).length > 0;
+    const wsTabs: TabBarItem<TabId>[] = [
+      { id: 'overview', label: 'خلاصه', icon: <LayoutDashboard className="w-4 h-4" /> },
+      {
+        id: 'issues',
+        label: 'موانع و تیکت‌ها',
+        icon: <AlertOctagon className="w-4 h-4" />,
+        count: issuesCount,
+        tone: 'danger',
+        hidden: !renderIssuesPanel,
+      },
+      {
+        id: 'qc',
+        label: 'کنترل کیفیت',
+        icon: <ShieldCheck className="w-4 h-4" />,
+        count: isAwaitingQc(project) ? 1 : 0,
+        tone: 'brand',
+        hidden: !renderQcPanel || !qcRelevant,
+      },
+      { id: 'info', label: 'برنامه و اقلام', icon: <Layers className="w-4 h-4" /> },
+      { id: 'docs', label: 'عکس و مدارک', icon: <Images className="w-4 h-4" /> },
+      { id: 'status', label: 'عملیات مدیر', icon: <Wrench className="w-4 h-4" />, hidden: Boolean(readOnlyReason) && !onDeleteProject },
+      { id: 'history', label: 'سابقه', icon: <History className="w-4 h-4" /> },
+    ];
+    const detail = buildProjectDetail(project, { tickets, materialRequests, users, audience: 'MANAGER' });
+    const phone = (project.customerPhone || '').trim();
+    const facts: { label: string; value: React.ReactNode }[] = [
+      { label: 'کارفرما', value: project.customerName || '—' },
+      {
+        label: 'تلفن',
+        value: phone ? (
+          <a href={`tel:${phone}`} dir="ltr" className="text-brand-ink hover:underline">
+            {phone}
+          </a>
+        ) : (
+          '—'
+        ),
+      },
+      { label: 'نشانی', value: project.address || '—' },
+      {
+        label: multiDay ? 'تاریخ اجرا' : 'تاریخ نصب',
+        value: (
+          <>
+            {formatJalali(project.scheduledDate)}
+            {project.scheduledTime ? ` — ${project.scheduledTime}` : ''}
+            {multiDay ? ` (${toPersianDigits(getMultiDayTotalDays(project))} روزه)` : ''}
+          </>
+        ),
+      },
+      { label: 'اکیپ', value: project.assignedTeamName || '—' },
+      { label: 'سرپرست', value: userName(project.leadTechnicianId) },
+      { label: 'نفرات', value: (project.assignedTechnicianIds || []).map((id) => userName(id)).join('، ') || '—' },
+      { label: 'اقلام', value: formatProductCounts(projectProductCounts(project)) || '—' },
+      { label: 'کارشناس فروش', value: getDisplayName(project.salesRepName) || '—' },
+      ...(getWarehouseStage(project) !== 'NONE'
+        ? [{ label: 'انبار', value: <WarehouseStageBadge project={project} size="xs" /> }]
+        : []),
+      ...(getProjectTotalPhases(project) > 1
+        ? [{ label: 'مرحله', value: `${toPersianDigits(getProjectPhaseNumber(project))} از ${toPersianDigits(getProjectTotalPhases(project))}` }]
+        : []),
+    ];
+    const banner =
+      next.action === 'NONE' && next.tone === 'info' ? null : (
+        <div className={`rounded-xl border px-3.5 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5 ${nextTone}`}>
+          <div className="min-w-0 grow">
+            <div className="text-[11.5px] font-bold opacity-75">قدم بعدی</div>
+            <div className="text-sm font-bold leading-6">{next.text}</div>
+          </div>
+          {nextAction && next.actionLabel && (
+            <Button size="sm" onClick={nextAction} className="shrink-0">
+              {next.actionLabel}
+            </Button>
+          )}
+        </div>
+      );
+    const actions = (
+      <>
+        {!readOnlyReason && (
+          <Button size="sm" icon={<Pencil className="w-4 h-4" />} onClick={() => onEditInfo(project)}>
+            ویرایش
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" icon={<ClipboardList className="w-4 h-4 text-brand-ink" />} onClick={() => setReportOpen(true)}>
+          گزارش کامل
+          {(project.salesShares || []).length > 0 && (
+            <span className="text-[11px] px-1.5 rounded-full bg-brand/15 text-brand-ink tabular-nums">
+              {toPersianDigits((project.salesShares || []).length)}
+            </span>
+          )}
+        </Button>
+        {project.proposalImages?.length > 0 && (
+          <Button size="sm" variant="secondary" icon={<FileText className="w-4 h-4" />} onClick={() => onViewProposal(project)}>
+            پروپوزال
+          </Button>
+        )}
+        {project.qcStatus === 'APPROVED' && (
+          <Button size="sm" variant="secondary" icon={<Printer className="w-4 h-4" />} onClick={() => onOpenCertificate(project)}>
+            شناسنامه
+          </Button>
+        )}
+        {phone && (
+          <a
+            href={`tel:${phone}`}
+            aria-label="تماس با کارفرما"
+            className="@min-[700px]:hidden inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md border border-line-strong bg-raised text-ink text-xs font-bold"
+          >
+            <Phone className="w-4 h-4" /> تماس
+          </a>
+        )}
+      </>
+    );
+    const meta = [
+      project.customerName && project.customerName !== project.title ? project.customerName : null,
+      formatJalali(project.scheduledDate),
+      project.assignedTeamName || null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    return (
+      <ProjectWorkspaceShell<TabId>
+        code={project.code}
+        title={project.title}
+        status={
+          <>
+            <StatusPill status={project.status} />
+            {project.qcStatus !== 'NOT_STARTED' && <StatusPill status={project.status} qcStatus={project.qcStatus} />}
+          </>
+        }
+        meta={meta}
+        actions={showDelete ? undefined : actions}
+        banner={!showDelete && tab === 'overview' ? banner : null}
+        tabs={wsTabs}
+        tab={tab}
+        onTab={(t) => {
+          setShowDelete(false);
+          setTab(t);
+        }}
+        onClose={onClose}
+      >
+        {readOnlyReason && (
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs font-bold text-amber-800 dark:text-amber-300 leading-6">
+            {readOnlyReason}
+          </div>
+        )}
+        {busy && (
+          <div className="flex items-center gap-2 text-xs text-ink-3">
+            <Loader2 className="w-4 h-4 animate-spin" /> در حال ثبت…
+          </div>
+        )}
+        {showDelete ? (
+          <div className="max-w-2xl">{deletePanel}</div>
+        ) : (
+          <>
+            {tab === 'overview' && (
+              <ProjectOverview
+                detail={detail}
+                facts={facts}
+                onShowAllEvents={() => setTab('history')}
+                onShowPlan={() => setTab('info')}
+              />
+            )}
+            {tab === 'issues' && renderIssuesPanel && renderIssuesPanel(project)}
+            {tab === 'qc' && renderQcPanel && renderQcPanel(project)}
+            {tab === 'info' && <div className="max-w-4xl">{infoTab}</div>}
+            {tab === 'docs' && <div className="max-w-4xl">{docsTab}</div>}
+            {tab === 'status' && <div className="max-w-3xl">{statusTab}</div>}
+            {tab === 'history' && (
+              <div className="grid grid-cols-1 @min-[900px]:grid-cols-2 gap-4 items-start">
+                <Section title="رویدادهای پروژه" icon={<History className="w-4 h-4" />} description="کارهای اکیپ، توقف‌ها، تیکت‌ها، انبار و QC به ترتیب زمان">
+                  <EventTimeline events={detail.events} showPhase={getProjectTotalPhases(project) > 1} />
+                </Section>
+                <Section title="تغییرات ثبت‌شده" icon={<Activity className="w-4 h-4" />} description="هر تغییر در اطلاعات پروژه، با نام ثبت‌کننده">
+                  {historyTab}
+                </Section>
+              </div>
+            )}
+          </>
+        )}
+        {reportModal}
+      </ProjectWorkspaceShell>
+    );
+  }
+
   return (
     <Sheet
       isOpen
@@ -1496,6 +1763,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
           {tab === 'history' && historyTab}
         </div>
       )}
+      {reportModal}
     </Sheet>
   );
 };

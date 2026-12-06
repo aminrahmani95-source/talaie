@@ -324,9 +324,9 @@ export const ReportCompletionModal: React.FC<Props> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="report-modal-title"
-      className="fixed inset-0 z-50 flex justify-center items-start bg-black/80 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex justify-center items-start bg-black/80 backdrop-blur-sm p-0 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-surface rounded-lg max-w-lg w-full overflow-hidden shadow-2xl border border-line flex flex-col max-h-[92vh] my-auto">
+      <div className="bg-surface sm:rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl sm:border border-line flex flex-col h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:my-auto">
         {/* Header */}
         <div className="bg-canvas px-5 py-3.5 text-ink flex items-center justify-between border-b border-line shrink-0">
           <div className="flex items-center gap-2.5">
@@ -361,7 +361,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
                 : 'border-transparent text-ink-2 hover:text-ink'
             }`}
           >
-            1. عکس‌های کار ({toPersianDigits(beforePhotos.length + afterPhotos.length)})
+            1. عکس<span className="hidden sm:inline">‌های کار</span> ({toPersianDigits(beforePhotos.length + afterPhotos.length)})
           </button>
           <button
             type="button"
@@ -372,7 +372,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
                 : 'border-transparent text-ink-2 hover:text-ink'
             }`}
           >
-            2. چک‌لیست تحویل
+            2. چک‌لیست<span className="hidden sm:inline"> تحویل</span>
           </button>
           <button
             type="button"
@@ -383,12 +383,12 @@ export const ReportCompletionModal: React.FC<Props> = ({
                 : 'border-transparent text-ink-2 hover:text-ink'
             }`}
           >
-            3. تحویل و امضا
+            3. <span className="hidden sm:inline">تحویل و </span>امضا
           </button>
         </div>
 
         {/* Content */}
-        <form onSubmit={handleSubmit} className="p-5 overflow-y-auto flex-1 space-y-4">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
           {uploadError && (
             <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-md text-xs font-semibold text-rose-300 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />

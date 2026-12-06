@@ -14,21 +14,21 @@
    instead of hardcoded hex values, so both themes stay consistent.
    ========================================================================== */
 @theme {
-  --color-canvas: #0D1117;      /* page background */
-  --color-surface: #151B23;     /* cards, sheets, modals */
-  --color-sunken: #111620;      /* inputs, wells, inset areas */
-  --color-raised: #1C232D;      /* chips, secondary buttons, nested cards */
-  --color-hover: #252F3D;       /* hover state for raised elements */
-  --color-line: #212835;        /* default borders / dividers */
-  --color-line-strong: #2D3748; /* emphasised borders */
-  --color-ink: #F0F4F8;         /* primary text */
-  --color-ink-2: #9BA7B6;       /* secondary text */
-  --color-ink-3: #8592A3;       /* tertiary text, placeholders (AA on surface) */
-  --color-brand: #C5A059;       /* Talaei gold: fills, borders, focus rings */
-  --color-brand-hover: #D4AF37;
-  --color-brand-ink: #C5A059;   /* gold used as text */
-  --color-brand-soft: #E5CA8F;  /* light gold text / highlights */
-  --color-on-brand: #0D1117;    /* text on top of gold fills */
+  --color-canvas: #07090C;      /* page background: near-black */
+  --color-surface: #10131A;     /* cards, sheets, modals */
+  --color-sunken: #0B0E13;      /* inputs, wells, inset areas */
+  --color-raised: #171B23;      /* chips, secondary buttons, nested cards */
+  --color-hover: #1E232D;       /* hover state for raised elements */
+  --color-line: #1C212A;        /* default borders / dividers */
+  --color-line-strong: #2A303B; /* emphasised borders */
+  --color-ink: #ECE7DC;         /* primary text: warm white */
+  --color-ink-2: #B5AFA2;       /* secondary text */
+  --color-ink-3: #8F897B;       /* tertiary text, placeholders (AA on surface) */
+  --color-brand: #C9A45C;       /* Talaei gold: fills, borders, focus rings */
+  --color-brand-hover: #E2C17E;
+  --color-brand-ink: #E2C17E;   /* gold used as text */
+  --color-brand-soft: #F3E2B8;  /* light gold text / highlights */
+  --color-on-brand: #17120A;    /* text on top of gold fills */
 
   /* Persian text needs more size than Latin to stay legible on phones in the field */
   --text-xs: 0.8125rem;         /* 13px (Tailwind default 12px) */
@@ -40,21 +40,21 @@
 /* Light theme: same tokens, light values. Status palettes (emerald/rose/amber…)
    are darkened so their light "text-*-300" shades stay readable on white. */
 html:not(.dark) {
-  --color-canvas: #F3F4F6;
+  --color-canvas: #F5F2EC;
   --color-surface: #FFFFFF;
-  --color-sunken: #F7F8FA;
-  --color-raised: #EEF1F5;
-  --color-hover: #E4E8EE;
-  --color-line: #E2E6EC;
-  --color-line-strong: #CBD2DC;
-  --color-ink: #111827;
-  --color-ink-2: #4B5563;
-  --color-ink-3: #6B7280;
-  --color-brand: #B8923F;
-  --color-brand-hover: #A88132;
+  --color-sunken: #FAF8F4;
+  --color-raised: #F1ECE2;
+  --color-hover: #EAE4D8;
+  --color-line: #E8E2D6;
+  --color-line-strong: #D6CEBF;
+  --color-ink: #1A1814;
+  --color-ink-2: #57524A;
+  --color-ink-3: #777165;
+  --color-brand: #B08D47;
+  --color-brand-hover: #9C7A35;
   --color-brand-ink: #8A6A24;
-  --color-brand-soft: #7A5C1E;
-  --color-on-brand: #111827;
+  --color-brand-soft: #6E5419;
+  --color-on-brand: #17120A;
   --color-rose-100: oklch(45.5% 0.188 13.697);
   --color-rose-200: oklch(45.5% 0.188 13.697);
   --color-rose-300: oklch(51.4% 0.222 16.935);
@@ -325,6 +325,11 @@ input[type=number] {
    Print optimization for official certificates & A4 passport
    Guarantees 0 blank pages before/after and exact 1-page fit
    ========================================================= */
+@page talaie-report {
+  size: A4 portrait;
+  margin: 12mm 0;
+}
+
 @media print {
   /* Keep the original type scale on paper so certificates still fit exactly one A4 page */
   :root,
@@ -355,8 +360,10 @@ input[type=number] {
   /* When passport or certificate is printing, completely hide and collapse #root and other elements */
   body.printing-passport-open > *:not(.passport-print-overlay),
   body.printing-certificate-open > *:not(.certificate-modal-overlay),
+  body.printing-referral-open > *:not(.referral-print-overlay),
   body:has(.passport-print-overlay) > *:not(.passport-print-overlay),
-  body:has(.certificate-modal-overlay) > *:not(.certificate-modal-overlay) {
+  body:has(.certificate-modal-overlay) > *:not(.certificate-modal-overlay),
+  body:has(.referral-print-overlay) > *:not(.referral-print-overlay) {
     display: none !important;
     visibility: hidden !important;
     height: 0 !important;
@@ -483,6 +490,52 @@ input[type=number] {
     break-after: avoid !important;
   }
 
+  /* Client referral letter (ارجاع به کارفرما): may run to a second page */
+  .referral-print-overlay,
+  .referral-print-container {
+    position: static !important;
+    display: block !important;
+    width: 210mm !important;
+    max-width: 210mm !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: visible !important;
+    inset: auto !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .referral-print-container > div:not(.no-print) {
+    display: block !important;
+    padding: 0 !important;
+  }
+
+  .referral-preview {
+    overflow: visible !important;
+  }
+
+  /* گزارش کامل پروژه: چندصفحه‌ای، با حاشیه‌ی بالا و پایین در هر صفحه */
+  .report-a4-sheet {
+    page: talaie-report;
+    box-shadow: none !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: 210mm !important;
+    padding: 0 14mm !important;
+  }
+
+  .referral-a4-sheet {
+    zoom: 1 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    min-height: 0 !important;
+  }
+
   .no-print {
     display: none !important;
     visibility: hidden !important;
@@ -490,5 +543,119 @@ input[type=number] {
     max-height: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
+  }
+}
+
+/* scrollable tab rows without a visible bar */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+
+/* ==========================================================================
+   «تیره‌ی لوکس»: نور ملایم طلایی پشت صفحه، طلای گرادیانی روی دکمه‌ها و
+   کارت‌هایی با یک درخشش خیلی کم. همه از روی توکن‌ها؛ تم روشن نسخه‌ی کرم/سفید همین است.
+   ========================================================================== */
+.app-bg {
+  background-color: var(--color-canvas);
+  isolation: isolate;
+}
+/* لایه‌ی ثابت جدا (به‌جای background-attachment: fixed که در آیفون کار نمی‌کند) */
+.app-bg::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(900px 420px at 88% -8%, rgb(201 164 92 / 0.14), transparent 60%),
+    radial-gradient(700px 380px at 0% 100%, rgb(80 120 200 / 0.06), transparent 60%);
+}
+html:not(.dark) .app-bg::before {
+  background-image:
+    radial-gradient(900px 420px at 88% -8%, rgb(201 164 92 / 0.16), transparent 60%),
+    radial-gradient(700px 380px at 0% 100%, rgb(176 141 71 / 0.06), transparent 60%);
+}
+/* طلای گرادیانی برای هر سطح پر طلایی (دکمه‌ی اصلی، نشان‌ها، زبانه‌ی فعال) */
+.bg-brand {
+  background-image: linear-gradient(180deg, #E2C17E, #B8914A);
+}
+.bg-brand.hover\:bg-brand-hover:hover,
+.hover\:bg-brand-hover:hover {
+  background-image: linear-gradient(180deg, #EBCD90, #C49C55);
+}
+html:not(.dark) .bg-brand {
+  background-image: linear-gradient(180deg, #C9A45C, #A47F3A);
+}
+/* کارت‌ها در تم تیره: یک درخشش خیلی کم از بالا */
+html.dark .bg-surface {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.028), rgb(255 255 255 / 0) 60%);
+}
+.gold-text {
+  background: linear-gradient(90deg, #F6E7C2, #C9A45C);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html:not(.dark) .gold-text {
+  background: linear-gradient(90deg, #6E5419, #B08D47);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.glow-brand {
+  box-shadow: 0 8px 24px -10px rgb(201 164 92 / 0.55);
+}
+
+/* ==========================================================================
+   خوانایی روی گوشی (سرپرست‌ها سر کار، زیر نور): حروف بزرگ‌تر، خاکستری‌ها پررنگ‌تر
+   و وزن پایه‌ی کمی ضخیم‌تر. فقط روی صفحه‌ی گوشی؛ چاپ و کامپیوتر دست نمی‌خورد.
+   ========================================================================== */
+@media screen and (max-width: 640px) {
+  :root,
+  html:not(.dark) {
+    --text-xs: 0.875rem;            /* 14px */
+    --text-xs--line-height: 1.55;
+    --text-sm: 0.96875rem;          /* 15.5px */
+    --text-sm--line-height: 1.6;
+    --text-base: 1.0625rem;         /* 17px */
+  }
+  html.dark {
+    --color-ink-2: #C9C3B6;
+    --color-ink-3: #A8A294;
+  }
+  html:not(.dark) {
+    --color-ink-2: #46423B;
+    --color-ink-3: #5F5A50;
+  }
+  body {
+    font-weight: 500;
+  }
+  /* اندازه‌های ثابت ریز (px) هم به همان نسبت بزرگ می‌شوند */
+  .text-\[8px\],
+  .text-\[9px\],
+  .text-\[10px\],
+  .text-\[10\.5px\] {
+    font-size: 12px;
+  }
+  .text-\[11px\],
+  .text-\[11\.5px\] {
+    font-size: 13px;
+  }
+  .text-\[12px\],
+  .text-\[12\.5px\] {
+    font-size: 13.5px;
+  }
+  .text-\[13px\] {
+    font-size: 14.5px;
+  }
+  .text-\[14px\],
+  .text-\[14\.5px\] {
+    font-size: 15.5px;
+  }
+  .text-\[15px\] {
+    font-size: 16.5px;
   }
 }

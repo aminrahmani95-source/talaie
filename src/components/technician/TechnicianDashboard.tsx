@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Project, User, SystemSettings, ProjectStatus, MaterialRequest, Ticket } from '../../types';
 import { ProjectCard, type ProjectSyncBadgeState } from './ProjectCard';
-import { Calendar } from 'lucide-react';
+import { Calendar, Activity } from 'lucide-react';
+import { StatTile } from '../ui/StatTile';
 import { getUpcomingDays, toPersianDigits, getTodayPersianString } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
 import { isProjectScheduledOnDate } from '../../utils/multiDay';
@@ -164,66 +165,63 @@ export const TechnicianDashboard: React.FC<Props> = ({
   });
 
   const selectedDayInfo = visibleDays.find((d) => d.dateKey === selectedDateKey);
+  const weekCount = projects.filter(
+    (p) => isProjectAssignedToMe(p) && visibleDays.some((d) => isProjectScheduledOnDate(p, d.dateKey))
+  ).length;
 
   return (
     <div className="space-y-4 max-w-xl mx-auto pb-12">
-      {/* Technician Greeting Header (Industrial dark surface, clean hierarchy) */}
-      <div className="bg-surface rounded-lg p-4 sm:p-5 text-ink border border-line flex items-center justify-between">
-        <div>
-          <div className="text-xs text-brand-ink font-medium tracking-wide">
-            {getTodayPersianString()}
-          </div>
-          <h2 className="font-bold text-base sm:text-lg text-ink mt-0.5">
+      {/* سلام و خلاصه‌ی امروز */}
+      <header className="flex items-end justify-between gap-3 px-0.5">
+        <div className="min-w-0">
+          <p className="text-[12.5px] text-ink-3 tabular-nums">{getTodayPersianString()}</p>
+          <h1 className="text-[26px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5 truncate">
             سلام، {getDisplayName(currentUser.name)}
-          </h2>
-          <div className="text-xs text-ink-2 mt-0.5">
-            {todayProjectsCount > 0 ? (
-              <span className="text-brand-soft font-semibold">
-                {toPersianDigits(todayProjectsCount)} مأموریت برای امروز دارید
-              </span>
-            ) : (
-              <span>امروز مأموریت جدیدی ثبت نشده است</span>
-            )}
-          </div>
+          </h1>
         </div>
-
-        {/* Lead Scope Toggle */}
+        {/* سرپرست: کار اکیپ خودش یا همه‌ی کارهای روز */}
         {isLead && (
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <span className="text-[12px] text-ink-3">نمایش:</span>
-            <div className="flex items-center gap-1 bg-canvas p-1 rounded-md border border-line text-xs">
+          <div role="group" aria-label="نمایش" className="flex items-center gap-1 bg-surface p-1 rounded-xl border border-line text-xs shrink-0">
+            {(
+              [
+                ['MY_JOBS', 'اکیپ من'],
+                ['ALL_DAY_JOBS', 'همه'],
+              ] as const
+            ).map(([id, label]) => (
               <button
+                key={id}
                 type="button"
-                onClick={() => setViewScope('MY_JOBS')}
-                className={`min-h-[36px] min-w-[36px] px-3 py-1.5 rounded font-semibold transition cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:scale-95 ${
-                  viewScope === 'MY_JOBS'
-                    ? 'bg-brand text-on-brand'
-                    : 'text-ink-2 hover:text-ink'
+                aria-pressed={viewScope === id}
+                onClick={() => setViewScope(id)}
+                className={`min-h-[36px] px-3 rounded-lg font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:scale-95 ${
+                  viewScope === id ? 'bg-brand text-on-brand' : 'text-ink-2 hover:text-ink'
                 }`}
               >
-                اکیپ من
+                {label}
               </button>
-              <button
-                type="button"
-                onClick={() => setViewScope('ALL_DAY_JOBS')}
-                className={`min-h-[36px] min-w-[36px] px-3 py-1.5 rounded font-semibold transition cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:scale-95 ${
-                  viewScope === 'ALL_DAY_JOBS'
-                    ? 'bg-brand text-on-brand'
-                    : 'text-ink-2 hover:text-ink'
-                }`}
-              >
-                همه
-              </button>
-            </div>
+            ))}
           </div>
         )}
+      </header>
+
+      <div className="grid grid-cols-3 gap-2.5">
+        <StatTile label="امروز" value={toPersianDigits(todayProjectsCount)} hint="مأموریت" tone="info" muted={todayProjectsCount === 0} className="!px-3" />
+        <StatTile
+          label="در جریان"
+          value={toPersianDigits(openProjects.length)}
+          hint={needsAttention ? 'نیاز به پیگیری' : 'کار باز'}
+          tone={needsAttention ? 'danger' : 'warn'}
+          muted={openProjects.length === 0}
+          className="!px-3"
+        />
+        <StatTile label="پیش رو" value={toPersianDigits(weekCount)} hint={`در ${toPersianDigits(visibleDays.length)} روز`} tone="brand" muted={weekCount === 0} className="!px-3" />
       </div>
 
       {/* PRIORITY JOBS: Open, in-flight, stuck, or QC-rejected jobs (Show FIRST) */}
       {openProjects.length > 0 && (
-        <div
-          className={`space-y-3 bg-surface p-3 sm:p-4 rounded-lg border ${
-            needsAttention ? 'border-rose-500/40' : 'border-brand/40'
+        <section
+          className={`space-y-3 sm:bg-surface sm:p-4 sm:rounded-[20px] sm:border ${
+            needsAttention ? 'sm:border-rose-500/40' : 'sm:border-line'
           }`}
         >
           <div className="flex items-center justify-between px-1">
@@ -240,7 +238,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
                   className={`relative inline-flex rounded-full h-2 w-2 ${needsAttention ? 'bg-rose-500' : 'bg-emerald-500'}`}
                 ></span>
               </span>
-              <span>{needsAttention ? 'نیاز به پیگیری' : 'کار در جریان'}</span>
+              <span className="text-[15px] font-black">{needsAttention ? 'نیاز به پیگیری' : 'کار در جریان'}</span>
             </div>
             {openProjects.length > 1 && (
               <span className="text-xs bg-raised text-ink px-2 py-0.5 rounded font-bold tabular-nums">
@@ -279,14 +277,14 @@ export const TechnicianDashboard: React.FC<Props> = ({
               />
             ))}
           </div>
-        </div>
+        </section>
       )}
 
       {/* Horizontal Day Tabs */}
       <div>
-        <div className="text-xs font-semibold text-ink mb-2 px-1 flex items-center justify-between">
-          <span className="flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-brand-ink" />
+        <div className="text-[15px] font-black text-ink mb-2.5 px-1 flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-brand-ink" />
             <span>برنامه‌ی روزهای آینده</span>
           </span>
         </div>
@@ -310,9 +308,9 @@ export const TechnicianDashboard: React.FC<Props> = ({
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => setSelectedDateKey(day.dateKey)}
-                className={`flex-shrink-0 flex flex-col items-center justify-center min-w-[72px] min-h-[64px] py-2 px-2.5 rounded-md border transition text-center active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                className={`flex-shrink-0 flex flex-col items-center justify-center min-w-[74px] min-h-[76px] py-2 px-2.5 rounded-2xl border transition text-center active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                   isSelected
-                    ? 'bg-raised text-brand-soft border-brand ring-1 ring-brand/40 font-bold'
+                    ? 'bg-gradient-to-b from-brand/25 to-brand/5 text-brand-soft border-brand/60 font-bold'
                     : 'bg-surface text-ink-2 border-line hover:border-line-strong hover:text-ink'
                 }`}
               >
@@ -344,7 +342,8 @@ export const TechnicianDashboard: React.FC<Props> = ({
       {/* Selected Day Scheduled Jobs */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
-          <div className="text-xs font-semibold text-ink">
+          <div className="text-[15px] font-black text-ink flex items-center gap-2">
+            <Activity className="w-4 h-4 text-brand-ink" />
             مأموریت‌های {selectedDayInfo?.persianDayName} {selectedDayInfo?.persianDayNum ? toPersianDigits(selectedDayInfo.persianDayNum) : ''}{' '}
             {selectedDayInfo?.persianMonthName}:
           </div>
@@ -356,7 +355,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
         </div>
 
         {filteredScheduledProjects.length === 0 ? (
-          <div className="rounded-lg px-4 py-3 text-center border border-dashed border-line text-xs text-ink-2">
+          <div className="rounded-2xl px-4 py-5 text-center border border-dashed border-line text-xs text-ink-2">
             {openProjects.length > 0 && selectedDateKey === todayKey
               ? 'کار امروز شما در بخش بالا نمایش داده شده است.'
               : 'برای این روز مأموریتی ثبت نشده است.'}
