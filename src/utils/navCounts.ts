@@ -34,7 +34,8 @@ export function computeNavCounts(
     (r) =>
       r.status === 'SUBMITTED' ||
       r.status === 'IN_PROCUREMENT' ||
-      (r.dispatches && r.dispatches.some((d) => !d.receivedAtSiteConfirmed))
+      // ارسال جزئی هنوز باز است؛ ارسال کامل یعنی تمام (تایید دریافت سر کارگاه حذف شد)
+      r.status === 'PARTIALLY_DISPATCHED'
   ).length;
   return {
     openTicketCount: openTickets.length,

@@ -46,7 +46,7 @@ describe('warehouse history', () => {
     expect(s.handedOver).toEqual({ shade: 10, rail: 2, curtain: 0 });
     expect(s.received).toEqual({ shade: 10, rail: 1, curtain: 0 });
     expect(s.materialQty).toBe(20);
-    expect(s.materialInTransit).toBe(1);
+    expect(s.materialInTransit).toBe(0); // ارسال = تحویل؛ تایید دریافت سر کارگاه حذف شد
     expect(s.projects).toBe(1);
 
     expect(filterHistory(events, { kinds: ['MATERIAL_DISPATCH'] })).toHaveLength(1);

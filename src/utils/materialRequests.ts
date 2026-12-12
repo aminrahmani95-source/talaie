@@ -38,8 +38,8 @@ export const MATERIAL_STATUS_LABELS: Record<MaterialRequestStatus, string> = {
   SUBMITTED: 'ثبت شده — در انتظار بررسی',
   IN_PROCUREMENT: 'در حال تامین در انبار/کارگاه',
   PARTIALLY_DISPATCHED: 'ارسال جزئی (بخشی از اقلام)',
-  DISPATCHED: 'ارسال کامل تمام اقلام',
-  DELIVERED_CONFIRMED: 'تحویل قطعی سر کارگاه',
+  DISPATCHED: 'ارسال شد (کامل)',
+  DELIVERED_CONFIRMED: 'ارسال و تحویل شد',
   REJECTED: 'رد شده توسط دفتر',
   CANCELLED: 'لغو شده',
 };
@@ -144,9 +144,8 @@ export function calculateItemBalances(request: MaterialRequest): ItemBalanceResu
       const match = d.items?.find((di) => di.itemId === item.id);
       if (match && typeof match.dispatchedQty === 'number' && match.dispatchedQty > 0) {
         totalDispatched += match.dispatchedQty;
-        if (d.receivedAtSiteConfirmed) {
-          totalReceived += match.dispatchedQty;
-        }
+        // تایید دریافت سر کارگاه حذف شد: هر چه انبار ارسال کند، تحویل‌شده حساب می‌شود
+        totalReceived += match.dispatchedQty;
       }
     }
 
@@ -183,9 +182,8 @@ export function getMaterialRequestSummary(request: MaterialRequest) {
   const isAllDispatched = totalItems > 0 && fullyDispatchedCount === totalItems;
   const isAllReceived = totalItems > 0 && fullyReceivedCount === totalItems;
 
-  const pendingDispatches = (request.dispatches || []).filter(
-    (d) => !d.receivedAtSiteConfirmed
-  );
+  // تایید دریافت سر کارگاه دیگر لازم نیست؛ محموله‌ی «منتظر تایید» وجود ندارد
+  const pendingDispatches: NonNullable<MaterialRequest['dispatches']> = [];
 
   return {
     totalItems,
@@ -220,6 +218,16 @@ export function canCreateMaterialRequest(user: User, project?: Project | null): 
 /**
  * مجوز مدیریت تامین و ارسال متریال (مدیر QC، هماهنگ‌کننده و مسئول انبار مجاز هستند)
  */
+/** درخواست بسته است: کامل ارسال شده (بدون نیاز به تایید دریافت)، رد یا لغو شده */
+export function isMaterialRequestClosed(r: Pick<MaterialRequest, 'status'>): boolean {
+  return r.status === 'DISPATCHED' || r.status === 'DELIVERED_CONFIRMED' || r.status === 'REJECTED' || r.status === 'CANCELLED';
+}
+
+/** همه‌ی اقلام ارسال شده (ارسال کامل = تحویل؛ تایید دریافت سر کارگاه حذف شد) */
+export function isMaterialRequestDelivered(r: Pick<MaterialRequest, 'status'>): boolean {
+  return r.status === 'DISPATCHED' || r.status === 'DELIVERED_CONFIRMED';
+}
+
 export function canManageMaterialProcurement(user: User): boolean {
   if (!user || !user.active) return false;
   return (

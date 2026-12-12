@@ -3,7 +3,7 @@ import { ChevronLeft, Package, Warehouse } from 'lucide-react';
 import type { MaterialRequest, Project } from '../../types';
 import { WarehouseStageBadge } from '../warehouse/WarehouseStageBadge';
 import { warehouseAlert } from '../../utils/warehouseStatus';
-import { MATERIAL_STATUS_COLORS, MATERIAL_STATUS_LABELS } from '../../utils/materialRequests';
+import { MATERIAL_STATUS_COLORS, MATERIAL_STATUS_LABELS, isMaterialRequestDelivered } from '../../utils/materialRequests';
 import { formatJalali, localDateKey, toPersianDigits } from '../../utils/jalali';
 import { formatProductCounts, projectProductCounts } from '../../utils/productCounts';
 import { PageHeader } from '../ui/PageHeader';
@@ -32,11 +32,11 @@ export const CoordinatorWarehouseView: React.FC<{
       byProject.set(r.projectId, list);
     }
     return projects
-      .filter((p) => !FINISHED.has(p.status) || (byProject.get(p.id) || []).some((r) => r.status !== 'DELIVERED_CONFIRMED'))
+      .filter((p) => !FINISHED.has(p.status) || (byProject.get(p.id) || []).some((r) => !isMaterialRequestDelivered(r)))
       .map((p) => ({
         project: p,
         alert: warehouseAlert(p, todayKey),
-        requests: (byProject.get(p.id) || []).filter((r) => r.status !== 'DELIVERED_CONFIRMED' || !FINISHED.has(p.status)),
+        requests: (byProject.get(p.id) || []).filter((r) => !isMaterialRequestDelivered(r) || !FINISHED.has(p.status)),
       }))
       .sort((a, b) => {
         const rank = (x: typeof a) => (x.alert.level === 'urgent' ? 0 : x.alert.level ? 1 : x.requests.length ? 2 : 3);

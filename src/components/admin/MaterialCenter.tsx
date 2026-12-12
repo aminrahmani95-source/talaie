@@ -47,6 +47,8 @@ import {
   MATERIAL_STATUS_COLORS,
   MATERIAL_URGENCY_LABELS,
   MATERIAL_REASON_LABELS,
+  isMaterialRequestClosed,
+  isMaterialRequestDelivered,
 } from '../../utils/materialRequests';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { getUpcomingDispatchProjects, needsWarehouseReceipt, DISPATCH_HORIZON_DAYS } from '../../utils/warehouseLists';
@@ -109,7 +111,7 @@ export const MaterialCenter: React.FC<Props> = ({
 
   const [hubTab, setHubTab] = useState<HubTab>(() => {
     if (warehouseTickets.length > 0) return 'REFERRALS';
-    if (materialRequests.some((r) => r.status !== 'DELIVERED_CONFIRMED' && r.status !== 'REJECTED' && r.status !== 'CANCELLED')) return 'REQUESTS';
+    if (materialRequests.some((r) => !isMaterialRequestClosed(r))) return 'REQUESTS';
     if ((projects || []).some(needsWarehouseReceipt)) return 'GOODS_RECEIPT';
     return 'REQUESTS';
   });
@@ -183,10 +185,10 @@ export const MaterialCenter: React.FC<Props> = ({
 
     for (const r of materialRequests) {
       if (r.status === 'SUBMITTED' || r.status === 'IN_PROCUREMENT') pending++;
-      else if (r.status === 'PARTIALLY_DISPATCHED' || r.status === 'DISPATCHED') inTransit++;
-      else if (r.status === 'DELIVERED_CONFIRMED') delivered++;
+      else if (r.status === 'PARTIALLY_DISPATCHED') inTransit++;
+      else if (isMaterialRequestDelivered(r)) delivered++;
 
-      if (r.urgency === 'CRITICAL_BLOCKING' && r.status !== 'DELIVERED_CONFIRMED' && r.status !== 'REJECTED' && r.status !== 'CANCELLED') {
+      if (r.urgency === 'CRITICAL_BLOCKING' && !isMaterialRequestClosed(r)) {
         critical++;
       }
     }
@@ -204,10 +206,10 @@ export const MaterialCenter: React.FC<Props> = ({
   const filteredRequests = useMemo(() => {
     return materialRequests.filter((r) => {
       // Tab filter
-      if (filterTab === 'OPEN' && (r.status === 'DELIVERED_CONFIRMED' || r.status === 'REJECTED' || r.status === 'CANCELLED')) return false;
+      if (filterTab === 'OPEN' && isMaterialRequestClosed(r)) return false;
       if (filterTab === 'PENDING' && r.status !== 'SUBMITTED' && r.status !== 'IN_PROCUREMENT') return false;
-      if (filterTab === 'IN_TRANSIT' && r.status !== 'PARTIALLY_DISPATCHED' && r.status !== 'DISPATCHED') return false;
-      if (filterTab === 'DELIVERED' && r.status !== 'DELIVERED_CONFIRMED') return false;
+      if (filterTab === 'IN_TRANSIT' && r.status !== 'PARTIALLY_DISPATCHED') return false;
+      if (filterTab === 'DELIVERED' && !isMaterialRequestDelivered(r)) return false;
       if (filterTab === 'REJECTED' && r.status !== 'REJECTED') return false;
 
       // Category filter
@@ -229,7 +231,7 @@ export const MaterialCenter: React.FC<Props> = ({
       return true;
     }).sort((a, b) => {
       // کارهای باز اول، بعد بحرانی ← فوری ← عادی، بعد جدیدترین
-      const closed = (r: MaterialRequest) => (r.status === 'DELIVERED_CONFIRMED' || r.status === 'REJECTED' || r.status === 'CANCELLED' ? 1 : 0);
+      const closed = (r: MaterialRequest) => (isMaterialRequestClosed(r) ? 1 : 0);
       const urg = (r: MaterialRequest) => (r.urgency === 'CRITICAL_BLOCKING' ? 0 : r.urgency === 'URGENT' ? 1 : 2);
       return (
         closed(a) - closed(b) ||
@@ -828,8 +830,8 @@ export const MaterialCenter: React.FC<Props> = ({
           {[
             { id: 'OPEN' as const, label: 'باز', count: metrics.pending + metrics.inTransit },
             { id: 'PENDING' as const, label: 'در انتظار تامین', count: metrics.pending },
-            { id: 'IN_TRANSIT' as const, label: 'در مسیر و پیک', count: metrics.inTransit },
-            { id: 'DELIVERED' as const, label: 'تحویل شده', count: metrics.delivered },
+            { id: 'IN_TRANSIT' as const, label: 'ارسال جزئی', count: metrics.inTransit },
+            { id: 'DELIVERED' as const, label: 'ارسال‌شده', count: metrics.delivered },
             { id: 'REJECTED' as const, label: 'رد شده', count: materialRequests.filter((r) => r.status === 'REJECTED').length },
             { id: 'ALL' as const, label: 'همه', count: metrics.total },
           ].map((tab) => {
@@ -1012,7 +1014,7 @@ export const MaterialCenter: React.FC<Props> = ({
 
                   {/* Actions */}
                   <div className="flex items-center gap-2 pt-1">
-                    {req.status !== 'DELIVERED_CONFIRMED' && req.status !== 'REJECTED' && (
+                    {!isMaterialRequestClosed(req) && (
                       <button
                         type="button"
                         onClick={() => handleOpenDispatchModal(req)}
@@ -1088,17 +1090,10 @@ export const MaterialCenter: React.FC<Props> = ({
                                   <span className="text-[12px] text-ink-3">
                                     {formatJalaliDateTime(disp.dispatchedAt)}
                                   </span>
-                                  {disp.receivedAtSiteConfirmed ? (
-                                    <span className="text-[12px] font-bold text-emerald-700 bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400 px-2 py-0.5 rounded-md flex items-center gap-1">
-                                      <CheckCircle2 className="w-3 h-3" />
-                                      <span>تحویل تایید شد</span>
-                                    </span>
-                                  ) : (
-                                    <span className="text-[12px] font-bold text-amber-700 bg-amber-100 dark:bg-amber-950/60 dark:text-amber-400 px-2 py-0.5 rounded-md flex items-center gap-1">
-                                      <Clock className="w-3 h-3" />
-                                      <span>در مسیر کارگاه</span>
-                                    </span>
-                                  )}
+                                  <span className="text-[12px] font-bold text-emerald-700 bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400 px-2 py-0.5 rounded-md flex items-center gap-1">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>ارسال شد</span>
+                                  </span>
 
                                   <button
                                     type="button"
@@ -1364,17 +1359,9 @@ export const MaterialCenter: React.FC<Props> = ({
                   <option value="IN_PROCUREMENT">{MATERIAL_STATUS_LABELS['IN_PROCUREMENT']}</option>
                   <option value="PARTIALLY_DISPATCHED">{MATERIAL_STATUS_LABELS['PARTIALLY_DISPATCHED']}</option>
                   <option value="DISPATCHED">{MATERIAL_STATUS_LABELS['DISPATCHED']}</option>
-                  {statusModalRequest && getMaterialRequestSummary(statusModalRequest).isAllReceived && (
-                    <option value="DELIVERED_CONFIRMED">{MATERIAL_STATUS_LABELS['DELIVERED_CONFIRMED']}</option>
-                  )}
                   <option value="REJECTED">{MATERIAL_STATUS_LABELS['REJECTED']}</option>
                   <option value="CANCELLED">{MATERIAL_STATUS_LABELS['CANCELLED']}</option>
                 </select>
-                {statusModalRequest && !getMaterialRequestSummary(statusModalRequest).isAllReceived && (
-                  <p className="mt-1 text-[12px] text-ink-3">
-                    وضعیت «تحویل قطعی» صرفاً پس از تایید فیزیکی دریافت تمامی اقلام توسط تکنسین در کارگاه فعال می‌شود.
-                  </p>
-                )}
               </div>
 
               <div>

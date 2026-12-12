@@ -23,7 +23,6 @@ interface Props {
   onConfirmTransfer?: (project: Project) => void;
   materialRequests?: MaterialRequest[];
   onOpenMaterialModal?: (project: Project) => void;
-  onConfirmMaterialReceipt?: (request: MaterialRequest, dispatchId: string) => void;
   /** سرپرست تحویل بار از انبار را تأیید می‌کند */
   onConfirmLoadPickup?: (project: Project) => Promise<void> | void;
   onResolveDefect?: (projectId: string, defectId: string, resolutionNotes: string, photos?: string[]) => void;
@@ -51,7 +50,6 @@ export const TechnicianDashboard: React.FC<Props> = ({
   onConfirmTransfer,
   materialRequests = [],
   onOpenMaterialModal,
-  onConfirmMaterialReceipt,
   onConfirmLoadPickup,
   onResolveDefect,
   tickets = [],
@@ -265,7 +263,6 @@ export const TechnicianDashboard: React.FC<Props> = ({
                 onConfirmTransfer={onConfirmTransfer}
                 materialRequests={materialRequests}
                 onOpenMaterialModal={onOpenMaterialModal}
-                onConfirmMaterialReceipt={onConfirmMaterialReceipt}
                 onConfirmLoadPickup={onConfirmLoadPickup}
                 onResolveDefect={onResolveDefect}
                 tickets={tickets}
@@ -378,7 +375,6 @@ export const TechnicianDashboard: React.FC<Props> = ({
               onConfirmTransfer={onConfirmTransfer}
               materialRequests={materialRequests}
               onOpenMaterialModal={onOpenMaterialModal}
-              onConfirmMaterialReceipt={onConfirmMaterialReceipt}
                 onConfirmLoadPickup={onConfirmLoadPickup}
               onResolveDefect={onResolveDefect}
               tickets={tickets}

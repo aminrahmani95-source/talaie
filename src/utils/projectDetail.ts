@@ -59,7 +59,8 @@ const TICKET_TYPE: Record<string, string> = {
   CUSTOMER_ABSENT: 'عدم حضور کارفرما',
   OTHER: 'سایر',
 };
-const MATERIAL_OPEN = new Set(['SUBMITTED', 'IN_PROCUREMENT', 'PARTIALLY_DISPATCHED', 'DISPATCHED']);
+// ارسال کامل = تحویل (تایید دریافت سر کارگاه حذف شد)
+const MATERIAL_OPEN = new Set(['SUBMITTED', 'IN_PROCUREMENT', 'PARTIALLY_DISPATCHED']);
 
 const name = (v?: string | null) => (v ? getDisplayName(v) : undefined);
 const clean = (s?: string | null) => (s || '').trim();

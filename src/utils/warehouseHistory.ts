@@ -176,8 +176,8 @@ export function buildWarehouseHistory(
           unit: unitOf(i.itemId, i.unit),
         })),
         notes: d.notes || r.notes || undefined,
-        status: d.receivedAtSiteConfirmed ? 'تحویل در کارگاه تأیید شد' : 'در مسیر کارگاه',
-        warn: !d.receivedAtSiteConfirmed,
+        status: 'ارسال شد',
+        warn: false,
       });
     }
   }

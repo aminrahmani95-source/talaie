@@ -61,7 +61,6 @@ interface Props {
   onConfirmTransfer?: (project: Project) => void;
   materialRequests?: MaterialRequest[];
   onOpenMaterialModal?: (project: Project) => void;
-  onConfirmMaterialReceipt?: (request: MaterialRequest, dispatchId: string) => void;
   onResolveDefect?: (projectId: string, defectId: string, resolutionNotes: string, photos?: string[]) => void;
   /** سرپرست تحویل بار از انبار را تأیید می‌کند */
   onConfirmLoadPickup?: (project: Project) => Promise<void> | void;
@@ -92,7 +91,6 @@ export const ProjectCard: React.FC<Props> = ({
   onConfirmTransfer,
   materialRequests = [],
   onOpenMaterialModal,
-  onConfirmMaterialReceipt,
   onResolveDefect,
   onConfirmLoadPickup,
   tickets = [],
@@ -118,10 +116,6 @@ export const ProjectCard: React.FC<Props> = ({
   const [isPreInstallModalOpen, setIsPreInstallModalOpen] = useState(false);
   const [resolvingDefectId, setResolvingDefectId] = useState<string | null>(null);
   const [resolvingNotes, setResolvingNotes] = useState<string>('');
-  const [confirmingReceiptTarget, setConfirmingReceiptTarget] = useState<{
-    request: MaterialRequest;
-    dispatch: any;
-  } | null>(null);
 
   const isStuck = project.status === 'STUCK';
   const isInProgress = project.status === 'IN_PROGRESS';
@@ -187,14 +181,15 @@ export const ProjectCard: React.FC<Props> = ({
     Boolean(actualTeamId && latestTransfer && actualTeamId === latestTransfer.toTeamId);
   const projectHasPendingTransfer = hasPendingTransfer(project);
 
+  // محموله‌هایی که انبار در ۴۸ ساعت گذشته فرستاده (فقط برای اطلاع؛ تایید دریافت لازم نیست)
   const pendingMaterialDispatches = useMemo(() => {
     const list: Array<{ request: MaterialRequest; dispatch: any }> = [];
+    const since = Date.now() - 48 * 3600 * 1000;
     const projRequests = (materialRequests || []).filter((r) => r.projectId === project.id);
     for (const req of projRequests) {
       for (const d of req.dispatches || []) {
-        if (!d.receivedAtSiteConfirmed) {
-          list.push({ request: req, dispatch: d });
-        }
+        const at = new Date(d.dispatchedAt).getTime();
+        if (!Number.isNaN(at) && at >= since) list.push({ request: req, dispatch: d });
       }
     }
     return list;
@@ -608,13 +603,13 @@ export const ProjectCard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Active Material Deliveries / Pending Receipt Confirmation (Phase P2.3) */}
+      {/* متریالی که انبار اخیراً فرستاده (فقط اطلاع؛ تایید دریافت لازم نیست) */}
       {pendingMaterialDispatches.length > 0 && (
         <div className="bg-purple-500/10 border border-purple-500/30 rounded-xl p-3 text-xs text-purple-200 space-y-2 animate-in fade-in duration-150">
           <div className="flex items-center justify-between font-bold">
             <span className="flex items-center gap-1.5">
               <Package className="w-4 h-4 text-purple-400 shrink-0" />
-              <span>محموله متریال ارسالی در مسیر کارگاه</span>
+              <span>متریال برای این پروژه ارسال شد</span>
             </span>
             <span className="text-[12px] bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded font-bold">
               ارسال با پیک
@@ -638,16 +633,6 @@ export const ProjectCard: React.FC<Props> = ({
               <div className="text-[12px] text-ink-2">
                 اقلام: {dispatch.items.map((i: any) => `${i.title} (${toPersianDigits(i.dispatchedQty)} ${i.unit || ''})`).join('، ')}
               </div>
-              {onConfirmMaterialReceipt && canOperate && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmingReceiptTarget({ request, dispatch })}
-                  className="w-full mt-1 py-1.5 px-3 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.99]"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>تایید دریافت این بسته سر کارگاه</span>
-                </button>
-              )}
             </div>
           ))}
         </div>
@@ -1135,75 +1120,6 @@ export const ProjectCard: React.FC<Props> = ({
             </div>
           )}
         </div>
-      )}
-
-      {/* Confirmation Dialog for Material Receipt */}
-      {confirmingReceiptTarget && (
-        <Portal><div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm"
-        >
-          <div className="bg-surface w-full max-w-sm rounded-2xl shadow-2xl border border-purple-500/40 p-5 space-y-4 animate-in fade-in zoom-in-95 duration-150 text-ink">
-            <div className="flex items-center gap-2.5 text-purple-400">
-              <Package className="w-6 h-6 shrink-0" />
-              <h4 className="font-black text-sm text-ink">
-                تایید دریافت فیزیکی بسته سر کارگاه
-              </h4>
-            </div>
-
-            <p className="text-xs text-ink-2 leading-relaxed">
-              آیا اقلام زیر را به طور کامل از پیک تحویل گرفته و تطابق فیزیکی آن‌ها با کارگاه را تایید می‌نمایید؟
-            </p>
-
-            <div className="bg-canvas p-3 rounded-xl border border-line text-xs space-y-1.5">
-              <div className="font-bold text-purple-300">
-                پیک / راننده: {confirmingReceiptTarget.dispatch.courierInfo}
-              </div>
-              {confirmingReceiptTarget.dispatch.trackingCode && (
-                <div className="text-[12px] text-brand-ink font-mono">
-                  کد رهگیری: {confirmingReceiptTarget.dispatch.trackingCode}
-                </div>
-              )}
-              <div className="pt-1.5 border-t border-line space-y-1">
-                {confirmingReceiptTarget.dispatch.items.map((i: any, idx: number) => (
-                  <div key={idx} className="flex justify-between text-[12px] text-ink-2">
-                    <span>• {i.title}</span>
-                    <span className="font-bold text-ink">
-                      {toPersianDigits(i.dispatchedQty)} {i.unit || ''}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setConfirmingReceiptTarget(null)}
-                className="px-3.5 py-2 rounded-xl border border-line bg-raised text-xs font-bold hover:bg-hover text-ink-2 hover:text-ink min-h-[44px] cursor-pointer transition"
-              >
-                انصراف
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onConfirmMaterialReceipt) {
-                    onConfirmMaterialReceipt(
-                      confirmingReceiptTarget.request,
-                      confirmingReceiptTarget.dispatch.id
-                    );
-                  }
-                  setConfirmingReceiptTarget(null);
-                }}
-                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-black transition min-h-[44px] flex items-center gap-1.5 cursor-pointer shadow-md active:scale-95"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>تایید نهایی و تحویل</span>
-              </button>
-            </div>
-          </div>
-        </div></Portal>
       )}
 
       <NavigateSheet

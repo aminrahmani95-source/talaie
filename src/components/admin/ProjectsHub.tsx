@@ -66,7 +66,7 @@ export const ProjectsHub: React.FC<{
       { label: 'تیکت‌های عقب‌افتاده', value: toPersianDigits(sla.openOverdue), tone: sla.openOverdue ? 'text-rose-600 dark:text-rose-300' : undefined },
       {
         label: 'متریال تحویل‌شده به کارگاه',
-        value: toPersianDigits(materialRequests.filter((r) => r.status === 'DELIVERED_CONFIRMED').length),
+        value: toPersianDigits(materialRequests.filter((r) => r.status === 'DISPATCHED' || r.status === 'DELIVERED_CONFIRMED').length),
       },
     ];
   }, [projects, tickets, materialRequests]);

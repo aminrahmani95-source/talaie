@@ -57,7 +57,6 @@ import {
   isTransferResolved,
 } from './utils/teamTransfer';
 import {
-  createConfirmReceiptPayload,
   canCreateMaterialRequest,
   canConfirmMaterialReceipt,
 } from './utils/materialRequests';
@@ -2460,36 +2459,6 @@ export const App: React.FC = () => {
     showToast('success', 'درخواست متریال با موفقیت به‌روزرسانی شد.');
   };
 
-  const handleConfirmMaterialReceipt = async (request: MaterialRequest, dispatchId: string) => {
-    if (!currentUser) return;
-    try {
-      const project = projectsRef.current.find((p) => p.id === request.projectId);
-      const updated = createConfirmReceiptPayload(request, dispatchId, currentUser, project);
-      // In receipt confirmation, history is strictly server-generated to guarantee
-      // serverRecordedAt and prevent client-supplied user names from overriding profile identity.
-      const patch = {
-        status: updated.status,
-        dispatches: updated.dispatches,
-        updatedAt: updated.updatedAt,
-      };
-      await commit(
-        {
-          type: 'PATCH_MATERIAL_REQUEST',
-          orderingKey: `material:${updated.id}`,
-          payload: { id: updated.id, patch },
-        },
-        () => {
-          setMaterialRequests((prev) =>
-            prev.map((r) => (r.id === updated.id ? updated : r))
-          );
-        }
-      );
-      showToast('success', 'تحویل محموله متریال در محل کارگاه با موفقیت تایید شد.');
-    } catch (err: any) {
-      showToast('error', err.message || 'خطا در تایید تحویل متریال.');
-    }
-  };
-
   const handleResolveDefect = async (
     projectId: string,
     defectId: string,
@@ -3412,7 +3381,6 @@ export const App: React.FC = () => {
               onConfirmTransfer={handleConfirmTransferReceipt}
               materialRequests={materialRequests}
               onOpenMaterialModal={(p) => setMaterialModalProject(p)}
-              onConfirmMaterialReceipt={handleConfirmMaterialReceipt}
               onConfirmLoadPickup={(p) => handleWarehouseAction(p.id, { kind: 'HAND_OVER', via: 'LEAD' })}
               onResolveDefect={handleResolveDefect}
               tickets={tickets}

@@ -487,9 +487,6 @@ export function buildWarehouseWorkbook(ExcelJS: ExcelModule, input: WarehouseWor
     dataRow(ws, r++, ['تحویل بار به اکیپ', summary.byKind.HANDED_OVER, summary.handedOver.shade, summary.handedOver.rail, summary.handedOver.curtain]);
     dataRow(ws, r++, ['ارسال متریال', summary.materialDispatches, '', '', '']);
     dataRow(ws, r++, ['  تعداد اقلام ارسال‌شده', summary.materialQty, '', '', '']);
-    dataRow(ws, r++, ['  ارسال‌های هنوز تأییدنشده در کارگاه', summary.materialInTransit, '', '', ''], {
-      fill: summary.materialInTransit ? GROUP_FILL.PLANNED : undefined,
-    });
     dataRow(ws, r++, ['پاسخ به ارجاع‌های انبار', summary.byKind.TICKET_SUPPLY, '', '', '']);
     dataRow(ws, r++, ['پروژه‌های درگیر', summary.projects, '', '', ''], { bold: true });
   }
