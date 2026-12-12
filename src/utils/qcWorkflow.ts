@@ -476,14 +476,28 @@ export function createCustomerAcceptancePayload(params: CustomerAcceptanceParams
  * حداقل یک عکس بعد از نصب + امضای مشتری (یا ثبت مستند علت عدم حضور/امضا).
  * پروژه‌های منتقل‌شده از قبل از سامانه (isHistoricalMigration) از این شرط معاف‌اند.
  */
-export function getHandoverEvidence(project: Project): { hasPhotos: boolean; hasAcceptance: boolean; exempt: boolean } {
+export function getHandoverEvidence(project: Project): {
+  hasPhotos: boolean;
+  hasAcceptance: boolean;
+  exempt: boolean;
+  /** کار دولتی/اداری که امضایش با کارشناس فروش است و هنوز ثبت نشده (برای تایید QC اجباری نیست) */
+  pendingSalesSignoff: boolean;
+} {
   const photos = [...(project.afterPhotos || []), ...(project.completionPhotos || [])].filter(Boolean);
   const acceptance = project.customerAcceptance;
+  const signed = Boolean(project.customerSignature || acceptance?.signature);
+  const pendingSalesSignoff = project.handoverSigneeType === 'SALES_REP_SIGNOFF' && !signed;
   const hasAcceptance = Boolean(
+    pendingSalesSignoff ||
     project.customerSignature ||
       acceptance?.signature ||
       (project.unavailabilityReason && project.unavailabilityReason.trim()) ||
       (acceptance?.unavailabilityReason && acceptance.unavailabilityReason.trim())
   );
-  return { hasPhotos: photos.length > 0, hasAcceptance, exempt: Boolean((project as any).isHistoricalMigration) };
+  return {
+    hasPhotos: photos.length > 0,
+    hasAcceptance,
+    exempt: Boolean((project as any).isHistoricalMigration),
+    pendingSalesSignoff,
+  };
 }

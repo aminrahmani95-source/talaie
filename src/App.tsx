@@ -62,6 +62,7 @@ import {
   canConfirmMaterialReceipt,
 } from './utils/materialRequests';
 import { createDefectResolutionPayload } from './utils/qcWorkflow';
+import { buildSalesSignoffPatch, type SalesSignoffInput } from './utils/salesSignoff';
 import { getDisplayName } from './utils/technicianName';
 import { reportClientError, describeError } from './utils/errorReporter';
 import {
@@ -831,8 +832,19 @@ export const App: React.FC = () => {
       lathsPerTeam: settings.lathsPerTeamPerDay,
       teamNames,
       workingDays: settings.workingDaysPerWeek,
+      mode: settings.salesCapacityMode,
+      maxJobsPerDay: settings.maxInstallationsPerDay,
+      closedDates: settings.salesClosedDates || {},
     });
-  }, [settings.installationTeamCount, settings.lathsPerTeamPerDay, settings.workingDaysPerWeek, teamsWithMembers]);
+  }, [
+    settings.installationTeamCount,
+    settings.lathsPerTeamPerDay,
+    settings.workingDaysPerWeek,
+    settings.salesCapacityMode,
+    settings.maxInstallationsPerDay,
+    settings.salesClosedDates,
+    teamsWithMembers,
+  ]);
 
   // Navigation tab for QC Manager / Coordinator - default to Operational Command Center ('control')
   const [activeTab, setActiveTabState] = useState<ManagerTab>('control');
@@ -885,6 +897,7 @@ export const App: React.FC = () => {
       if (r.schemaVersion === null || r.schemaVersion < 26) missing.push('025_server_catch_up.sql');
       if (r.schemaVersion === null || r.schemaVersion < 28) missing.push('028_coordinator_scope.sql');
       if (r.schemaVersion === null || r.schemaVersion < 29) missing.push('029_team_shared_management.sql');
+      if (r.schemaVersion === null || r.schemaVersion < 32) missing.push('032_sales_signoff.sql');
       setMissingMigrations(missing);
     });
     return () => {
@@ -1673,15 +1686,16 @@ export const App: React.FC = () => {
         : [];
 
     const isUnavailable = completionData.handoverSigneeType === 'UNAVAILABLE_EXEMPT';
+    const isSalesSignoff = completionData.handoverSigneeType === 'SALES_REP_SIGNOFF';
     const customerAcceptance: CustomerAcceptanceRecord = {
-      status: isUnavailable ? 'UNAVAILABLE' : 'ACCEPTED',
+      status: isUnavailable ? 'UNAVAILABLE' : isSalesSignoff ? 'PENDING_SALES' : 'ACCEPTED',
       representativeName: completionData.representativeName || undefined,
       representativeRole: completionData.representativeRole || undefined,
       signature: completionData.customerSignature || undefined,
       customerSatisfaction: completionData.customerSatisfaction || undefined,
       unavailabilityReason: completionData.unavailabilityReason || undefined,
       unavailabilityPhotos: completionData.unavailabilityPhotos || undefined,
-      acceptedAt: nowIso,
+      acceptedAt: isSalesSignoff ? undefined : nowIso,
     };
 
     const patch: Partial<Project> = {
@@ -1730,6 +1744,26 @@ export const App: React.FC = () => {
       throw new Error('گزارش اتمام کار ثبت نشد. پیام خطا را بررسی کنید.');
     }
     showToast('success', 'گزارش اتمام کار با موفقیت ثبت شد و به بررسی QC ارسال گردید.');
+  };
+
+  // کارهای دولتی/اداری: کارشناس فروش امضای تحویل را از کارفرما می‌گیرد
+  const handleSalesSignoff = async (project: Project, input: SalesSignoffInput): Promise<boolean> => {
+    if (!currentUser) return false;
+    const patch = buildSalesSignoffPatch(project, input, currentUser);
+    const ok = await commit(
+      {
+        type: 'PATCH_PROJECT',
+        orderingKey: `project:${project.id}`,
+        payload: { id: project.id, patch },
+      },
+      () => {
+        const next = projectsRef.current.map((p) => (p.id === project.id ? { ...p, ...patch } : p));
+        setProjects(next);
+        projectsRef.current = next;
+      }
+    );
+    if (ok) showToast('success', `امضای تحویل «${project.title}» ثبت شد.`);
+    return ok;
   };
 
   // Daily log (temporary pause for multi-day project - P1 Task 5 & P2.1)
@@ -3039,6 +3073,7 @@ export const App: React.FC = () => {
               tickets={tickets}
               materialRequests={materialRequests}
               users={usersWithTeams}
+              onSalesSignoff={handleSalesSignoff}
             />
           </React.Suspense>
         ) : isManagerOrCoordinator ? (
@@ -3231,7 +3266,24 @@ export const App: React.FC = () => {
                 )}
 
                 {activeTab === 'sales' && (
-                  <SalesPortal currentUser={currentUser} readOnly={isCoordinator} />
+                  <SalesPortal
+                    currentUser={currentUser}
+                    readOnly={isCoordinator}
+                    onSetDayClosed={
+                      isQcManager
+                        ? (dateKey, reason) => {
+                            const today = localDateKey(new Date());
+                            // روزهای گذشته از فهرست پاک می‌شوند تا تنظیمات بی‌دلیل بزرگ نشود
+                            const next = Object.fromEntries(
+                              Object.entries(settings.salesClosedDates || {}).filter(([d]) => d >= today)
+                            );
+                            if (reason === null) delete next[dateKey];
+                            else next[dateKey] = reason;
+                            void handleUpdateSettings({ ...settings, salesClosedDates: next });
+                          }
+                        : undefined
+                    }
+                  />
                 )}
               </React.Suspense>
             </div>

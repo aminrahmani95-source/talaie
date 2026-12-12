@@ -25,7 +25,18 @@ export const INSTALLATION_TEAMS = [
 // ============================================================================
 // ظرفیت قابل تنظیم (تعداد اکیپ و لت هر اکیپ) — تعیین توسط مدیر QC در تنظیمات
 // ============================================================================
-export const SALES_CAPACITY_LIMITS = { minTeams: 1, maxTeams: 12, minLaths: 1, maxLaths: 200 } as const;
+export const SALES_CAPACITY_LIMITS = { minTeams: 1, maxTeams: 12, minLaths: 1, maxLaths: 200, minJobs: 1, maxJobs: 50 } as const;
+/** پیش‌فرض سقف تعداد نصب در روز وقتی مبنا «تعداد کار» است */
+export const DEFAULT_MAX_JOBS_PER_DAY = 5;
+/** بیشترین تعداد روزی که یک رزرو در حالت «تعداد کار» می‌گیرد */
+export const MAX_JOB_DAYS = 10;
+
+/**
+ * مبنای ظرفیت تقویم رزرو فروش:
+ * - LATHS: تعداد اکیپ × لت هر اکیپ (روش قبلی)
+ * - JOBS: سقف تعداد نصب در روز؛ هر روزِ هر رزرو یک کار حساب می‌شود و تعداد لت مهم نیست
+ */
+export type SalesCapacityMode = 'LATHS' | 'JOBS';
 const CAPACITY_CONFIG_KEY = 'talaei_sales_capacity_config_v1';
 export const SALES_CAPACITY_CHANGED_EVENT = 'talaei_sales_capacity_changed';
 
@@ -36,6 +47,10 @@ export interface SalesCapacityConfig {
   teamNames?: Record<string, string>;
   /** روزهای کاری هفته به شماره Date.getDay() (5 = جمعه). همان تنظیمی که برنامه‌ریزی نصب استفاده می‌کند */
   workingDays?: number[];
+  mode?: SalesCapacityMode;
+  maxJobsPerDay?: number;
+  /** روزهایی که مدیر QC دستی برای رزرو فروش بسته است: تاریخ → علت (می‌تواند خالی باشد). تقویم نصب را نمی‌بندد. */
+  closedDates?: Record<string, string>;
 }
 
 /** پیش‌فرض: همه روزها به جز جمعه — مطابق برنامه‌ریز نصب (capacity.ts) */
@@ -44,8 +59,13 @@ export const DEFAULT_WORKING_DAYS = [0, 1, 2, 3, 4, 6];
 export interface ResolvedSalesCapacity {
   teamCount: number;
   lathsPerTeam: number;
+  /** سقف روزانه به واحد فعال (لت یا کار) */
   dailyTotal: number;
   teams: { id: string; name: string }[];
+  mode: SalesCapacityMode;
+  maxJobsPerDay: number;
+  /** برچسب واحد ظرفیت برای نمایش: «لت» یا «کار» */
+  unitLabel: string;
 }
 
 // ارقام برنامه لاتین است (تصمیم سپهر)
@@ -63,7 +83,19 @@ export function normalizeSalesCapacityConfig(cfg?: Partial<SalesCapacityConfig> 
     lathsPerTeam: clampInt(cfg?.lathsPerTeam, SALES_CAPACITY_LIMITS.minLaths, SALES_CAPACITY_LIMITS.maxLaths, MAX_LATHS_PER_TEAM),
     teamNames: cfg?.teamNames || {},
     workingDays: normalizeWorkingDays(cfg?.workingDays),
+    mode: cfg?.mode === 'JOBS' ? 'JOBS' : 'LATHS',
+    maxJobsPerDay: clampInt(cfg?.maxJobsPerDay, SALES_CAPACITY_LIMITS.minJobs, SALES_CAPACITY_LIMITS.maxJobs, DEFAULT_MAX_JOBS_PER_DAY),
+    closedDates: normalizeClosedDates(cfg?.closedDates),
   };
+}
+
+function normalizeClosedDates(v: unknown): Record<string, string> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, reason] of Object.entries(v as Record<string, unknown>)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k)) out[k] = typeof reason === 'string' ? reason.trim().slice(0, 120) : '';
+  }
+  return out;
 }
 
 function normalizeWorkingDays(days: unknown): number[] {
@@ -87,6 +119,43 @@ export function isSalesWorkingDay(dateKey: string): boolean {
   return days.includes(dateFromKey(dateKey).getDay());
 }
 
+/** روزی که مدیر QC دستی برای رزرو فروش بسته است؟ */
+export function isSalesDayManuallyClosed(dateKey: string): boolean {
+  return Object.prototype.hasOwnProperty.call(capacityConfig.closedDates || {}, dateKey);
+}
+
+/** آیا کارشناس فروش می‌تواند برای این روز رزرو ثبت کند؟ (روز کاری و دستی بسته نشده) */
+export function isSalesBookingOpenDay(dateKey: string): boolean {
+  return isSalesWorkingDay(dateKey) && !isSalesDayManuallyClosed(dateKey);
+}
+
+/** علت بسته بودن روز برای نمایش به فروش؛ برای روز باز null */
+export function getSalesClosedReason(dateKey: string): string | null {
+  if (isSalesDayManuallyClosed(dateKey)) return (capacityConfig.closedDates || {})[dateKey] || 'بسته برای رزرو';
+  if (!isSalesWorkingDay(dateKey)) return 'تعطیل';
+  return null;
+}
+
+/** روزهای بسته‌ی دستی (برای فهرست تنظیمات)، مرتب از نزدیک به دور */
+export function getManualClosedDates(): { date: string; reason: string }[] {
+  return Object.entries(capacityConfig.closedDates || {})
+    .map(([date, reason]) => ({ date, reason }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** چند روز پشت‌سرهمِ قابل رزرو از تاریخ شروع (تعطیل و بسته‌ی دستی رد می‌شوند) */
+export function bookingDaysFrom(startKey: string, count: number): string[] {
+  if (!isSalesBookingOpenDay(startKey)) return [];
+  const out: string[] = [];
+  const d = dateFromKey(startKey);
+  for (let guard = 0; out.length < count && guard < count * 7 + 60; guard++) {
+    const key = keyFromDate(d);
+    if (isSalesBookingOpenDay(key)) out.push(key);
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+
 /**
  * چند روز کاری پشت‌سرهم از تاریخ شروع (روزهای تعطیل رد می‌شوند).
  * اگر خود تاریخ شروع تعطیل باشد، فهرست خالی برمی‌گردد.
@@ -108,7 +177,8 @@ export type SalesDayStatus = 'CLOSED' | 'FULL' | 'LIMITED' | 'FREE';
 export function getSalesDayStatus(day: DailyLathCapacity): SalesDayStatus {
   if (day.isClosed) return 'CLOSED';
   if (day.remainingLaths <= 0) return 'FULL';
-  if (day.remainingLaths <= getSalesCapacity().lathsPerTeam) return 'LIMITED';
+  const limited = day.unit === 'JOB' ? 1 : getSalesCapacity().lathsPerTeam;
+  if (day.remainingLaths <= limited) return 'LIMITED';
   return 'FREE';
 }
 
@@ -127,11 +197,21 @@ let capacityConfig: SalesCapacityConfig = loadCapacityConfig();
 /** ظرفیت فعلی (تعداد اکیپ، لت هر اکیپ، سقف کل روزانه و فهرست اکیپ‌ها) */
 export function getSalesCapacity(): ResolvedSalesCapacity {
   const { teamCount, lathsPerTeam, teamNames = {} } = capacityConfig;
+  const mode: SalesCapacityMode = capacityConfig.mode === 'JOBS' ? 'JOBS' : 'LATHS';
+  const maxJobsPerDay = capacityConfig.maxJobsPerDay || DEFAULT_MAX_JOBS_PER_DAY;
   const teams = Array.from({ length: teamCount }, (_, i) => {
     const id = `TEAM_${i + 1}`;
     return { id, name: teamNames[id] || `اکیپ نصب ${PERSIAN_NUM(i + 1)}` };
   });
-  return { teamCount, lathsPerTeam, dailyTotal: teamCount * lathsPerTeam, teams };
+  return {
+    teamCount,
+    lathsPerTeam,
+    dailyTotal: mode === 'JOBS' ? maxJobsPerDay : teamCount * lathsPerTeam,
+    teams,
+    mode,
+    maxJobsPerDay,
+    unitLabel: mode === 'JOBS' ? 'کار' : 'لت',
+  };
 }
 
 /** به‌روزرسانی ظرفیت (از تنظیمات سامانه). تقویم‌های باز بلافاصله دوباره محاسبه می‌شوند. */
@@ -268,9 +348,36 @@ export function getDailyCapacity(
     return b.requestedDate === dateKey;
   });
 
-  // ظرفیت هر اکیپ طبق تنظیمات مدیر QC؛ روز تعطیل ظرفیت ندارد
+  // ظرفیت هر اکیپ طبق تنظیمات مدیر QC؛ روز تعطیل یا بسته‌ی دستی ظرفیت ندارد
   const cap = getSalesCapacity();
-  const isClosed = !isSalesWorkingDay(dateKey);
+  const isClosed = !isSalesBookingOpenDay(dateKey);
+  const closedReason = getSalesClosedReason(dateKey) || undefined;
+
+  // استخراج نام روز جلالی
+  const [gy0, gm0, gd0] = dateKey.split('-').map(Number);
+  const d0 = new Date(gy0, gm0 - 1, gd0);
+  const jalali0 = formatToPersianDateString(d0);
+  const dayName0 = ['یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه', 'شنبه'][d0.getDay()] || 'شنبه';
+
+  // مبنای «تعداد کار»: هر رزروی که این روز را پوشش می‌دهد یک کار است؛ لت و اکیپ مهم نیست
+  if (cap.mode === 'JOBS') {
+    const maxJobs = isClosed ? 0 : cap.maxJobsPerDay;
+    const booked = dayBookings.length;
+    return {
+      date: dateKey,
+      jalaliDate: jalali0,
+      dayName: dayName0,
+      maxLaths: maxJobs,
+      bookedLaths: booked,
+      remainingLaths: Math.max(0, maxJobs - booked),
+      teams: [],
+      bookingsCount: booked,
+      isClosed,
+      closedReason,
+      manualClosed: isSalesDayManuallyClosed(dateKey),
+      unit: 'JOB',
+    };
+  }
   const teamAllocations: TeamDayAllocation[] = cap.teams.map((t) => ({
     teamId: t.id,
     teamName: t.name,
@@ -322,6 +429,9 @@ export function getDailyCapacity(
     teams: teamAllocations,
     bookingsCount: dayBookings.length,
     isClosed,
+    closedReason,
+    manualClosed: isSalesDayManuallyClosed(dateKey),
+    unit: 'LATH',
   };
 }
 
@@ -344,7 +454,9 @@ export function getThreeMonthCapacities(daysCount = 90): DailyLathCapacity[] {
 export function calculateBookingOptions(
   lathsCount: number,
   requestedDateKey: string,
-  excludeBookingId?: string
+  excludeBookingId?: string,
+  /** فقط در مبنای «تعداد کار»: چند روز کاری این کار طول می‌کشد */
+  jobDays = 1
 ): {
   spreadOption: BookingOption;
   consecutiveOption: BookingOption;
@@ -354,6 +466,10 @@ export function calculateBookingOptions(
     ? allBookings.filter((b) => b.id !== excludeBookingId)
     : allBookings;
   const currentCapacity = getDailyCapacity(requestedDateKey, bookings);
+
+  if (getSalesCapacity().mode === 'JOBS') {
+    return calculateJobBookingOptions(requestedDateKey, bookings, jobDays);
+  }
 
 
   // --------------------------------------------------------------------------
@@ -413,7 +529,7 @@ export function calculateBookingOptions(
     const spreadDaysDetails: BookingOption['daysDetails'] = [];
     const allAllocatedTeamsSet = new Set<string>();
 
-    const spreadDayKeys = workingDaysFrom(requestedDateKey, spreadDaysNeeded);
+    const spreadDayKeys = bookingDaysFrom(requestedDateKey, spreadDaysNeeded);
     if (spreadDayKeys.length < spreadDaysNeeded) spreadMultiFit = false;
     for (let i = 0; i < spreadDayKeys.length; i++) {
       const checkDateKey = spreadDayKeys[i];
@@ -480,7 +596,7 @@ export function calculateBookingOptions(
     const tempDetails: BookingOption['daysDetails'] = [];
     let remLaths = lathsCount;
 
-    const teamDayKeys = workingDaysFrom(requestedDateKey, consecutiveDaysNeeded);
+    const teamDayKeys = bookingDaysFrom(requestedDateKey, consecutiveDaysNeeded);
     if (teamDayKeys.length < consecutiveDaysNeeded) teamFit = false;
     for (let i = 0; teamFit && i < teamDayKeys.length; i++) {
       const checkDateKey = teamDayKeys[i];
@@ -525,14 +641,63 @@ export function calculateBookingOptions(
     daysDetails: consecutiveDaysDetails,
   };
 
-  if (!isSalesWorkingDay(requestedDateKey)) {
-    const closedText = 'این روز تعطیل است و نصب انجام نمی‌شود؛ یک روز کاری انتخاب کنید.';
+  if (!isSalesBookingOpenDay(requestedDateKey)) {
+    const closedText = closedDayText(requestedDateKey);
     spreadOption.isAvailable = false;
     spreadOption.description = closedText;
     consecutiveOption.isAvailable = false;
     consecutiveOption.description = closedText;
   }
 
+  return { spreadOption, consecutiveOption };
+}
+
+function closedDayText(dateKey: string): string {
+  return isSalesDayManuallyClosed(dateKey)
+    ? `این روز برای رزرو بسته شده است${getSalesClosedReason(dateKey) && getSalesClosedReason(dateKey) !== 'بسته برای رزرو' ? ` (${getSalesClosedReason(dateKey)})` : ''}؛ روز دیگری انتخاب کنید.`
+    : 'این روز تعطیل است و نصب انجام نمی‌شود؛ یک روز کاری انتخاب کنید.';
+}
+
+/** مبنای «تعداد کار»: کار N روزه، هر روزش یک جا از سقف همان روز می‌گیرد */
+function calculateJobBookingOptions(
+  requestedDateKey: string,
+  bookings: SalesProjectBooking[],
+  jobDaysRaw: number
+): { spreadOption: BookingOption; consecutiveOption: BookingOption } {
+  const jobDays = Math.min(MAX_JOB_DAYS, Math.max(1, Math.round(jobDaysRaw || 1)));
+  const dayKeys = bookingDaysFrom(requestedDateKey, jobDays);
+  const fullDays: string[] = [];
+  const details: BookingOption['daysDetails'] = dayKeys.map((key) => {
+    const cap = getDailyCapacity(key, bookings);
+    if (cap.remainingLaths < 1) fullDays.push(`${cap.dayName} ${cap.jalaliDate}`);
+    return { date: key, jalaliDate: cap.jalaliDate, teams: [] };
+  });
+  const open = isSalesBookingOpenDay(requestedDateKey);
+  const available = open && dayKeys.length === jobDays && fullDays.length === 0;
+  const daysText = jobDays === 1 ? 'یک روز' : `${PERSIAN_NUM(jobDays)} روز کاری`;
+  const spreadOption: BookingOption = {
+    mode: 'SPREAD_DAILY',
+    title: `رزرو ${daysText}`,
+    description: !open
+      ? closedDayText(requestedDateKey)
+      : available
+        ? jobDays === 1
+          ? 'یک جا از سقف نصب همین روز رزرو می‌شود.'
+          : `از همین روز، ${daysText} (روزهای تعطیل و بسته رد می‌شوند): ${details.map((d) => d.jalaliDate).join('، ')}`
+        : fullDays.length > 0
+          ? `ظرفیت این روزها پر است: ${fullDays.join('، ')}`
+          : 'روز کاری کافی در ادامه‌ی تقویم پیدا نشد.',
+    isAvailable: available,
+    requiredDays: jobDays,
+    allocatedTeams: [],
+    daysDetails: details,
+  };
+  const consecutiveOption: BookingOption = {
+    ...spreadOption,
+    mode: 'CONSECUTIVE_DAYS',
+    isAvailable: false,
+    description: 'در مبنای «تعداد کار» فقط یک روش رزرو هست.',
+  };
   return { spreadOption, consecutiveOption };
 }
 

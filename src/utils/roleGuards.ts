@@ -5,6 +5,7 @@ import { PermanentError } from './offlineQueue';
 import { getEffectiveProjectPlan, getEffectivePlannedQuantity } from './planProgress';
 import { getLatestTeamTransfer, isTransferResolved } from './teamTransfer';
 import { hasUnresolvedCriticalDefects } from './qcWorkflow';
+import { isAwaitingSalesSignoff, SALES_SIGNOFF_PATCH_KEYS } from './salesSignoff';
 
 export const ALLOWED_TECHNICIAN_PATCH_KEYS = new Set([
   'status',
@@ -488,6 +489,19 @@ export function validateProjectPatchRoleGuards(
     for (const key of Object.keys(patch)) {
       if (!allowedWarehouseKeys.has(key)) {
         throw new PermanentError(`دسترسی غیرمجاز: مسئول انبار اجازه تغییر فیلد «${key}» را ندارد.`);
+      }
+    }
+    return;
+  }
+
+  // کارشناس فروش: فقط ثبت امضای تحویل کارفرما در کارهای دولتی/اداری (مایگریشن ۰۳۲)
+  if (user.role === 'SALES_REP' || (user.role as string) === 'SALES') {
+    if (!isAwaitingSalesSignoff(project)) {
+      throw new PermanentError('این پروژه منتظر امضای کارفرما توسط کارشناس فروش نیست.');
+    }
+    for (const key of Object.keys(patch)) {
+      if (!SALES_SIGNOFF_PATCH_KEYS.has(key)) {
+        throw new PermanentError(`دسترسی غیرمجاز: کارشناس فروش اجازه تغییر فیلد «${key}» را ندارد.`);
       }
     }
     return;

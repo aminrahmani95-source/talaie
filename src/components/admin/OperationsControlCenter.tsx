@@ -306,7 +306,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
         <>
           {p.assignedTeamName || 'اکیپ نامشخص'} ·{' '}
           <span className={ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}>
-            {ok ? 'عکس و امضا ثبت شده' : [!ev.hasPhotos && 'بدون عکس', !ev.hasAcceptance && 'بدون امضا'].filter(Boolean).join(' و ')}
+            {ok ? (ev.pendingSalesSignoff ? 'عکس ثبت شده · امضا با فروش' : 'عکس و امضا ثبت شده') : [!ev.hasPhotos && 'بدون عکس', !ev.hasAcceptance && 'بدون امضا'].filter(Boolean).join(' و ')}
           </span>
         </>
       );

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ClipboardList, Search, Send } from 'lucide-react';
+import { ChevronLeft, ClipboardList, Landmark, PenTool, Search, Send } from 'lucide-react';
 import type { MaterialRequest, Project, SalesProjectBooking, Ticket, User } from '../../types';
 import { buildProjectDetail, isProjectForSalesRep } from '../../utils/projectDetail';
 import { PROJECT_STATUS_LABELS } from '../../utils/projectsReport';
@@ -7,6 +7,8 @@ import { formatJalali } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
 import { ProjectDetailReport } from '../common/ProjectDetailReport';
 import { EmptyState } from '../ui/EmptyState';
+import { isAwaitingSalesSignoff, isSignedBySalesRep, type SalesSignoffInput } from '../../utils/salesSignoff';
+import { SalesSignoffModal } from './SalesSignoffModal';
 
 interface Props {
   currentUser: User;
@@ -15,6 +17,8 @@ interface Props {
   materialRequests: MaterialRequest[];
   users: User[];
   bookings: SalesProjectBooking[];
+  /** ثبت امضای کارفرما در کارهای دولتی/اداری؛ true یعنی ثبت شد */
+  onSalesSignoff?: (project: Project, input: SalesSignoffInput) => Promise<boolean>;
 }
 
 type Filter = 'ACTIVE' | 'DONE' | 'ALL';
@@ -23,8 +27,9 @@ type Filter = 'ACTIVE' | 'DONE' | 'ALL';
  * کارتابل «پروژه‌های من» کارشناس فروش: پروژه‌هایی که خودش ثبت کرده + پروژه‌هایی که مدیر به او ارجاع داده.
  * با زدن هر پروژه، گزارش کامل مرحله‌به‌مرحله (بدون موارد داخلی) باز می‌شود و PDF می‌گیرد.
  */
-export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, tickets, materialRequests, users, bookings }) => {
+export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, tickets, materialRequests, users, bookings, onSalesSignoff }) => {
   const [filter, setFilter] = useState<Filter>('ACTIVE');
+  const [signoffId, setSignoffId] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -61,9 +66,51 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
     return [x.p.code, x.p.title, x.p.customerName, x.p.address].some((v) => (v || '').includes(s));
   });
   const opened = mine.find((x) => x.p.id === openId)?.p;
+  // کارهای دولتی/اداری که نصبشان تمام شده و امضای کارفرما را باید کارشناس فروش بگیرد
+  const awaitingSignoff = mine.filter((x) => isAwaitingSalesSignoff(x.p)).map((x) => x.p);
+  const signoffProject = awaitingSignoff.find((p) => p.id === signoffId);
 
   return (
     <div className="space-y-3">
+      {awaitingSignoff.length > 0 && (
+        <section
+          aria-label="منتظر امضای کارفرما"
+          className="rounded-2xl border border-brand/40 bg-brand/10 p-3 sm:p-4 space-y-2.5"
+        >
+          <div className="flex items-center gap-2">
+            <Landmark className="w-5 h-5 text-brand-ink" />
+            <h3 className="font-black text-ink text-sm sm:text-base">
+              منتظر امضای کارفرما ({awaitingSignoff.length})
+            </h3>
+          </div>
+          <p className="text-xs text-ink-2 leading-relaxed">
+            نصب این کارها تمام شده و امضای تحویل را باید شما از کارفرما بگیرید.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {awaitingSignoff.map((p) => (
+              <div key={p.id} className="rounded-xl border border-line bg-surface p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-black text-brand-ink">{p.code}</span>
+                  <span className="text-[11px] text-ink-3">پایان نصب: {formatJalali(p.completedAt || p.scheduledDate)}</span>
+                </div>
+                <div className="font-bold text-sm text-ink line-clamp-1">{p.title}</div>
+                {p.address && <div className="text-xs text-ink-3 line-clamp-1">{p.address}</div>}
+                {onSalesSignoff && (
+                  <button
+                    type="button"
+                    onClick={() => setSignoffId(p.id)}
+                    className="w-full min-h-[44px] rounded-lg bg-brand text-[#14110B] font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <PenTool className="w-4 h-4" />
+                    گرفتن امضای تحویل
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         <div role="tablist" className="flex items-center gap-1 p-1 rounded-xl bg-sunken border border-line">
           {(
@@ -149,6 +196,11 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
                     {attention > 1 ? ` (+${attention - 1} مورد دیگر)` : ''}
                   </div>
                 )}
+                {isSignedBySalesRep(p) && (
+                  <div className="text-xs rounded-md px-2.5 py-1.5 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                    ✓ امضای تحویل ثبت شد ({p.customerAcceptance?.representativeName})
+                  </div>
+                )}
                 {share && (
                   <div className="text-[11px] text-brand-ink flex items-start gap-1.5">
                     <Send className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -168,6 +220,14 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
             );
           })}
         </div>
+      )}
+
+      {signoffProject && onSalesSignoff && (
+        <SalesSignoffModal
+          project={signoffProject}
+          onClose={() => setSignoffId(null)}
+          onSubmit={(input) => onSalesSignoff(signoffProject, input)}
+        />
       )}
 
       {opened && (

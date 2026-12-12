@@ -2,6 +2,8 @@ import type { MaterialRequest, Project, SalesProjectBooking, ScheduleChangeReque
 import { isAwaitingQc } from './qcWorkflow';
 import { formatJalali } from './jalali';
 import { getProjectScheduleDays, scheduleDayLabel } from './multiDay';
+import { isAwaitingSalesSignoff, isSignedBySalesRep } from './salesSignoff';
+import { isProjectForSalesRep } from './projectDetail';
 
 /**
  * Which changes deserve a phone notification, per role.
@@ -52,7 +54,7 @@ const isWarehouseTicket = (t: Ticket) => t.assignedRole === 'WAREHOUSE' || Boole
 export function computeNotificationEvents(
   prev: NotifySnapshot,
   next: NotifySnapshot,
-  user: Pick<User, 'id' | 'role' | 'teamId'>,
+  user: Pick<User, 'id' | 'role' | 'teamId'> & { name?: string },
 ): NotificationEvent[] {
   const events: NotificationEvent[] = [];
   const role = user.role;
@@ -184,6 +186,33 @@ export function computeNotificationEvents(
           tab: 'qc',
         });
       }
+    }
+
+    // کار دولتی/اداری: نصب تمام شد و امضای کارفرما با کارشناس فروش است
+    if (role === 'SALES_REP' && before && !isAwaitingSalesSignoff(before) && isAwaitingSalesSignoff(p)) {
+      const fromBookings = new Set(
+        (next.salesBookings || [])
+          .filter((b) => b.salesRepId === user.id && b.convertedToProjectId)
+          .map((b) => b.convertedToProjectId as string),
+      );
+      if (isProjectForSalesRep(p, { id: user.id, name: user.name || '' }, fromBookings)) {
+        events.push({
+          id: `sales-signoff:${p.id}:${p.completedAt || ''}`,
+          entityKey: key,
+          title: 'نصب تمام شد — امضای کارفرما با شما',
+          body: `${label(p)}${p.address ? ` — ${p.address}` : ''}`,
+          urgent: true,
+        });
+      }
+    }
+    if (MANAGER_ROLES.has(role) && before && isAwaitingSalesSignoff(before) && isSignedBySalesRep(p)) {
+      events.push({
+        id: `sales-signed:${p.id}`,
+        entityKey: key,
+        title: 'امضای تحویل کارفرما ثبت شد',
+        body: `${label(p)} — ${p.customerAcceptance?.representativeName || ''} (${p.customerAcceptance?.collectedBySalesRepName || 'کارشناس فروش'})`,
+        tab: 'projects',
+      });
     }
 
     if (role === 'MEASUREMENT_LEAD' && !before && p.status === 'MEASUREMENT_PENDING') {

@@ -368,6 +368,8 @@ export const HandoverCertificateModal: React.FC<Props> = ({ project, users, onCl
               <p className="text-xs text-slate-400">
                 {project.customerAcceptance?.status === 'UNAVAILABLE' || project.handoverSigneeType === 'UNAVAILABLE_EXEMPT'
                   ? 'عدم حضور کارفرما سر کارگاه با ذکر مستندات ثبت گردیده است.'
+                  : !project.customerSignature && project.handoverSigneeType === 'SALES_REP_SIGNOFF'
+                  ? 'امضای تحویل این کار را کارشناس فروش از کارفرما می‌گیرد.'
                   : 'اینجانب سلامت کامل اقلام و عملکرد بی‌نقص سیستم‌های نصب‌شده را تایید می‌نمایم.'}
               </p>
               <div className="h-20 bg-[#FCFAF7] rounded-xl border border-dashed border-[#C5A059]/40 flex items-center justify-center p-1">
@@ -382,6 +384,8 @@ export const HandoverCertificateModal: React.FC<Props> = ({ project, users, onCl
                       </span>
                     )}
                   </div>
+                ) : project.handoverSigneeType === 'SALES_REP_SIGNOFF' ? (
+                  <span className="text-xs text-amber-700 font-bold">در انتظار امضای کارفرما (با کارشناس فروش)</span>
                 ) : (
                   <span className="text-xs text-slate-400 italic">امضای فیزیکی در محل</span>
                 )}

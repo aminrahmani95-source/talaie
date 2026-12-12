@@ -276,6 +276,7 @@ export const ProjectFormModal: React.FC<Props> = ({
   const [specialTools, setSpecialTools] = useState<string[]>(effective?.specialTools || []);
   const [isForceMajeure, setIsForceMajeure] = useState<boolean>(effective?.isForceMajeure ?? false);
   const [salesRepName, setSalesRepName] = useState<string>(effective?.salesRepName || '');
+  const [salesSignoffRequired, setSalesSignoffRequired] = useState<boolean>(Boolean(effective?.salesSignoffRequired));
 
   // Proposal images
   const [proposalImages, setProposalImages] = useState<ProposalImage[]>(
@@ -503,6 +504,7 @@ export const ProjectFormModal: React.FC<Props> = ({
           isForceMajeure,
           priority: isForceMajeure ? 'HIGH' : (project.priority || 'NORMAL'),
           salesRepName: salesRepName.trim() || undefined,
+          salesSignoffRequired,
           status,
           qcStatus: status === 'COMPLETED' && qcStatus === 'NOT_STARTED' ? 'PENDING' : qcStatus,
           updatedAt: new Date().toISOString(),
@@ -559,6 +561,7 @@ export const ProjectFormModal: React.FC<Props> = ({
           isForceMajeure,
           priority: isForceMajeure ? 'HIGH' : 'NORMAL',
           salesRepName: salesRepName.trim() || undefined,
+          salesSignoffRequired,
           status,
           beforePhotos: [],
           afterPhotos: [],
@@ -814,6 +817,27 @@ export const ProjectFormModal: React.FC<Props> = ({
                 />
                 <span className={`text-xs font-bold ${isForceMajeure ? 'text-rose-400' : 'text-ink-2'}`}>
                   🔥 فورس‌ماژور — اولویت آنی و اقدام سریع
+                </span>
+              </label>
+
+              <label
+                className={`sm:col-span-2 flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer select-none transition ${
+                  salesSignoffRequired ? 'border-brand/50 bg-brand/10' : 'border-line bg-surface'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={salesSignoffRequired}
+                  onChange={(e) => setSalesSignoffRequired(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-[#C9A45C]"
+                />
+                <span className="space-y-0.5">
+                  <span className={`block text-xs font-bold ${salesSignoffRequired ? 'text-brand-ink' : 'text-ink-2'}`}>
+                    🏛️ امضای تحویل با کارشناس فروش (کار دولتی/اداری)
+                  </span>
+                  <span className="block text-[11px] text-ink-3">
+                    اکیپ نصب امضا نمی‌گیرد؛ کارشناس فروش بعد از نصب امضای کارفرما را ثبت می‌کند.
+                  </span>
                 </span>
               </label>
             </div>

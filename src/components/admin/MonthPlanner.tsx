@@ -1200,6 +1200,7 @@ export const MonthPlanner: React.FC<Props> = ({
                 mechanismType: booking.isSmart ? 'موتور برقی هوشمند سامفی' : 'مکانیزم دستی استاندارد',
                 specialNotes: booking.notes ? `[رزرو فروش]: ${booking.notes}` : undefined,
                 salesRepName: booking.salesRepName || undefined,
+                salesSignoffRequired: booking.salesSignoffRequired || undefined,
                 assignedTeamId: teamId,
                 assignedTeamName: teamName,
                 endDate,

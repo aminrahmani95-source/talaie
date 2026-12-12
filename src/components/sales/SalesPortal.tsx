@@ -10,7 +10,6 @@ import {
   Phone,
   User as UserIcon,
   Award,
-  Layers,
   Info,
   Clock,
   ShieldCheck,
@@ -23,8 +22,10 @@ import {
   AlertTriangle,
   ClipboardList,
 } from 'lucide-react';
-import { User, SalesProjectBooking, SalesAllocationMode, DailyLathCapacity, ProposalImage, Project, Ticket, MaterialRequest } from '../../types';
+import { User, SalesProjectBooking, DailyLathCapacity, ProposalImage, Project, Ticket, MaterialRequest, BookingOption } from '../../types';
 import { MySalesProjects } from './MySalesProjects';
+import { isAwaitingSalesSignoff, type SalesSignoffInput } from '../../utils/salesSignoff';
+import { isProjectForSalesRep } from '../../utils/projectDetail';
 import { StatTile } from '../ui/StatTile';
 import { TabBar } from '../ui/TabBar';
 import { getDisplayName } from '../../utils/technicianName';
@@ -42,6 +43,7 @@ import {
   getSalesRepLeaderboard,
   getStoredBookings,
   getSalesDayStatus,
+  MAX_JOB_DAYS,
 } from '../../utils/salesCapacity';
 import { getUpcomingDays } from '../../utils/jalali';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -55,11 +57,15 @@ interface Props {
   tickets?: Ticket[];
   materialRequests?: MaterialRequest[];
   users?: User[];
+  /** فقط مدیر QC: بستن (با علت) یا باز کردن دستی یک روز برای رزرو فروش. reason=null یعنی باز کردن */
+  onSetDayClosed?: (dateKey: string, reason: string | null) => void;
+  /** کارشناس فروش: ثبت امضای کارفرما در کارهای دولتی/اداری */
+  onSalesSignoff?: (project: Project, input: SalesSignoffInput) => Promise<boolean>;
 }
 
 type TabType = 'calendar' | 'all-bookings' | 'my-projects';
 
-export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, projects, tickets = [], materialRequests = [], users = [] }) => {
+export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, projects, tickets = [], materialRequests = [], users = [], onSetDayClosed, onSalesSignoff }) => {
   const showMyProjects = currentUser.role === 'SALES_REP' && Array.isArray(projects);
   const isCeo = currentUser.role === 'CEO';
   const isQcManager = currentUser.role === 'QC_MANAGER';
@@ -68,6 +74,21 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
   const [bookings, setBookings] = useState<SalesProjectBooking[]>([]);
   // ظرفیت (تعداد اکیپ × لت) طبق تنظیمات مدیر QC؛ با هر تغییر، رویداد بروزرسانی رزروها هم صادر می‌شود
   const capacity = useMemo(() => getSalesCapacity(), [bookings]);
+  // کارهای دولتی/اداری این کارشناس که نصبشان تمام شده و امضای کارفرما را باید بگیرد
+  const awaitingSignoffCount = useMemo(() => {
+    if (!showMyProjects || !projects) return 0;
+    const fromBookings = new Set(
+      bookings.filter((b) => b.salesRepId === currentUser.id && b.convertedToProjectId).map((b) => b.convertedToProjectId as string)
+    );
+    return projects.filter((p) => isAwaitingSalesSignoff(p) && isProjectForSalesRep(p, currentUser, fromBookings)).length;
+  }, [showMyProjects, projects, bookings, currentUser]);
+  const jobsMode = capacity.mode === 'JOBS';
+  const unit = capacity.unitLabel;
+  // مبنای «تعداد کار»: چند روز کاری این کار طول می‌کشد (ثبت و ویرایش)
+  const [jobDays, setJobDays] = useState(1);
+  const [editJobDays, setEditJobDays] = useState(1);
+  // بستن دستی روز (مدیر QC)
+  const [closeReason, setCloseReason] = useState('');
 
   // مودال برنامه‌ریزی و ثبت پروژه برای روز کلیک‌شده در تقویم
   const [bookingDayModal, setBookingDayModal] = useState<DailyLathCapacity | null>(null);
@@ -81,9 +102,9 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
   const editLathsCount = capacityUnits(editProducts);
   const [editProposalImages, setEditProposalImages] = useState<ProposalImage[]>([]);
   const [editIsSmart, setEditIsSmart] = useState<boolean>(true);
+  const [editSalesSignoff, setEditSalesSignoff] = useState(false);
   const [editNotes, setEditNotes] = useState('');
   const [editDateKey, setEditDateKey] = useState<string>('');
-  const [editMode, setEditMode] = useState<SalesAllocationMode>('SPREAD_DAILY');
   const [editFormError, setEditFormError] = useState<string | null>(null);
 
   // استیت حذف پروژه (فقط مدیر QC)
@@ -106,6 +127,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
   const [proposalImages, setProposalImages] = useState<ProposalImage[]>([]);
   const [proposalMissing, setProposalMissing] = useState(false);
   const [isSmart, setIsSmart] = useState<boolean>(true);
+  const [salesSignoff, setSalesSignoff] = useState(false);
   const [notes, setNotes] = useState('');
 
   // تاریخ درخواستی (شروع مستقیم از آذر ماه)
@@ -120,7 +142,6 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
   const [selectedDateKey, setSelectedDateKey] = useState<string>(
     upcomingDays[0]?.dateKey || ''
   );
-  const [selectedMode, setSelectedMode] = useState<SalesAllocationMode>('SPREAD_DAILY');
 
   // استیت موفقیت ثبت
   const [justBooked, setJustBooked] = useState<SalesProjectBooking | null>(null);
@@ -153,14 +174,14 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
   // محاسبه گزینه‌های رزرو برای روز انتخابی (ثبت جدید)
   const bookingOptions = useMemo(() => {
     if (!selectedDateKey || lathsCount <= 0) return null;
-    return calculateBookingOptions(lathsCount, selectedDateKey);
-  }, [lathsCount, selectedDateKey, bookings]);
+    return calculateBookingOptions(lathsCount, selectedDateKey, undefined, jobDays);
+  }, [lathsCount, selectedDateKey, bookings, jobDays]);
 
   // محاسبه گزینه‌های رزرو برای ویرایش پروژه (با کسر خودکار ظرفیت رزرو جاری)
   const editBookingOptions = useMemo(() => {
     if (!editingBooking || !editDateKey || editLathsCount <= 0) return null;
-    return calculateBookingOptions(editLathsCount, editDateKey, editingBooking.id);
-  }, [editingBooking, editDateKey, editLathsCount, bookings]);
+    return calculateBookingOptions(editLathsCount, editDateKey, editingBooking.id, editJobDays);
+  }, [editingBooking, editDateKey, editLathsCount, bookings, editJobDays]);
 
   // فیلتر هوشمند پروژه‌ها در تب مدیریت پروژه‌ها
   const filteredBookings = useMemo(() => {
@@ -206,9 +227,10 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
     setEditProducts(bookingProductCounts(b));
     setEditProposalImages(b.proposalImages || []);
     setEditIsSmart(b.isSmart);
+    setEditSalesSignoff(Boolean(b.salesSignoffRequired));
     setEditNotes(b.notes || '');
     setEditDateKey(b.requestedDate);
-    setEditMode(b.allocationMode);
+    setEditJobDays(Math.max(1, b.allocatedDaysCount || b.daysDetails?.length || 1));
     setEditFormError(null);
   };
 
@@ -239,13 +261,12 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
       return;
     }
 
-    const chosenOption =
-      editMode === 'SPREAD_DAILY'
-        ? editBookingOptions.spreadOption
-        : editBookingOptions.consecutiveOption;
+    const chosenOption = pickBookingOption(editBookingOptions, jobsMode);
 
     if (!chosenOption.isAvailable) {
-      setEditFormError('ظرفیت اکیپ‌ها در تاریخ انتخابی برای این تعداد لت کافی نیست.');
+      setEditFormError(
+        jobsMode ? chosenOption.description || 'ظرفیت روز انتخابی پر است.' : 'ظرفیت این تاریخ برای این تعداد لت کافی نیست؛ روز دیگری انتخاب کنید.'
+      );
       return;
     }
 
@@ -262,10 +283,11 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
       curtainCount: editProducts.curtain,
       proposalImages: editProposalImages,
       isSmart: editIsSmart,
+      salesSignoffRequired: editSalesSignoff,
       notes: editNotes.trim(),
       requestedDate: editDateKey,
       jalaliDate: jalaliDateStr,
-      allocationMode: editMode,
+      allocationMode: chosenOption.mode,
       allocatedTeams: chosenOption.allocatedTeams,
       allocatedDaysCount: chosenOption.requiredDays,
       daysDetails: chosenOption.daysDetails,
@@ -289,7 +311,9 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
     const name = deletingBooking.customerName;
     const laths = deletingBooking.lathsCount;
     setDeletingBooking(null);
-    setSuccessToast(`رزرو پروژه «${name}» با موفقیت حذف و ظرفیت ${laths} لت در تقویم آزاد گردید.`);
+    setSuccessToast(
+      jobsMode ? `رزرو پروژه «${name}» حذف شد و جای آن در تقویم آزاد شد.` : `رزرو پروژه «${name}» با موفقیت حذف و ظرفیت ${laths} لت در تقویم آزاد گردید.`
+    );
   };
 
   // دریافت ظرفیت‌های 3 ماهه
@@ -308,6 +332,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
     setBookingDayModal(dayCap);
     setSelectedDateKey(dayCap.date);
     setFormError(null);
+    setCloseReason('');
   };
 
   // ثبت نهایی فرم
@@ -342,13 +367,13 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
       return;
     }
 
-    const chosenOption =
-      selectedMode === 'SPREAD_DAILY'
-        ? bookingOptions.spreadOption
-        : bookingOptions.consecutiveOption;
+    // روش تخصیص خودکار است؛ کارشناس فروش اکیپ نمی‌بیند و انتخاب نمی‌کند
+    const chosenOption = pickBookingOption(bookingOptions, jobsMode);
 
     if (!chosenOption.isAvailable) {
-      setFormError(chosenOption.description || 'حالت انتخابی به دلیل تکمیل ظرفیت اکیپ‌ها در این تاریخ در دسترس نیست.');
+      setFormError(
+        jobsMode ? chosenOption.description || 'ظرفیت این روز پر است.' : 'ظرفیت این تاریخ برای این تعداد لت کافی نیست؛ روز دیگری انتخاب کنید.'
+      );
       return;
     }
 
@@ -365,10 +390,11 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
       curtainCount: products.curtain,
       proposalImages,
       isSmart,
+      salesSignoffRequired: salesSignoff,
       notes: notes.trim(),
       requestedDate: selectedDateKey,
       jalaliDate: jalaliDateStr,
-      allocationMode: selectedMode,
+      allocationMode: chosenOption.mode,
       allocatedTeams: chosenOption.allocatedTeams,
       allocatedDaysCount: chosenOption.requiredDays,
       daysDetails: chosenOption.daysDetails,
@@ -386,6 +412,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
     setProducts({ shade: 0, rail: 0, curtain: 0 });
     setProposalImages([]);
     setProposalMissing(false);
+    setSalesSignoff(false);
   };
 
   // تفکیک ماه‌ها در تقویم (3 ماه آینده با شروع قطعی از آذر)
@@ -462,7 +489,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
     return upcomingDays.slice(0, 30).map((day) => {
       const cap = getDailyCapacity(day.dateKey, bookings);
       const isFull = cap.remainingLaths <= 0;
-      const isInsufficient = cap.remainingLaths < lathsCount;
+      const isInsufficient = jobsMode ? cap.remainingLaths < 1 : cap.remainingLaths < lathsCount;
       const isNearFull = getSalesDayStatus(cap) === 'LIMITED';
       return {
         ...day,
@@ -515,7 +542,9 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
       <header className="flex items-end justify-between gap-3 flex-wrap">
         <div className="min-w-0">
           <p className="text-[12.5px] text-ink-3 tabular-nums">
-            ظرفیت روزانه {capacity.dailyTotal} لت · {capacity.teamCount} اکیپ × {capacity.lathsPerTeam} لت
+            {jobsMode
+              ? `سقف روزانه ${capacity.maxJobsPerDay} نصب`
+              : `ظرفیت روزانه ${capacity.dailyTotal} لت`}
           </p>
           <h1 className="text-[26px] sm:text-[32px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5">
             {currentUser.role === 'SALES_REP' ? `سلام، ${getDisplayName(currentUser.name)}` : 'فروش و ظرفیت نصب'}
@@ -541,8 +570,8 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
         />
         <StatTile
           label="ظرفیت آزاد ۷ روز آینده"
-          value={`${salesKpi.free7} لت`}
-          hint={`از ${salesKpi.total7} لت`}
+          value={`${salesKpi.free7} ${unit}`}
+          hint={`از ${salesKpi.total7} ${unit}`}
           tone="brand"
           onClick={() => setActiveTab('calendar')}
         />
@@ -566,7 +595,14 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
         items={[
           { id: 'calendar', label: 'تقویم ظرفیت', icon: <CalendarDays className="w-4 h-4" /> },
           { id: 'all-bookings', label: 'رزروها', icon: <FileText className="w-4 h-4" />, count: bookings.length, tone: 'neutral' },
-          { id: 'my-projects', label: 'پروژه‌های من', icon: <ClipboardList className="w-4 h-4" />, hidden: !showMyProjects },
+          {
+            id: 'my-projects',
+            label: 'پروژه‌های من',
+            icon: <ClipboardList className="w-4 h-4" />,
+            hidden: !showMyProjects,
+            count: awaitingSignoffCount || undefined,
+            tone: 'brand',
+          },
         ]}
       />
 
@@ -606,12 +642,8 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                 <span className="font-bold text-ink">{justBooked.jalaliDate}</span>
               </div>
               <div className="flex justify-between items-center text-ink">
-                <span className="text-ink-2">حالت تخصیص:</span>
-                <span>
-                  {justBooked.allocationMode === 'SPREAD_DAILY'
-                    ? 'پخش همزمان بین چند اکیپ در یک روز'
-                    : 'رزرو متوالی یک اکیپ در چند روز'}
-                </span>
+                <span className="text-ink-2">مدت کار:</span>
+                <span>{Math.max(1, justBooked.allocatedDaysCount || 1)} روز</span>
               </div>
             </div>
 
@@ -649,6 +681,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
           materialRequests={materialRequests}
           users={users}
           bookings={bookings}
+          onSalesSignoff={onSalesSignoff}
         />
       )}
 
@@ -809,6 +842,11 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                           >
                             {b.isSmart ? '⚡ هوشمند/موتوردار' : '🎛️ دستی/مکانیکی'}
                           </span>
+                          {b.salesSignoffRequired && (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-brand/15 border border-brand/30 text-brand-ink">
+                              🏛️ امضا با شما
+                            </span>
+                          )}
                         </div>
                         <span className="text-[11px] text-ink-3 font-mono mt-0.5 block">
                           شناسه: {b.id}
@@ -850,29 +888,13 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                         <span className="font-bold text-ink">{b.jalaliDate}</span>
                       </div>
                       <div className="flex items-center gap-1 text-[12px] text-ink-2">
-                        <span>نحوه تخصیص:</span>
-                        <span className="text-brand-soft font-semibold">
-                          {b.allocationMode === 'SPREAD_DAILY' ? 'پخش همزمان اکیپ‌ها' : 'روزهای متوالی'}
-                        </span>
+                        <span>مدت کار:</span>
+                        <span className="text-brand-soft font-semibold">{Math.max(1, b.allocatedDaysCount || 1)} روز</span>
                       </div>
                     </div>
 
                     {/* اکیپ‌های تخصیص‌یافته و کارشناس */}
                     <div className="flex items-center justify-between flex-wrap gap-2 text-[12px] text-ink-2 border-t border-line/80 pt-2">
-                      <div className="flex items-center gap-1 flex-wrap">
-                        <span className="text-ink-3">اکیپ‌ها:</span>
-                        {b.allocatedTeams.map((tId) => {
-                          const t = capacity.teams.find((item) => item.id === tId);
-                          return (
-                            <span
-                              key={tId}
-                              className="bg-raised border border-line-strong/80 text-ink px-1.5 py-0.5 rounded text-[11px] font-semibold"
-                            >
-                              {t?.name || tId}
-                            </span>
-                          );
-                        })}
-                      </div>
                       <div>
                         <span>ثبت: {b.salesRepName}</span>
                       </div>
@@ -980,6 +1002,8 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
             {filteredCalendarDays.map((dayCap) => {
               const status = getSalesDayStatus(dayCap);
               const isClosed = status === 'CLOSED';
+              // مدیر QC روزی را که دستی بسته باز می‌کند (روی همان روز می‌زند)
+              const canReopen = isClosed && dayCap.manualClosed && Boolean(onSetDayClosed);
               const isFull = status === 'FULL';
               const isNearFull = status === 'LIMITED';
               const isSelected = inspectDayKey === dayCap.date;
@@ -991,15 +1015,18 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                   key={dayCap.date}
                   type="button"
                   onClick={() => handleOpenDayModal(dayCap)}
-                  disabled={isClosed}
+                  disabled={isClosed && !canReopen}
+                  title={isClosed ? dayCap.closedReason : undefined}
                   aria-label={
                     isClosed
-                      ? `${dayCap.dayName} ${dayCap.jalaliDate}: تعطیل`
-                      : `${dayCap.dayName} ${dayCap.jalaliDate}: ${dayCap.remainingLaths} لت خالی`
+                      ? `${dayCap.dayName} ${dayCap.jalaliDate}: ${dayCap.closedReason || 'تعطیل'}`
+                      : `${dayCap.dayName} ${dayCap.jalaliDate}: ${dayCap.remainingLaths} ${unit} خالی`
                   }
                   className={`text-right rounded-xl border p-2 transition cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                     isClosed
-                      ? 'border-dashed border-line bg-sunken opacity-60'
+                      ? dayCap.manualClosed
+                        ? 'border-dashed border-rose-500/40 bg-rose-500/5 opacity-80'
+                        : 'border-dashed border-line bg-sunken opacity-60'
                       : isSelected
                       ? 'border-brand ring-2 ring-brand bg-raised'
                       : isFull
@@ -1014,7 +1041,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                     <span className="text-[11px] text-ink-3 truncate">{dayCap.dayName}</span>
                   </div>
                   <div className={`mt-2 text-xs font-black tabular-nums ${isClosed ? 'text-ink-3' : tone}`}>
-                    {isClosed ? 'تعطیل' : isFull ? 'پر' : `${dayCap.remainingLaths} لت`}
+                    {isClosed ? (dayCap.manualClosed ? 'بسته' : 'تعطیل') : isFull ? 'پر' : `${dayCap.remainingLaths} ${unit}`}
                   </div>
                   <div className="mt-1.5 w-full bg-raised h-1 rounded-full overflow-hidden">
                     {!isClosed && <div className={`h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} />}
@@ -1093,7 +1120,9 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                       </span>
                     </div>
                     <p className="text-xs text-ink-2 mt-0.5">
-                      تخصیص خودکار بین {capacity.teamCount} اکیپ · سقف روزانه {capacity.dailyTotal} لت
+                      {jobsMode
+                        ? `سقف روزانه ${capacity.maxJobsPerDay} نصب`
+                        : `سقف روزانه ${capacity.dailyTotal} لت`}
                     </p>
                   </div>
                 </div>
@@ -1119,11 +1148,13 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                         : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                     }`}
                   >
-                    {modalDayCap.remainingLaths} لت آزاد از {modalDayCap.maxLaths} لت
+                    {modalDayCap.isClosed
+                      ? modalDayCap.closedReason || 'بسته'
+                      : `${modalDayCap.remainingLaths} ${unit} آزاد از ${modalDayCap.maxLaths} ${unit}`}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="hidden">
                   {modalDayCap.teams.map((t) => {
                     const free = t.maxLaths - t.bookedLaths;
                     return (
@@ -1149,6 +1180,60 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                 </div>
               </div>
 
+              {/* بستن یا باز کردن دستی این روز برای رزرو (فقط مدیر QC) */}
+              {onSetDayClosed && (modalDayCap.manualClosed || !modalDayCap.isClosed) && (
+                <div className="rounded-xl border border-line bg-canvas p-3.5 space-y-2.5">
+                  {modalDayCap.manualClosed ? (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <p className="text-xs text-ink-2 leading-6">
+                        این روز را دستی برای رزرو فروش بسته‌اید
+                        {modalDayCap.closedReason && modalDayCap.closedReason !== 'بسته برای رزرو' ? ` (${modalDayCap.closedReason})` : ''}.
+                        کارشناسان فروش نمی‌توانند برای آن رزرو ثبت کنند.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSetDayClosed(modalDayCap.date, null);
+                          setBookingDayModal(null);
+                          setSuccessToast(`روز ${modalDayCap.jalaliDate} دوباره برای رزرو باز شد.`);
+                        }}
+                        className="shrink-0 h-10 px-4 rounded-lg bg-brand hover:bg-brand-hover text-on-brand text-xs font-black cursor-pointer"
+                      >
+                        باز کردن این روز
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
+                      <label className="grow">
+                        <span className="block text-xs font-bold text-ink mb-1">بستن این روز برای رزرو فروش</span>
+                        <input
+                          type="text"
+                          value={closeReason}
+                          maxLength={120}
+                          onChange={(e) => setCloseReason(e.target.value)}
+                          placeholder="علت (اختیاری) — مثلاً تعطیل رسمی، ظرفیت پر"
+                          className="w-full bg-sunken border border-line-strong rounded-lg px-3 h-10 text-xs text-ink placeholder:text-ink-3 focus:border-brand focus:outline-none"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSetDayClosed(modalDayCap.date, closeReason.trim());
+                          setBookingDayModal(null);
+                          setSuccessToast(`روز ${modalDayCap.jalaliDate} برای رزرو فروش بسته شد.`);
+                        }}
+                        className="shrink-0 h-10 px-4 rounded-lg border border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-black cursor-pointer hover:bg-rose-500/20"
+                      >
+                        بستن این روز
+                      </button>
+                    </div>
+                  )}
+                  {dayBookings.length > 0 && !modalDayCap.manualClosed && (
+                    <p className="text-[12px] text-ink-3">رزروهایی که قبلاً برای این روز ثبت شده‌اند سر جایشان می‌مانند.</p>
+                  )}
+                </div>
+              )}
+
               {/* خطا در صورت وجود */}
               {formError && (
                 <div className="bg-rose-950/60 border border-rose-800 text-rose-200 text-xs p-3 rounded-xl flex items-center gap-2">
@@ -1158,7 +1243,11 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
               )}
 
               {/* فرم ثبت اطلاعات پروژه */}
-              {readOnly ? (
+              {modalDayCap.isClosed ? (
+                <p className="text-xs text-ink-2 bg-sunken border border-line rounded-xl p-3 leading-6">
+                  این روز برای رزرو بسته است؛ روز دیگری را انتخاب کنید.
+                </p>
+              ) : readOnly ? (
                 <p className="text-xs text-ink-2 bg-sunken border border-line rounded-xl p-3 leading-6">
                   ثبت رزرو با کارشناسان فروش است. رزروهای این روز را در تقویم نصب می‌توانید به اکیپ‌های خودتان بدهید.
                 </p>
@@ -1223,7 +1312,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                   <label className="block text-xs font-semibold text-ink mb-1.5">
                     محصولات سفارش <span className="text-rose-400">*</span>
                   </label>
-                  <ProductCountsInput value={products} onChange={setProducts} />
+                  <ProductCountsInput value={products} onChange={setProducts} hideCapacity={jobsMode} />
                 </div>
 
                 <ProposalUploader
@@ -1270,83 +1359,13 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                   </div>
                 </div>
 
-                {/* کارت‌های هوشمند محاسبه تخصیص اکیپ‌ها */}
-                {bookingOptions && (
-                  <div className="space-y-2 pt-1">
-                    <label className="block text-xs font-semibold text-ink">
-                      شیوه تخصیص اکیپ‌ها:
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {/* گزینه 1: پخش در روز */}
-                      <div
-                        onClick={() =>
-                          bookingOptions.spreadOption.isAvailable &&
-                          setSelectedMode('SPREAD_DAILY')
-                        }
-                        className={`border rounded-xl p-3 text-xs transition cursor-pointer relative ${
-                          selectedMode === 'SPREAD_DAILY'
-                            ? 'border-brand bg-brand/10 text-white ring-1 ring-brand'
-                            : !bookingOptions.spreadOption.isAvailable
-                            ? 'opacity-40 border-line bg-surface/40 cursor-not-allowed'
-                            : 'border-line bg-canvas text-ink hover:border-line-strong'
-                        }`}
-                      >
-                        <div className="font-bold flex items-center justify-between mb-1">
-                          <span className="flex items-center gap-1.5">
-                            <Layers className="w-3.5 h-3.5 text-brand-ink" />
-                            <span>{bookingOptions.spreadOption.title}</span>
-                          </span>
-                          {bookingOptions.spreadOption.isAvailable ? (
-                            <span className="text-[11px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-bold">
-                              قابل رزرو
-                            </span>
-                          ) : (
-                            <span className="text-[11px] bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded font-bold">
-                              ظرفیت پر
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[12px] text-ink-2 leading-relaxed">
-                          {bookingOptions.spreadOption.description}
-                        </p>
-                      </div>
+                <SalesSignoffToggle value={salesSignoff} onChange={setSalesSignoff} />
 
-                      {/* گزینه 2: رزرو متوالی یک اکیپ */}
-                      <div
-                        onClick={() =>
-                          bookingOptions.consecutiveOption.isAvailable &&
-                          setSelectedMode('CONSECUTIVE_DAYS')
-                        }
-                        className={`border rounded-xl p-3 text-xs transition cursor-pointer relative ${
-                          selectedMode === 'CONSECUTIVE_DAYS'
-                            ? 'border-brand bg-brand/10 text-white ring-1 ring-brand'
-                            : !bookingOptions.consecutiveOption.isAvailable
-                            ? 'opacity-40 border-line bg-surface/40 cursor-not-allowed'
-                            : 'border-line bg-canvas text-ink hover:border-line-strong'
-                        }`}
-                      >
-                        <div className="font-bold flex items-center justify-between mb-1">
-                          <span className="flex items-center gap-1.5">
-                            <Clock className="w-3.5 h-3.5 text-brand-ink" />
-                            <span>{bookingOptions.consecutiveOption.title}</span>
-                          </span>
-                          {bookingOptions.consecutiveOption.isAvailable ? (
-                            <span className="text-[11px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-bold">
-                              قابل رزرو
-                            </span>
-                          ) : (
-                            <span className="text-[11px] bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded font-bold">
-                              ظرفیت پر
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[12px] text-ink-2 leading-relaxed">
-                          {bookingOptions.consecutiveOption.description}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                {/* مبنای «تعداد کار»: چند روز کار */}
+                {jobsMode && <JobDaysInput value={jobDays} onChange={setJobDays} />}
+
+                {/* وضعیت رزرو (بدون نام یا انتخاب اکیپ؛ اکیپ را برنامه‌ریز نصب تعیین می‌کند) */}
+                {bookingOptions && <BookingStatusCard option={pickBookingOption(bookingOptions, jobsMode)} jobsMode={jobsMode} />}
 
                 {/* یادداشت */}
                 <div>
@@ -1390,7 +1409,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                     <span>پروژه‌های ثبت‌شده در این تاریخ ({dayBookings.length} پروژه)</span>
                   </span>
                   <span className="text-ink-2 font-mono">
-                    مجموع رزرو روز: {modalDayCap.bookedLaths} لت
+                    مجموع رزرو روز: {modalDayCap.bookedLaths} {unit}
                   </span>
                 </div>
 
@@ -1557,7 +1576,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
               {/* محصولات و پروپوزال */}
               <div>
                 <label className="block text-xs font-semibold text-ink mb-1.5">محصولات سفارش</label>
-                <ProductCountsInput value={editProducts} onChange={setEditProducts} />
+                <ProductCountsInput value={editProducts} onChange={setEditProducts} hideCapacity={jobsMode} />
               </div>
               <ProposalUploader images={editProposalImages} onChange={setEditProposalImages} />
 
@@ -1589,6 +1608,8 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                 </div>
               </div>
 
+              <SalesSignoffToggle value={editSalesSignoff} onChange={setEditSalesSignoff} />
+
               {/* انتخابگر تاریخ نصب با کسر رزرو فعلی */}
               <div>
                 <label className="block text-xs font-semibold text-ink mb-1.5">
@@ -1599,7 +1620,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                     const cap = getDailyCapacity(day.dateKey, bookings, editingBooking.id);
                     const isSelected = editDateKey === day.dateKey;
                     const isFull = cap.remainingLaths <= 0;
-                    const isInsufficient = cap.remainingLaths < editLathsCount;
+                    const isInsufficient = jobsMode ? cap.remainingLaths < 1 : cap.remainingLaths < editLathsCount;
                     if (cap.isClosed) return null;
 
                     return (
@@ -1618,7 +1639,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                         <div className="text-[12px] font-bold">{day.persianDayName}</div>
                         <div className="text-[11px] font-mono">{day.persianDateStr}</div>
                         <div className="text-[10px] mt-0.5">
-                          {cap.remainingLaths} لت خالی
+                          {cap.remainingLaths} {unit} خالی
                         </div>
                       </button>
                     );
@@ -1626,74 +1647,10 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                 </div>
               </div>
 
-              {/* گزینه‌های محاسبه‌شده تخصیص */}
-              {editBookingOptions && (
-                <div className="space-y-2 pt-2">
-                  <label className="block text-xs font-semibold text-ink">
-                    نحوه تخصیص اکیپ‌ها:
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div
-                      onClick={() =>
-                        editBookingOptions.spreadOption.isAvailable && setEditMode('SPREAD_DAILY')
-                      }
-                      className={`border rounded-xl p-3 text-xs transition cursor-pointer ${
-                        editMode === 'SPREAD_DAILY'
-                          ? 'border-brand bg-brand/10 text-white ring-1 ring-brand'
-                          : !editBookingOptions.spreadOption.isAvailable
-                          ? 'opacity-40 border-line bg-surface/50 cursor-not-allowed'
-                          : 'border-line bg-canvas text-ink hover:border-line-strong'
-                      }`}
-                    >
-                      <div className="font-bold flex items-center justify-between mb-1">
-                        <span>{editBookingOptions.spreadOption.title}</span>
-                        {editBookingOptions.spreadOption.isAvailable ? (
-                          <span className="text-[11px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-bold">
-                            قابل رزرو
-                          </span>
-                        ) : (
-                          <span className="text-[11px] bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded font-bold">
-                            ظرفیت پر
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[12px] text-ink-2">
-                        {editBookingOptions.spreadOption.description}
-                      </p>
-                    </div>
+              {jobsMode && <JobDaysInput value={editJobDays} onChange={setEditJobDays} />}
 
-                    <div
-                      onClick={() =>
-                        editBookingOptions.consecutiveOption.isAvailable &&
-                        setEditMode('CONSECUTIVE_DAYS')
-                      }
-                      className={`border rounded-xl p-3 text-xs transition cursor-pointer ${
-                        editMode === 'CONSECUTIVE_DAYS'
-                          ? 'border-brand bg-brand/10 text-white ring-1 ring-brand'
-                          : !editBookingOptions.consecutiveOption.isAvailable
-                          ? 'opacity-40 border-line bg-surface/50 cursor-not-allowed'
-                          : 'border-line bg-canvas text-ink hover:border-line-strong'
-                      }`}
-                    >
-                      <div className="font-bold flex items-center justify-between mb-1">
-                        <span>{editBookingOptions.consecutiveOption.title}</span>
-                        {editBookingOptions.consecutiveOption.isAvailable ? (
-                          <span className="text-[11px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-bold">
-                            قابل رزرو
-                          </span>
-                        ) : (
-                          <span className="text-[11px] bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded font-bold">
-                            ظرفیت پر
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[12px] text-ink-2">
-                        {editBookingOptions.consecutiveOption.description}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
+              {/* وضعیت رزرو */}
+              {editBookingOptions && <BookingStatusCard option={pickBookingOption(editBookingOptions, jobsMode)} jobsMode={jobsMode} />}
 
               {/* یادداشت‌ها */}
               <div>
@@ -1764,7 +1721,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
             </div>
 
             <div className="bg-rose-950/40 border border-rose-900/60 rounded-xl p-3 text-[12px] text-rose-200 leading-relaxed mb-5">
-              با حذف این پروژه، ظرفیت <strong className="text-ink">{deletingBooking.lathsCount} لت</strong> بلافاصله در تقویم دیسپچ و اکیپ‌های نصب آزاد خواهد شد.
+              با حذف این رزرو، جای آن بلافاصله در تقویم رزرو آزاد می‌شود.
             </div>
 
             <div className="flex gap-2.5">
@@ -1804,3 +1761,99 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
     </div>
   );
 };
+
+/** مبنای «تعداد کار»: کار چند روز طول می‌کشد (هر روزش یک جا از سقف همان روز) */
+const JobDaysInput: React.FC<{ value: number; onChange: (n: number) => void }> = ({ value, onChange }) => (
+  <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-canvas p-3">
+    <div className="min-w-0">
+      <div className="text-xs font-bold text-ink">این کار چند روز طول می‌کشد؟</div>
+      <div className="text-[12px] text-ink-3 mt-0.5">هر روزش یک نصب از سقف همان روز حساب می‌شود.</div>
+    </div>
+    <div className="flex items-center gap-1.5 shrink-0">
+      <button
+        type="button"
+        aria-label="یک روز کمتر"
+        disabled={value <= 1}
+        onClick={() => onChange(Math.max(1, value - 1))}
+        className="w-10 h-10 rounded-lg bg-raised border border-line-strong text-ink text-lg font-black cursor-pointer disabled:opacity-40"
+      >
+        −
+      </button>
+      <span className="w-14 text-center text-base font-black text-ink tabular-nums">{value} روز</span>
+      <button
+        type="button"
+        aria-label="یک روز بیشتر"
+        disabled={value >= MAX_JOB_DAYS}
+        onClick={() => onChange(Math.min(MAX_JOB_DAYS, value + 1))}
+        className="w-10 h-10 rounded-lg bg-raised border border-line-strong text-ink text-lg font-black cursor-pointer disabled:opacity-40"
+      >
+        +
+      </button>
+    </div>
+  </div>
+);
+
+/**
+ * روش رزرو به‌صورت خودکار: اگر در یک روز (پخش) جا بشود همان، وگرنه چند روز پشت‌سرهم.
+ * کارشناس فروش نه نام اکیپ می‌بیند و نه اکیپ انتخاب می‌کند.
+ */
+function pickBookingOption(
+  opts: { spreadOption: BookingOption; consecutiveOption: BookingOption },
+  jobsMode: boolean
+): BookingOption {
+  if (jobsMode) return opts.spreadOption;
+  if (opts.spreadOption.isAvailable) return opts.spreadOption;
+  if (opts.consecutiveOption.isAvailable) return opts.consecutiveOption;
+  return opts.spreadOption;
+}
+
+/** وضعیت رزرو برای فروش: قابل رزرو یا پر، و روزهای کار؛ بدون هیچ اطلاعاتی از اکیپ‌ها */
+const BookingStatusCard: React.FC<{ option: BookingOption; jobsMode: boolean }> = ({ option, jobsMode }) => {
+  const days = option.daysDetails.map((d) => d.jalaliDate).filter(Boolean);
+  const text = option.isAvailable
+    ? option.requiredDays <= 1
+      ? 'در همین روز قابل رزرو است.'
+      : `کار ${option.requiredDays} روز طول می‌کشد: ${days.join('، ')}`
+    : jobsMode
+      ? option.description
+      : 'ظرفیت این تاریخ برای این تعداد لت کافی نیست؛ روز دیگری انتخاب کنید.';
+  return (
+    <div
+      className={`rounded-xl border p-3 text-xs flex items-start gap-2.5 ${
+        option.isAvailable ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-rose-500/40 bg-rose-500/10'
+      }`}
+      role="status"
+    >
+      <span
+        className={`shrink-0 px-2 py-0.5 rounded-md text-[11px] font-black ${
+          option.isAvailable ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+        }`}
+      >
+        {option.isAvailable ? 'قابل رزرو' : 'ظرفیت پر'}
+      </span>
+      <span className="text-ink-2 leading-6">{text}</span>
+    </div>
+  );
+};
+
+/** پروژه‌ی دولتی/اداری: امضا و تاییدیه‌ی تحویل را خود کارشناس فروش از کارفرما می‌گیرد */
+const SalesSignoffToggle: React.FC<{ value: boolean; onChange: (v: boolean) => void }> = ({ value, onChange }) => (
+  <label
+    className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
+      value ? 'border-brand/60 bg-brand/10' : 'border-line bg-canvas hover:border-line-strong'
+    }`}
+  >
+    <input
+      type="checkbox"
+      checked={value}
+      onChange={(e) => onChange(e.target.checked)}
+      className="mt-0.5 w-5 h-5 accent-[#C9A45C] shrink-0 cursor-pointer"
+    />
+    <span className="space-y-0.5">
+      <span className="block text-sm font-bold text-ink">امضای تحویل را خودم از کارفرما می‌گیرم</span>
+      <span className="block text-xs text-ink-2 leading-relaxed">
+        برای کارهای دولتی و اداری. اکیپ نصب از کارفرما امضا نمی‌گیرد و بعد از نصب، پروژه برای گرفتن امضا در «پروژه‌های من» شما می‌آید.
+      </span>
+    </span>
+  </label>
+);

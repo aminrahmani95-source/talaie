@@ -55,6 +55,7 @@ import {
   isAwaitingQc,
   getHandoverEvidence,
 } from '../../utils/qcWorkflow';
+import { isAwaitingSalesSignoff } from '../../utils/salesSignoff';
 
 /** Quality criteria are stored on the latest QC inspection record of the current phase. */
 function getLatestQualityCriteria(project: Project) {
@@ -259,6 +260,8 @@ export const QcDesk: React.FC<Props> = ({
           if (!selectedProject) return '';
           const ev = getHandoverEvidence(selectedProject);
           if (ev.exempt) return 'پروژه سوابق قدیمی است و از شرط مدارک معاف است.';
+          if (ev.hasPhotos && ev.pendingSalesSignoff)
+            return 'عکس اتمام کار ثبت شده؛ امضای کارفرما را کارشناس فروش می‌گیرد (برای تایید لازم نیست).';
           if (ev.hasPhotos && ev.hasAcceptance) return 'عکس اتمام کار و امضا/صورت‌جلسه تحویل ثبت شده است.';
           const missing = [!ev.hasPhotos && 'عکس بعد از نصب', !ev.hasAcceptance && 'امضای مشتری یا علت عدم امضا'].filter(Boolean);
           return `برای تایید نهایی، ${missing.join(' و ')} باید توسط سرپرست ثبت شود.`;
@@ -644,6 +647,8 @@ export const QcDesk: React.FC<Props> = ({
           const signature = selectedProject.customerSignature || acceptance?.signature;
           const absenceReason = selectedProject.unavailabilityReason || acceptance?.unavailabilityReason;
           const signer = acceptance?.representativeName || selectedProject.representativeName || selectedProject.customerName;
+          const salesPending = isAwaitingSalesSignoff(selectedProject);
+          const salesCollector = acceptance?.collectedBySalesRepName;
           const chip = (ok: boolean, text: string) => (
             <span
               className={`px-2 py-0.5 rounded-full text-[12px] font-bold ${
@@ -678,7 +683,9 @@ export const QcDesk: React.FC<Props> = ({
                 </h4>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {chip(afterPhotos.length > 0, `${toPersianDigits(afterPhotos.length)} عکس بعد`)}
-                  {chip(Boolean(signature || absenceReason), signature ? 'امضا' : absenceReason ? 'عدم حضور مستند' : 'بدون امضا')}
+                  {salesPending
+                    ? chip(false, 'امضا با کارشناس فروش')
+                    : chip(Boolean(signature || absenceReason), signature ? (salesCollector ? 'امضا (فروش)' : 'امضا') : absenceReason ? 'عدم حضور مستند' : 'بدون امضا')}
                   {chip(confirmedCount === HANDOVER_ITEMS.length, `چک‌لیست ${toPersianDigits(confirmedCount)}/${toPersianDigits(HANDOVER_ITEMS.length)}`)}
                 </div>
               </div>
@@ -736,9 +743,20 @@ export const QcDesk: React.FC<Props> = ({
                         ))}
                       </div>
                     ) : null}
-                    {acceptance?.acceptedAt && <div className="text-ink-3">{formatJalali(acceptance.acceptedAt)}</div>}
+                    {acceptance?.acceptedAt && (
+                      <div className="text-ink-3">
+                        {formatJalali(acceptance.acceptedAt)}
+                        {salesCollector ? ` · گرفته‌شده توسط کارشناس فروش ${salesCollector}` : ''}
+                      </div>
+                    )}
                   </div>
                 </div>
+              ) : salesPending ? (
+                <p className="text-xs p-2 rounded-md bg-brand/10 text-ink-2">
+                  <span className="font-bold text-ink">🏛️ کار دولتی/اداری: </span>
+                  امضای تحویل را کارشناس فروش{selectedProject.salesRepName ? ` (${selectedProject.salesRepName})` : ''} از
+                  کارفرما می‌گیرد. برای تایید QC لازم نیست؛ هر وقت ثبت شود به همین پرونده اضافه می‌شود.
+                </p>
               ) : absenceReason ? (
                 <p className="text-xs p-2 rounded-md bg-amber-500/10 text-amber-800 dark:text-amber-300">
                   <span className="font-bold">کارفرما حضور نداشت: </span>«{absenceReason}»

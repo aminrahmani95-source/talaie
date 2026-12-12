@@ -85,7 +85,8 @@ export interface QCQualityScore {
   calculatedAt: string;
 }
 
-export type CustomerAcceptanceStatus = 'ACCEPTED' | 'REJECTED' | 'UNAVAILABLE';
+/** PENDING_SALES: پروژه‌ی دولتی/اداری که امضای تحویل را بعداً کارشناس فروش از کارفرما می‌گیرد */
+export type CustomerAcceptanceStatus = 'ACCEPTED' | 'REJECTED' | 'UNAVAILABLE' | 'PENDING_SALES';
 
 export interface CustomerAcceptanceRecord {
   status: CustomerAcceptanceStatus;
@@ -98,6 +99,9 @@ export interface CustomerAcceptanceRecord {
   unavailabilityReason?: string;
   unavailabilityPhotos?: string[];
   customerSatisfaction?: number; // 1 تا 5 ستاره
+  /** وقتی امضا را کارشناس فروش (نه اکیپ نصب) از کارفرما گرفته است */
+  collectedBySalesRepId?: string;
+  collectedBySalesRepName?: string;
 }
 
 export interface QCInspectionRecord {
@@ -516,6 +520,8 @@ export interface Project {
   priority?: 'NORMAL' | 'HIGH';
   preInstallPhotosConfirmed?: boolean;
   salesRepName?: string; // نام کارشناس فروش ثبت‌کننده
+  /** پروژه‌ی دولتی/اداری: امضا و تاییدیه‌ی تحویل را کارشناس فروش از کارفرما می‌گیرد، نه اکیپ نصب */
+  salesSignoffRequired?: boolean;
   specialTools?: string[]; // ابزارهای ویژه تخصیص‌یافته (فارسی‌بر، دریل سرکج، نردبان بلند)
   customerDisclaimerAgreed?: boolean; // تایید سلب مسئولیت حقوقی توسط کارفرما
 
@@ -694,7 +700,8 @@ export interface Project {
 export type HandoverSigneeType =
   | 'RESIDENTIAL_CUSTOMER'        // کارفرمای خانگی / شخص مشتری
   | 'CONSTRUCTION_REPRESENTATIVE'  // نماینده کارگاه / مهندس ناظر / سرپرست پروژه
-  | 'UNAVAILABLE_EXEMPT';         // عدم حضور کارفرما / مستندسازی دلیل با شواهد
+  | 'UNAVAILABLE_EXEMPT'          // عدم حضور کارفرما / مستندسازی دلیل با شواهد
+  | 'SALES_REP_SIGNOFF';          // پروژه‌ی دولتی/اداری: امضای تحویل را کارشناس فروش بعداً می‌گیرد
 
 export type IssueCategory =
   | 'MEASUREMENT_ERROR'          // 1. مغایرت یا خطای اندازه‌گیری اولیه
@@ -846,6 +853,12 @@ export interface SystemSettings {
   workingDaysPerWeek?: number[]; // روزهای کاری مجاز هفته (پیش‌فرض: [0, 1, 2, 3, 4, 6] بدون جمعه)
   installationTeamCount?: number; // تعداد اکیپ‌های نصب برای محاسبه ظرفیت فروش (پیش‌فرض 2)
   lathsPerTeamPerDay?: number; // ظرفیت روزانه هر اکیپ به لت (پیش‌فرض 20)
+  /** مبنای ظرفیت تقویم رزرو فروش: LATHS (اکیپ × لت) یا JOBS (سقف تعداد نصب در روز) */
+  salesCapacityMode?: 'LATHS' | 'JOBS';
+  /** سقف تعداد نصب در روز برای رزرو فروش (وقتی مبنا JOBS است؛ پیش‌فرض 5) */
+  maxInstallationsPerDay?: number;
+  /** روزهایی که مدیر QC دستی برای رزرو فروش بسته است: «YYYY-MM-DD» → علت */
+  salesClosedDates?: Record<string, string>;
 }
 
 export interface ProjectAuditRecord {
@@ -996,6 +1009,8 @@ export interface SalesProjectBooking {
   }[];
   salesRepId: string;
   salesRepName: string;
+  /** پروژه‌ی دولتی/اداری: امضای تحویل را خود کارشناس فروش می‌گیرد */
+  salesSignoffRequired?: boolean;
   createdAt: string;
   convertedToProjectId?: string; // شناسه پروژه معادل در صورت انتقال به برنامه نصب
   scheduledInstallationDate?: string; // تاریخ قطعی نصب تعیین‌شده توسط مدیر اپ و QC
@@ -1020,8 +1035,17 @@ export interface DailyLathCapacity {
   remainingLaths: number;
   teams: TeamDayAllocation[];
   bookingsCount: number;
-  /** روز غیرکاری (مثلاً جمعه): ظرفیت صفر و غیرقابل رزرو */
+  /** روز غیرکاری (مثلاً جمعه) یا بسته‌ی دستی: ظرفیت صفر و غیرقابل رزرو */
   isClosed?: boolean;
+  /** علت بسته بودن (برای نمایش به فروش) */
+  closedReason?: string;
+  /** مدیر QC این روز را دستی بسته است (قابل باز کردن) */
+  manualClosed?: boolean;
+  /**
+   * واحد ظرفیت: LATH = لت (روش قدیم)، JOB = تعداد کار.
+   * در حالت JOB، فیلدهای maxLaths/bookedLaths/remainingLaths تعداد «کار» را نگه می‌دارند.
+   */
+  unit?: 'LATH' | 'JOB';
 }
 
 export interface BookingOption {

@@ -12,6 +12,7 @@ import { PROJECT_STATUS_LABELS, STUCK_CATEGORY_LABELS } from './projectsReport';
 import { ISSUE_CATEGORY_LABELS } from './sla';
 import { getDisplayName } from './technicianName';
 import { getAllProjectPhases, getCombinedProjectPhotos } from './workPhases';
+import { isAwaitingSalesSignoff } from './salesSignoff';
 
 export type ReportAudience = 'MANAGER' | 'SALES';
 export type EventTone = 'info' | 'ok' | 'warn' | 'bad';
@@ -190,6 +191,15 @@ export function buildProjectDetail(
   }
 
   if (project.completedAt) push({ at: project.completedAt, title: 'اتمام کار توسط اکیپ', detail: clean(project.completionNotes) || undefined, tone: 'ok' });
+  const acc = project.customerAcceptance;
+  if (acc?.status === 'ACCEPTED' && acc.collectedBySalesRepName && acc.acceptedAt)
+    push({
+      at: acc.acceptedAt,
+      title: 'امضای تحویل کارفرما (توسط کارشناس فروش)',
+      detail: [acc.representativeName, acc.representativeRole].filter(Boolean).join(' — ') || undefined,
+      who: name(acc.collectedBySalesRepName),
+      tone: 'ok',
+    });
 
   for (const q of project.qcInspections || []) {
     const defects = q.defects?.length || 0;
@@ -273,6 +283,8 @@ export function buildProjectDetail(
   }
   if (project.status === 'SCHEDULED' || project.status === 'PAUSED')
     open.push({ title: `نصب برنامه‌ریزی‌شده برای ${formatJalali(project.scheduledDate)}`, detail: project.assignedTeamName || undefined, tone: 'info' });
+  if (isAwaitingSalesSignoff(project))
+    open.push({ title: 'منتظر امضای تحویل کارفرما (کارشناس فروش)', tone: 'warn' });
   if (project.status === 'COMPLETED' && project.qcStatus !== 'APPROVED')
     open.push({ title: project.qcStatus === 'REJECTED' ? 'نیاز به اصلاح پس از بازدید QC' : 'در انتظار بازدید کنترل کیفیت', tone: 'warn' });
 

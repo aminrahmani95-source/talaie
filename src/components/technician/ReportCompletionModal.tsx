@@ -20,6 +20,7 @@ import {
   Phone,
   Info,
   Layers,
+  Landmark,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { toPersianDigits } from '../../utils/jalali';
@@ -91,8 +92,10 @@ export const ReportCompletionModal: React.FC<Props> = ({
 
   // Handover signee type & details (Task 4)
   const [signeeType, setSigneeType] = useState<HandoverSigneeType>(
-    project.handoverSigneeType || 'RESIDENTIAL_CUSTOMER'
+    project.handoverSigneeType || (project.salesSignoffRequired ? 'SALES_REP_SIGNOFF' : 'RESIDENTIAL_CUSTOMER')
   );
+  // امضا لازم نیست: کارفرما غایب است (با دلیل مستند) یا امضا را کارشناس فروش بعداً می‌گیرد
+  const signatureNotNeeded = signeeType === 'UNAVAILABLE_EXEMPT' || signeeType === 'SALES_REP_SIGNOFF';
   const [representativeName, setRepresentativeName] = useState(project.representativeName || '');
   const [representativeRole, setRepresentativeRole] = useState(project.representativeRole || 'مهندس ناظر');
   const [representativePhone, setRepresentativePhone] = useState(project.representativePhone || '');
@@ -256,7 +259,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
       }
     }
 
-    if (signeeType !== 'UNAVAILABLE_EXEMPT' && !signature) {
+    if (!signatureNotNeeded && !signature) {
       setUploadError('امضای تحویل‌گیرنده ثبت نشده است. اگر کارفرما حضور ندارد، گزینه «عدم حضور کارفرما» را انتخاب و دلیلش را بنویسید.');
       setActiveTab('SIGNATURE');
       return;
@@ -290,7 +293,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
           handoverChecklistNotes: checklistNotes,
         },
         handoverSigneeType: signeeType,
-        customerSignature: signeeType !== 'UNAVAILABLE_EXEMPT' ? signature : undefined,
+        customerSignature: !signatureNotNeeded ? signature : undefined,
         customerSatisfaction: satisfaction,
         representativeName: signeeType === 'CONSTRUCTION_REPRESENTATIVE' ? representativeName.trim() : undefined,
         representativeRole: signeeType === 'CONSTRUCTION_REPRESENTATIVE' ? representativeRole.trim() : undefined,
@@ -777,10 +780,11 @@ export const ReportCompletionModal: React.FC<Props> = ({
                 <label className="block text-xs font-medium text-ink-2 mb-1.5">
                   طرف تحویل‌گیرنده کارگاه / پروژه:
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
                     { id: 'RESIDENTIAL_CUSTOMER', label: 'مشتری مسکونی', icon: UserCheck },
                     { id: 'CONSTRUCTION_REPRESENTATIVE', label: 'نماینده کارگاه / ناظر', icon: Building },
+                    { id: 'SALES_REP_SIGNOFF', label: 'امضا با کارشناس فروش', icon: Landmark },
                     { id: 'UNAVAILABLE_EXEMPT', label: 'عدم حضور کارفرما', icon: UserX },
                   ].map((opt) => {
                     const isSelected = signeeType === opt.id;
@@ -961,6 +965,24 @@ export const ReportCompletionModal: React.FC<Props> = ({
                         </button>
                       ))}
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Sub-form 4: کار دولتی/اداری؛ امضا را کارشناس فروش بعداً از کارفرما می‌گیرد */}
+              {signeeType === 'SALES_REP_SIGNOFF' && (
+                <div className="p-3.5 rounded-md bg-brand/10 border border-brand/30 flex items-start gap-2.5 text-xs">
+                  <Landmark className="w-4 h-4 text-brand-ink shrink-0 mt-0.5" />
+                  <div className="space-y-1 leading-relaxed">
+                    <span className="font-bold block text-ink">امضای تحویل با کارشناس فروش</span>
+                    <p className="text-[12px] text-ink-2">
+                      {project.salesSignoffRequired
+                        ? 'این پروژه موقع ثبت سفارش «دولتی/اداری» علامت خورده است. '
+                        : ''}
+                      لازم نیست از کارفرما امضا بگیرید؛ کارشناس فروش
+                      {project.salesRepName ? ` (${project.salesRepName})` : ''} بعد از نصب امضا و تاییدیه‌ی تحویل را از
+                      کارفرما می‌گیرد. فقط عکس‌ها و چک‌لیست را کامل ثبت کنید.
+                    </p>
                   </div>
                 </div>
               )}

@@ -16,10 +16,12 @@ interface Props {
   onChange: (next: ProductCounts) => void;
   /** متن زیر جمع (مثلاً توضیح ظرفیت) */
   footnote?: string;
+  /** سطر «ظرفیت: X لت» را نشان نده (وقتی ظرفیت رزرو بر اساس تعداد کار است) */
+  hideCapacity?: boolean;
 }
 
 /** سه شمارنده‌ی کنار هم برای محصولات گالری: شید، ریل، پرده */
-export const ProductCountsInput: React.FC<Props> = ({ value, onChange, footnote }) => {
+export const ProductCountsInput: React.FC<Props> = ({ value, onChange, footnote, hideCapacity = false }) => {
   const set = (key: keyof ProductCounts, n: number) =>
     onChange({ ...value, [key]: Math.max(0, Math.min(9999, Math.round(n))) });
   const total = capacityUnits(value);
@@ -65,8 +67,8 @@ export const ProductCountsInput: React.FC<Props> = ({ value, onChange, footnote 
           </div>
         ))}
       </div>
-      <div className="flex items-center justify-between text-xs px-1">
-        <span className="text-ink-3">{footnote || 'هر لت شید یا پرده 1 و هر ریل ½ لت از ظرفیت اکیپ می‌گیرد.'}</span>
+      <div className={`flex items-center justify-between text-xs px-1 ${hideCapacity ? 'hidden' : ''}`}>
+        <span className="text-ink-3">{footnote || 'هر لت شید یا پرده 1 و هر ریل ½ لت از ظرفیت روز می‌گیرد.'}</span>
         <span className="font-black text-brand-ink tabular-nums shrink-0">ظرفیت: {toPersianDigits(total)} لت</span>
       </div>
     </div>
