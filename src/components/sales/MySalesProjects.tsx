@@ -9,6 +9,8 @@ import { ProjectDetailReport } from '../common/ProjectDetailReport';
 import { EmptyState } from '../ui/EmptyState';
 import { isAwaitingSalesSignoff, isSignedBySalesRep, type SalesSignoffInput } from '../../utils/salesSignoff';
 import { SalesSignoffModal } from './SalesSignoffModal';
+import { SalesFeedbackModal } from './SalesFeedbackModal';
+import type { SalesFeedbackInput } from '../../utils/salesFeedback';
 
 interface Props {
   currentUser: User;
@@ -19,6 +21,8 @@ interface Props {
   bookings: SalesProjectBooking[];
   /** ثبت امضای کارفرما در کارهای دولتی/اداری؛ true یعنی ثبت شد */
   onSalesSignoff?: (project: Project, input: SalesSignoffInput) => Promise<boolean>;
+  /** ثبت بازخورد یا ایراد کارفرما برای مدیریت؛ true یعنی ثبت شد */
+  onSalesFeedback?: (project: Project, input: SalesFeedbackInput) => Promise<boolean>;
 }
 
 type Filter = 'ACTIVE' | 'DONE' | 'ALL';
@@ -27,7 +31,8 @@ type Filter = 'ACTIVE' | 'DONE' | 'ALL';
  * کارتابل «پروژه‌های من» کارشناس فروش: پروژه‌هایی که خودش ثبت کرده + پروژه‌هایی که مدیر به او ارجاع داده.
  * با زدن هر پروژه، گزارش کامل مرحله‌به‌مرحله (بدون موارد داخلی) باز می‌شود و PDF می‌گیرد.
  */
-export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, tickets, materialRequests, users, bookings, onSalesSignoff }) => {
+export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, tickets, materialRequests, users, bookings, onSalesSignoff, onSalesFeedback }) => {
+  const [feedbackId, setFeedbackId] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('ACTIVE');
   const [signoffId, setSignoffId] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -69,6 +74,7 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
   // کارهای دولتی/اداری که نصبشان تمام شده و امضای کارفرما را باید کارشناس فروش بگیرد
   const awaitingSignoff = mine.filter((x) => isAwaitingSalesSignoff(x.p)).map((x) => x.p);
   const signoffProject = awaitingSignoff.find((p) => p.id === signoffId);
+  const feedbackProject = mine.find((x) => x.p.id === feedbackId)?.p;
 
   return (
     <div className="space-y-3">
@@ -212,7 +218,7 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
                 )}
                 <div className="flex items-center justify-between text-[11px] text-ink-3">
                   <span className="inline-flex items-center gap-1">
-                    <ClipboardList className="w-3.5 h-3.5" /> گزارش کامل
+                    <ClipboardList className="w-3.5 h-3.5" /> گزارش کامل، تیکت‌ها، نامه‌ها{onSalesFeedback ? ' و ثبت بازخورد' : ''}
                   </span>
                   <ChevronLeft className="w-4 h-4" />
                 </div>
@@ -238,7 +244,24 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
           users={users}
           audience="SALES"
           currentUserName={getDisplayName(currentUser.name)}
+          showTicketsAndLetters
+          onReportFeedback={
+            onSalesFeedback
+              ? () => {
+                  setFeedbackId(opened.id);
+                  setOpenId(null);
+                }
+              : undefined
+          }
           onClose={() => setOpenId(null)}
+        />
+      )}
+
+      {feedbackProject && onSalesFeedback && (
+        <SalesFeedbackModal
+          project={feedbackProject}
+          onClose={() => setFeedbackId(null)}
+          onSubmit={(input) => onSalesFeedback(feedbackProject, input)}
         />
       )}
     </div>

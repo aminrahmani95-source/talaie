@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ClipboardList, Printer, Send, X } from 'lucide-react';
+import { ClipboardList, MessageSquareWarning, Printer, Send, X } from 'lucide-react';
 import type { MaterialRequest, Project, ProjectSalesShare, Ticket, User } from '../../types';
 import { LOGO_GOLD } from '../../assets/logo';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -9,6 +9,9 @@ import { faDigits } from '../../utils/clientLetter';
 import { buildProjectDetail, formatEventTime, type EventTone, type ReportAudience } from '../../utils/projectDetail';
 import { getDisplayName } from '../../utils/technicianName';
 import { CloudImage } from './CloudImage';
+import { ReferralLettersList } from './ReferralLettersList';
+import { collectReferralLetters } from '../../utils/referralLetters';
+import { ISSUE_CATEGORY_LABELS } from '../../utils/sla';
 
 interface Props {
   project: Project;
@@ -20,6 +23,10 @@ interface Props {
   /** فقط مدیر: ارجاع گزارش به کارشناسان فروش */
   onShareWithSales?: (shares: ProjectSalesShare[]) => void | Promise<void>;
   currentUserName?: string;
+  /** تیکت‌ها و نامه‌های ارجاع به کارفرما (قابل مشاهده و PDF) بالای گزارش */
+  showTicketsAndLetters?: boolean;
+  /** کارشناس فروش: ثبت بازخورد یا ایراد کارفرما برای همین پروژه */
+  onReportFeedback?: () => void;
 }
 
 const TONE: Record<EventTone, { dot: string; text: string; bg: string }> = {
@@ -51,8 +58,19 @@ export const ProjectDetailReport: React.FC<Props> = ({
   onClose,
   onShareWithSales,
   currentUserName,
+  showTicketsAndLetters = false,
+  onReportFeedback,
 }) => {
-  useEscapeKey(onClose);
+  const [letterOpen, setLetterOpen] = useState(false);
+  useEscapeKey(onClose, !letterOpen);
+  const projectTickets = useMemo(
+    () => (tickets || []).filter((t) => t.projectId === project.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')),
+    [tickets, project.id]
+  );
+  const letters = useMemo(
+    () => (showTicketsAndLetters ? collectReferralLetters([project], tickets || [], project.id) : []),
+    [showTicketsAndLetters, project, tickets]
+  );
   const d = useMemo(
     () => buildProjectDetail(project, { tickets, materialRequests, users, audience }),
     [project, tickets, materialRequests, users, audience]
@@ -113,7 +131,11 @@ export const ProjectDetailReport: React.FC<Props> = ({
       role="dialog"
       aria-modal="true"
       aria-label="گزارش کامل پروژه"
-      className="referral-print-overlay fixed inset-0 z-[70] flex justify-center items-start bg-black/80 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto"
+      className={
+        letterOpen
+          ? 'hidden'
+          : 'referral-print-overlay fixed inset-0 z-[70] flex justify-center items-start bg-black/80 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto'
+      }
     >
       <div className="referral-print-container bg-surface text-ink rounded-2xl w-full max-w-5xl shadow-2xl border border-line overflow-hidden my-auto">
         <div className="no-print sticky top-0 z-10 bg-raised px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2">
@@ -204,6 +226,62 @@ export const ProjectDetailReport: React.FC<Props> = ({
             >
               ذخیره‌ی ارجاع
             </button>
+          </div>
+        )}
+
+        {(showTicketsAndLetters || onReportFeedback) && (
+          <div className="no-print px-3 sm:px-4 py-3 border-b border-line space-y-3">
+            {onReportFeedback && (
+              <button
+                type="button"
+                onClick={onReportFeedback}
+                className="w-full min-h-[48px] rounded-xl bg-brand text-[#14110B] font-black text-sm inline-flex items-center justify-center gap-2"
+              >
+                <MessageSquareWarning className="w-4 h-4" />
+                ثبت بازخورد یا ایراد کارفرما برای این پروژه
+              </button>
+            )}
+            {showTicketsAndLetters && (
+              <>
+                <section className="space-y-2">
+                  <h4 className="text-sm font-black text-ink">تیکت‌ها ({faDigits(projectTickets.length)})</h4>
+                  {projectTickets.length === 0 ? (
+                    <p className="text-xs text-ink-3">برای این پروژه تیکتی ثبت نشده است.</p>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {projectTickets.map((t) => (
+                        <div key={t.id} className="rounded-lg border border-line bg-sunken p-2.5 space-y-1 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-ink line-clamp-1">
+                              {t.category ? ISSUE_CATEGORY_LABELS[t.category].replace(/^\d+\.\s*/, '') : 'تیکت'}
+                            </span>
+                            <span
+                              className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                t.status === 'OPEN'
+                                  ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              }`}
+                            >
+                              {t.status === 'OPEN' ? 'در حال پیگیری' : t.clientReferral ? 'ارجاع به کارفرما' : 'رسیدگی شد'}
+                            </span>
+                          </div>
+                          <p className="text-ink-2">{t.description}</p>
+                          {t.status !== 'OPEN' && t.resolutionNote && <p className="text-ink-3">اقدام: {t.resolutionNote}</p>}
+                          <p className="text-[11px] text-ink-3">
+                            {getDisplayName(t.authorName)} · {formatEventTime(t.createdAt)}
+                            {t.source === 'SALES_FEEDBACK' ? ' · بازخورد کارفرما' : ''}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+                <section className="space-y-2">
+                  <h4 className="text-sm font-black text-ink">نامه‌های ارجاع به کارفرما ({faDigits(letters.length)})</h4>
+                  <ReferralLettersList entries={letters} projects={[project]} onOpenChange={setLetterOpen} />
+                </section>
+              </>
+            )}
           </div>
         )}
 

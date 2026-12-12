@@ -1,6 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Portal } from '../ui/Portal';
-import { Project, User, ProjectAuditRecord } from '../../types';
+import { Project, User, ProjectAuditRecord, Ticket } from '../../types';
+import { TicketCenter } from '../admin/TicketCenter';
+import { ReferralLettersList } from '../common/ReferralLettersList';
+import { collectReferralLetters } from '../../utils/referralLetters';
 import {
   X,
   FileText,
@@ -21,6 +24,7 @@ import {
   Lock,
   ArrowRightLeft,
   Sparkles,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   toPersianDigits,
@@ -41,9 +45,13 @@ interface Props {
   onClose: () => void;
   fetchAudit?: (projectId: string) => Promise<ProjectAuditRecord[]>;
   onPrintCertificate?: () => void;
+  /** وقتی داده شود، زبانه‌ی «تیکت‌ها و نامه‌ها» (فقط دیدن) نشان داده می‌شود */
+  tickets?: Ticket[];
+  projects?: Project[];
+  initialTab?: DossierTab;
 }
 
-type DossierTab = 'reports' | 'documents' | 'history';
+type DossierTab = 'reports' | 'tickets' | 'documents' | 'history';
 
 export const ProjectDossierModal: React.FC<Props> = ({
   project,
@@ -51,9 +59,17 @@ export const ProjectDossierModal: React.FC<Props> = ({
   onClose,
   fetchAudit,
   onPrintCertificate,
+  tickets,
+  projects,
+  initialTab,
 }) => {
   useEscapeKey(onClose);
-  const [activeTab, setActiveTab] = useState<DossierTab>('reports');
+  const [activeTab, setActiveTab] = useState<DossierTab>(initialTab && (initialTab !== 'tickets' || tickets) ? initialTab : 'reports');
+  const projectTickets = useMemo(() => (tickets || []).filter((t) => t.projectId === project.id), [tickets, project.id]);
+  const projectLetters = useMemo(
+    () => (tickets ? collectReferralLetters(projects?.length ? projects : [project], tickets, project.id) : []),
+    [tickets, projects, project]
+  );
   const [auditRecords, setAuditRecords] = useState<ProjectAuditRecord[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -184,6 +200,16 @@ export const ProjectDossierModal: React.FC<Props> = ({
               icon: FileText,
               badge: (project.dailyLogs?.length || 0) + allStuck.length,
             },
+            ...(tickets
+              ? [
+                  {
+                    id: 'tickets' as const,
+                    label: 'تیکت‌ها و نامه‌ها',
+                    icon: AlertTriangle,
+                    badge: projectTickets.length + projectLetters.length,
+                  },
+                ]
+              : []),
             {
               id: 'documents' as const,
               label: 'مدارک و عکس‌های نصب',
@@ -230,6 +256,30 @@ export const ProjectDossierModal: React.FC<Props> = ({
 
         {/* ================= Tab Content Body ================= */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 text-xs text-ink-2">
+          {activeTab === 'tickets' && tickets && (
+            <div className="space-y-6">
+              <section className="space-y-3">
+                <h3 className="text-sm font-black text-ink">تیکت‌ها ({toPersianDigits(projectTickets.length)})</h3>
+                {projectTickets.length ? (
+                  <TicketCenter
+                    compact
+                    readOnly
+                    tickets={projectTickets}
+                    projects={projects?.length ? projects : [project]}
+                    users={users}
+                    onUpdateTicket={() => undefined}
+                  />
+                ) : (
+                  <p className="text-xs text-ink-3">برای این پروژه تیکتی ثبت نشده است.</p>
+                )}
+              </section>
+              <section className="space-y-3">
+                <h3 className="text-sm font-black text-ink">نامه‌های ارجاع به کارفرما ({toPersianDigits(projectLetters.length)})</h3>
+                <ReferralLettersList entries={projectLetters} projects={projects?.length ? projects : [project]} />
+              </section>
+            </div>
+          )}
+
           {/* TAB 1: REPORTS & STUCK INCIDENTS */}
           {activeTab === 'reports' && (
             <div className="space-y-6">

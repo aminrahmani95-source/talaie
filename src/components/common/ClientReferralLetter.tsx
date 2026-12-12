@@ -27,6 +27,10 @@ interface Props {
   confirmLabel?: string;
   /** توضیح کوتاه زیر دکمه‌ی تأیید */
   confirmHint?: string;
+  /** نامه‌ی صادرشده: همان متن ثبت‌شده فقط نمایش و چاپ می‌شود (بدون ویرایش) */
+  issued?: ClientLetterDraft;
+  /** یک خط توضیح بالای نامه‌ی صادرشده، مثلاً «صادرشده ۱۴۰۵/۰۹/۲۰ توسط …» */
+  issuedNote?: string;
 }
 
 const inputCls =
@@ -46,6 +50,8 @@ export const ClientReferralLetter: React.FC<Props> = ({
   onConfirmReferral,
   confirmLabel = 'ثبت ارجاع',
   confirmHint,
+  issued,
+  issuedNote,
 }) => {
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -54,11 +60,11 @@ export const ClientReferralLetter: React.FC<Props> = ({
     () => buildClientLetterDraft(source, { today: getTodayPersianString(), signerName, signerTitle }),
     [source, signerName, signerTitle]
   );
-  const [draft, setDraft] = useState<ClientLetterDraft>(() => loadLetterDraft(source.key) || fresh);
+  const [draft, setDraft] = useState<ClientLetterDraft>(() => issued || loadLetterDraft(source.key) || fresh);
 
   useEffect(() => {
-    saveLetterDraft(source.key, draft);
-  }, [source.key, draft]);
+    if (!issued) saveLetterDraft(source.key, draft);
+  }, [source.key, draft, issued]);
 
   useEffect(() => {
     document.body.classList.add('printing-referral-open');
@@ -136,9 +142,13 @@ export const ClientReferralLetter: React.FC<Props> = ({
           <div className="flex items-center gap-2 min-w-0">
             <FileText className="w-5 h-5 text-brand-ink shrink-0" />
             <div className="min-w-0">
-              <h3 className="font-black text-sm sm:text-base truncate">ارجاع به کارفرما — نامه‌ی رسمی</h3>
+              <h3 className="font-black text-sm sm:text-base truncate">
+                {issued ? `نامه‌ی صادرشده — شماره‌ی ${faDigits(draft.letterNo)}` : 'ارجاع به کارفرما — نامه‌ی رسمی'}
+              </h3>
               <p className="text-[11px] text-ink-3 truncate">
-                متن را ویرایش کنید؛ بعد «چاپ / ذخیره PDF» و در پنجره‌ی چاپ «ذخیره به‌صورت PDF» را انتخاب کنید.
+                {issued
+                  ? issuedNote || 'متن همان نامه‌ای است که صادر شد؛ برای PDF «چاپ / ذخیره PDF» را بزنید.'
+                  : 'متن را ویرایش کنید؛ بعد «چاپ / ذخیره PDF» و در پنجره‌ی چاپ «ذخیره به‌صورت PDF» را انتخاب کنید.'}
               </p>
             </div>
           </div>
@@ -163,8 +173,9 @@ export const ClientReferralLetter: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="grid lg:grid-cols-[minmax(0,380px)_1fr] gap-4 p-3 sm:p-4">
+        <div className={`grid gap-4 p-3 sm:p-4 ${issued ? '' : 'lg:grid-cols-[minmax(0,380px)_1fr]'}`}>
           {/* فرم ویرایش (چاپ نمی‌شود) */}
+          {!issued && (
           <div className="no-print space-y-3">
             <div className="grid grid-cols-2 gap-2">
               {field('letterNo', 'شماره نامه')}
@@ -252,6 +263,7 @@ export const ClientReferralLetter: React.FC<Props> = ({
               <RotateCcw className="w-3.5 h-3.5" /> بازگرداندن متن پیش‌فرض
             </button>
           </div>
+          )}
 
           {/* برگه‌ی A4 نامه (همین چاپ می‌شود) */}
           <div ref={previewRef} className="referral-preview min-w-0">

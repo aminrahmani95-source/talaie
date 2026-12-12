@@ -3,6 +3,7 @@
  * (آماده نبودن فضا، کناف، برق، ابعاد ساختمان و …)، متن پیش‌نویس نامه از روی همان مورد ساخته می‌شود.
  * همه‌ی بخش‌ها بعداً در فرم قابل ویرایش‌اند؛ این‌جا فقط پیش‌نویس اولیه است.
  */
+import type { ClientReferralLetterText } from '../types';
 /** رقم‌های فارسی برای نامه‌ی رسمی (برنامه در صفحه‌ها رقم لاتین نشان می‌دهد) */
 export function faDigits(v: string | number | null | undefined): string {
   return String(v ?? '').replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
@@ -27,21 +28,7 @@ export interface ClientLetterSource {
   photos?: string[];
 }
 
-export interface ClientLetterDraft {
-  letterNo: string;
-  date: string;
-  recipient: string;
-  recipientAddress: string;
-  subject: string;
-  intro: string;
-  issue: string;
-  actions: string;
-  deadline: string;
-  closing: string;
-  signerName: string;
-  signerTitle: string;
-  includePhotos: boolean;
-}
+export type ClientLetterDraft = ClientReferralLetterText;
 
 const SITE_ACTIONS = [
   'آماده‌سازی و تکمیل زیرسازی (کناف، قوطی یا چوب) در محل نصب، مطابق ابعاد اعلام‌شده',

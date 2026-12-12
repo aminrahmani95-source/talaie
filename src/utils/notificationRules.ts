@@ -259,6 +259,15 @@ export function computeNotificationEvents(
           });
         }
       }
+      // بازخوردی که کارشناس فروش ثبت کرده بود رسیدگی شد
+      if (role === 'SALES_REP' && t.source === 'SALES_FEEDBACK' && t.authorId === user.id && before && before.status === 'OPEN') {
+        events.push({
+          id: `feedback-done:${t.id}`,
+          entityKey: `ticket:${t.id}`,
+          title: 'بازخورد کارفرما رسیدگی شد',
+          body: `${t.projectCode || ''} — ${t.resolutionNote || t.description}`,
+        });
+      }
       continue;
     }
     const before = prevTickets.get(t.id);
@@ -267,7 +276,7 @@ export function computeNotificationEvents(
       events.push({
         id: `ticket:${t.id}`,
         entityKey: key,
-        title: t.isBlocking ? 'تیکت مسدودکننده' : 'تیکت جدید',
+        title: t.source === 'SALES_FEEDBACK' ? 'بازخورد کارفرما (از کارشناس فروش)' : t.isBlocking ? 'تیکت مسدودکننده' : 'تیکت جدید',
         body: `${t.projectCode || ''} — ${t.description}`,
         tab: 'tickets',
         urgent: Boolean(t.isBlocking),

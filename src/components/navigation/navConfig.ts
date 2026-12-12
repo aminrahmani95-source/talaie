@@ -11,6 +11,7 @@ import {
   Trophy,
   BarChart3,
   FolderKanban,
+  FileText,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -33,7 +34,9 @@ export type ManagerTab =
   /** توقف‌ها + تیکت‌ها در یک صفحه («موانع») — 'stuck' و 'tickets' همچنان به همین صفحه می‌رسند */
   | 'issues'
   /** همه‌ی پروژه‌ها (شناسنامه) + گزارش دوره‌ای */
-  | 'projects';
+  | 'projects'
+  /** همه‌ی تیکت‌ها و نامه‌های ارجاع به کارفرما (مدیرعامل؛ برای بقیه زبانه‌ای در «پروژه‌ها») */
+  | 'letters';
 
 export interface NavCounts {
   pendingQcCount?: number;
@@ -75,6 +78,7 @@ const ITEM: Record<ManagerTab, Omit<NavItem, 'badge' | 'badgeTone'>> = {
   registry: { id: 'registry', label: 'شناسنامه پروژه‌ها', shortLabel: 'شناسنامه', hint: 'سوابق کامل و چاپ شناسنامه', icon: FileCheck2 },
   issues: { id: 'issues', label: 'توقف و تیکت', shortLabel: 'موانع', hint: 'رفع توقف‌ها (72 ساعت) و تیکت‌ها', icon: AlertOctagon },
   projects: { id: 'projects', label: 'پروژه‌ها', shortLabel: 'پروژه‌ها', hint: 'همه‌ی پروژه‌ها، موانع، QC و گزارش دوره‌ای', icon: FolderKanban },
+  letters: { id: 'letters', label: 'تیکت‌ها و نامه‌ها', shortLabel: 'نامه‌ها', hint: 'همه‌ی تیکت‌ها و نامه‌های ارجاع به کارفرما', icon: FileText },
   settings: { id: 'settings', label: 'تنظیمات', shortLabel: 'تنظیمات', hint: 'پیکربندی و ابزارهای سیستم', icon: Settings },
 };
 
@@ -100,7 +104,7 @@ function withBadges(id: ManagerTab, c: NavCounts): NavItem {
 export function getNavSections(role: string | undefined, counts: NavCounts): NavSection[] {
   const mk = (ids: ManagerTab[]) => ids.map((id) => withBadges(id, counts));
   if (role === 'CEO') {
-    return [{ title: 'مدیریت', items: mk(['registry', 'planner', 'sales']) }];
+    return [{ title: 'مدیریت', items: mk(['registry', 'letters', 'planner', 'sales']) }];
   }
   if (role === 'WAREHOUSE') {
     const items = mk(['materials', 'planner']).map((it) =>
@@ -139,7 +143,7 @@ export function canonicalTab(tab: ManagerTab): ManagerTab {
 
 /** آیتم‌های ثابت نوار پایین موبایل؛ بقیه در شیت «بیشتر» قرار می‌گیرند */
 export function getBottomBarIds(role: string | undefined): ManagerTab[] {
-  if (role === 'CEO') return ['registry', 'planner', 'sales'];
+  if (role === 'CEO') return ['registry', 'letters', 'planner', 'sales'];
   if (role === 'WAREHOUSE') return ['materials', 'planner'];
   return ['control', 'projects', 'planner', 'materials'];
 }

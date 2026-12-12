@@ -63,6 +63,8 @@ import {
 } from './utils/materialRequests';
 import { createDefectResolutionPayload } from './utils/qcWorkflow';
 import { buildSalesSignoffPatch, type SalesSignoffInput } from './utils/salesSignoff';
+import { collectReferralLetters } from './utils/referralLetters';
+import { buildSalesFeedbackTicket } from './utils/salesFeedback';
 import { getDisplayName } from './utils/technicianName';
 import { reportClientError, describeError } from './utils/errorReporter';
 import {
@@ -95,6 +97,8 @@ import {
   MonthPlanner,
   QcDesk,
   StuckProjectsDesk,
+  TicketsLettersHub,
+  ReferralLettersList,
   TicketCenter,
   MaterialCenter,
   CoordinatorWarehouseView,
@@ -898,6 +902,7 @@ export const App: React.FC = () => {
       if (r.schemaVersion === null || r.schemaVersion < 28) missing.push('028_coordinator_scope.sql');
       if (r.schemaVersion === null || r.schemaVersion < 29) missing.push('029_team_shared_management.sql');
       if (r.schemaVersion === null || r.schemaVersion < 32) missing.push('032_sales_signoff.sql');
+      if (r.schemaVersion === null || r.schemaVersion < 33) missing.push('033_sales_client_feedback.sql');
       setMissingMigrations(missing);
     });
     return () => {
@@ -1013,14 +1018,14 @@ export const App: React.FC = () => {
   // CEO navigation restriction: the same tabs his menu shows (registry, planner, sales).
   // (sales was in his menu but this redirected it straight back to the registry)
   useEffect(() => {
-    if (currentUser?.role === 'CEO' && !['registry', 'planner', 'sales'].includes(activeTab)) {
+    if (currentUser?.role === 'CEO' && !['registry', 'letters', 'planner', 'sales'].includes(activeTab)) {
       setActiveTab('registry');
     }
     if (currentUser?.role === 'WAREHOUSE' && !['materials', 'planner'].includes(activeTab)) {
       setActiveTab('materials');
     }
     // شناسنامه برای مدیر QC حالا داخل «پروژه‌ها و گزارش» است
-    if (currentUser && currentUser.role !== 'CEO' && activeTab === 'registry') {
+    if (currentUser && currentUser.role !== 'CEO' && (activeTab === 'registry' || activeTab === 'letters')) {
       setActiveTab('projects');
     }
   }, [currentUser?.role, activeTab]);
@@ -3004,6 +3009,14 @@ export const App: React.FC = () => {
   const isQcManager = currentUser.role === 'QC_MANAGER';
   const isCoordinator = currentUser.role === 'SCHEDULING_COORDINATOR';
   const isCeo = currentUser.role === 'CEO';
+  // کار تمام‌شده‌ای که ایراد دارد: اعزام اکیپ برای رفع (همان «مرحله‌ی جدید کار»)
+  const startServiceForProject =
+    isQcManager || isCoordinator
+      ? (projectId: string) => {
+          const p = projectsRef.current.find((x) => x.id === projectId);
+          if (p) setContinuationModalProject(p);
+        }
+      : undefined;
   const isWarehouse = currentUser.role === 'WAREHOUSE';
   const isManagerOrCoordinator = isQcManager || isCoordinator || isCeo || isWarehouse;
 
@@ -3074,6 +3087,15 @@ export const App: React.FC = () => {
               materialRequests={materialRequests}
               users={usersWithTeams}
               onSalesSignoff={handleSalesSignoff}
+              onSalesFeedback={async (project, input) => {
+                const ticket = buildSalesFeedbackTicket(project, currentUser, input);
+                const ok = await commit(
+                  { type: 'CREATE_TICKET', orderingKey: `ticket:${ticket.id}`, payload: ticket },
+                  () => setTickets((prev) => [ticket, ...prev])
+                );
+                if (ok) showToast('success', 'بازخورد کارفرما برای مدیریت ثبت شد؛ نتیجه را در گزارش همین پروژه می‌بینید.');
+                return ok;
+              }}
             />
           </React.Suspense>
         ) : isManagerOrCoordinator ? (
@@ -3102,6 +3124,7 @@ export const App: React.FC = () => {
                       currentUser={currentUser}
                       projects={projects}
                       users={usersWithTeams}
+                      tickets={tickets}
                       fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
                     />
                   ) : (
@@ -3172,6 +3195,18 @@ export const App: React.FC = () => {
                   />
                 )}
 
+                {activeTab === 'letters' && isCeo && (
+                  <TicketsLettersHub
+                    projects={projects}
+                    tickets={tickets}
+                    users={usersWithTeams}
+                    currentUser={currentUser}
+                    readOnly
+                    onUpdateTicket={handleUpdateTicket}
+                    onOpenProject={(p) => openProject(p, 'issues')}
+                  />
+                )}
+
                 {activeTab === 'projects' && (
                   <ProjectsHub
                     key={projectsFilter.nonce}
@@ -3187,6 +3222,20 @@ export const App: React.FC = () => {
                     fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
                     onOpenProject={(p, tab) => openProject(p, tab)}
                     onStartContinuationPhase={isQcManager || isCoordinator ? (p) => setContinuationModalProject(p) : undefined}
+                    lettersCount={collectReferralLetters(isCoordinator ? viewProjects : projects, isCoordinator ? viewTickets : tickets).length}
+                    renderTicketsLetters={() => (
+                      <TicketsLettersHub
+                        projects={isCoordinator ? viewProjects : projects}
+                        tickets={isCoordinator ? viewTickets : tickets}
+                        users={usersWithTeams}
+                        currentUser={currentUser}
+                        readOnly={isCeo}
+                        onUpdateTicket={handleUpdateTicket}
+                        onOpenProject={(p) => openProject(p, 'issues')}
+                        onStartService={startServiceForProject}
+                        onNavigateTab={(tab) => setActiveTab(tab)}
+                      />
+                    )}
                   />
                 )}
 
@@ -3410,6 +3459,9 @@ export const App: React.FC = () => {
               <ProjectDossierModal
                 project={managed}
                 users={usersWithTeams}
+                tickets={currentUser.role === 'CEO' ? tickets : undefined}
+                projects={projects}
+                initialTab={currentUser.role === 'CEO' && managedProjectTab === 'issues' ? 'tickets' : undefined}
                 onClose={() => setManagedProjectId(null)}
                 fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
                 onPrintCertificate={() => {
@@ -3457,51 +3509,59 @@ export const App: React.FC = () => {
               }
               fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
               layout="workspace"
-              renderIssuesPanel={
-                isCeo || isQcExcludedProject
-                  ? undefined
-                  : (p) => {
-                      const projectTickets = tickets.filter((t) => t.projectId === p.id);
-                      const stuck = isProjectStuckOpen(p);
-                      return (
-                        <React.Suspense fallback={<DashboardSkeleton />}>
-                          <div className="grid grid-cols-1 @min-[900px]:grid-cols-2 gap-4 items-start">
-                            {stuck && (
-                              <Section title="توقف کار" description="مهلت رفع هر توقف 72 ساعت است.">
-                                <StuckProjectsDesk
-                                  singleProjectId={p.id}
-                                  projects={projects}
-                                  currentUser={currentUser}
-                                  onPatchProject={handlePatchProject}
-                                  onReferToWarehouse={handleReferProjectToWarehouse}
-                                />
-                              </Section>
-                            )}
-                            <Section
-                              title="تیکت‌ها"
-                              description={projectTickets.length ? undefined : 'برای این پروژه تیکتی ثبت نشده است.'}
-                              className={stuck ? '' : '@min-[900px]:col-span-2'}
-                            >
-                              {projectTickets.length > 0 && (
-                                <TicketCenter
-                                  compact
-                                  tickets={projectTickets}
-                                  projects={projects}
-                                  currentUser={currentUser}
-                                  users={usersWithTeams}
-                                  onUpdateTicket={handleUpdateTicket}
-                                  onNavigateTab={(tab) => {
-                                    setManagedProjectId(null);
-                                    setActiveTab(tab);
-                                  }}
-                                />
-                              )}
-                            </Section>
-                          </div>
-                        </React.Suspense>
-                      );
-                    }
-              }
+              renderIssuesPanel={(p) => {
+                // مدیرعامل و اکیپ‌هایی که با هماهنگ‌کننده است: فقط دیدن
+                const issuesReadOnly = isCeo || isQcExcludedProject;
+                const projectTickets = tickets.filter((t) => t.projectId === p.id);
+                const projectLetters = collectReferralLetters(projects, tickets, p.id);
+                const stuck = isProjectStuckOpen(p) && !issuesReadOnly;
+                return (
+                  <React.Suspense fallback={<DashboardSkeleton />}>
+                    <div className="grid grid-cols-1 @min-[900px]:grid-cols-2 gap-4 items-start">
+                      {stuck && (
+                        <Section title="توقف کار" description="مهلت رفع هر توقف 72 ساعت است.">
+                          <StuckProjectsDesk
+                            singleProjectId={p.id}
+                            projects={projects}
+                            currentUser={currentUser}
+                            onPatchProject={handlePatchProject}
+                            onReferToWarehouse={handleReferProjectToWarehouse}
+                          />
+                        </Section>
+                      )}
+                      <Section
+                        title={`تیکت‌ها (${projectTickets.length})`}
+                        description={projectTickets.length ? 'همه‌ی تیکت‌های این پروژه، باز و بسته.' : 'برای این پروژه تیکتی ثبت نشده است.'}
+                        className={stuck ? '' : '@min-[900px]:col-span-2'}
+                      >
+                        {projectTickets.length > 0 && (
+                          <TicketCenter
+                            compact
+                            readOnly={issuesReadOnly}
+                            tickets={projectTickets}
+                            projects={projects}
+                            currentUser={currentUser}
+                            users={usersWithTeams}
+                            onUpdateTicket={handleUpdateTicket}
+                            onStartService={issuesReadOnly ? undefined : startServiceForProject}
+                            onNavigateTab={(tab) => {
+                              setManagedProjectId(null);
+                              setActiveTab(tab);
+                            }}
+                          />
+                        )}
+                      </Section>
+                      <Section
+                        title={`نامه‌های ارجاع به کارفرما (${projectLetters.length})`}
+                        description="نامه‌هایی که از روی تیکت یا توقف کار برای کارفرمای این پروژه صادر شده‌اند."
+                        className="@min-[900px]:col-span-2"
+                      >
+                        <ReferralLettersList entries={projectLetters} projects={projects} />
+                      </Section>
+                    </div>
+                  </React.Suspense>
+                );
+              }}
               renderQcPanel={
                 isCeo || isQcExcludedProject
                   ? undefined

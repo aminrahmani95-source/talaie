@@ -12,6 +12,7 @@ export const ISSUE_CATEGORY_LABELS: Record<IssueCategory, string> = {
   SITE_NOT_READY: '6. عدم آمادگی بستر ساختمان، کناف یا برق',
   EQUIPMENT_DEFECT: '7. کسری، نقص یا خرابی تجهیزات، یراق و ابزار',
   OTHER: '8. سایر موارد عملیاتی',
+  CLIENT_FEEDBACK: '9. بازخورد یا ایراد کارفرما پس از تحویل',
 };
 
 export const SLA_STATUS_LABELS: Record<SlaStatus, { label: string; badgeCls: string; textColor: string }> = {

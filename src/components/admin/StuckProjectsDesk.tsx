@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import { ClientReferralLetter } from '../common/ClientReferralLetter';
 import { letterSourceFromStuck, ROLE_TITLE_FOR_LETTER } from '../../utils/clientLetterSources';
-import { referralSummary } from '../../utils/clientLetter';
+import { referralSummary, type ClientLetterDraft } from '../../utils/clientLetter';
+import { buildReferralRecord } from '../../utils/referralLetters';
 import { toPersianDigits, getUpcomingDays, formatJalaliDateTime } from '../../utils/jalali';
 import { PageHeader } from '../ui/PageHeader';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -64,6 +65,8 @@ export const StuckProjectsDesk: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusProjectId]);
   const [resolutionNote, setResolutionNote] = useState('');
+  // نامه‌ی ارجاعی که در فرم رفع توقف ثبت شد؛ با «رفع توقف» همراه همین مورد ذخیره می‌شود
+  const [pendingReferral, setPendingReferral] = useState<{ projectId: string; draft: ClientLetterDraft } | null>(null);
   const [newScheduledDate, setNewScheduledDate] = useState('');
   const [fmeaRootCause, setFmeaRootCause] = useState<FmeaRootCause>('SUPPLIER_DEFECT');
   const [filter, setFilter] = useState<'ALL' | 'OPEN' | 'RESOLVED'>('OPEN');
@@ -160,6 +163,9 @@ export const StuckProjectsDesk: React.FC<Props> = ({
       resolvedBy: getDisplayName(currentUser?.name) || 'مسئول QC',
       resolutionNote: resolutionNote.trim(),
       rootCause: fmeaRootCause,
+      ...(pendingReferral && pendingReferral.projectId === project.id
+        ? { clientReferral: buildReferralRecord(pendingReferral.draft, currentUser) }
+        : {}),
     };
 
     const updatedIncidents =
@@ -188,6 +194,7 @@ export const StuckProjectsDesk: React.FC<Props> = ({
     try {
       await onPatchProject(project.id, patch);
       setResolutionNote('');
+      setPendingReferral(null);
       setNewScheduledDate('');
       // the card simply vanished from the list before; say what happened
       triggerToast('success', `توقف ${project.code} رفع شد و پروژه به چرخه‌ی نصب برگشت.`);
@@ -321,6 +328,7 @@ export const StuckProjectsDesk: React.FC<Props> = ({
                       ? (d) => {
                           setFmeaRootCause('SITE_PREP_ERROR');
                           setResolutionNote(referralSummary(d));
+                          setPendingReferral({ projectId: selectedProject.id, draft: d });
                         }
                       : undefined
                   }

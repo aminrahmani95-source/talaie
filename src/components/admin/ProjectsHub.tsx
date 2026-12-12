@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, FileCheck2, List, Plus } from 'lucide-react';
+import { BarChart3, FileCheck2, FileText, List, Plus } from 'lucide-react';
 import type { InstallationTeam, MaterialRequest, Project, ProjectAuditRecord, Ticket, User } from '../../types';
 import { ProjectsReport } from './ProjectsReport';
 import { CeoMasterRegistry } from '../ceo/CeoMasterRegistry';
@@ -11,7 +11,7 @@ import type { ProjectFilter } from '../project/projectFilters';
 import { TabBar } from '../ui/TabBar';
 import { Button } from '../ui/Button';
 
-type HubTab = 'list' | 'report' | 'registry';
+type HubTab = 'list' | 'letters' | 'report' | 'registry';
 
 /**
  * «پروژه‌ها و گزارش»: گزارش دوره‌ای (برنامه‌ریزی‌شده، تمام‌شده، متوقف) و فهرست کامل پروژه‌ها با شناسنامه.
@@ -32,6 +32,10 @@ export const ProjectsHub: React.FC<{
   /** فیلتر اولیه‌ی فهرست (از کاشی‌های پیشخوان یا اعلان) */
   initialFilter?: ProjectFilter;
   onNewProject?: () => void;
+  /** «تیکت‌ها و نامه‌ها»: همه‌ی تیکت‌ها و نامه‌های ارجاع به کارفرما */
+  renderTicketsLetters?: () => React.ReactNode;
+  /** تعداد نامه‌های صادرشده (روی زبانه) */
+  lettersCount?: number;
 }> = ({
   currentUser,
   projects,
@@ -45,6 +49,8 @@ export const ProjectsHub: React.FC<{
   onStartContinuationPhase,
   initialFilter,
   onNewProject,
+  renderTicketsLetters,
+  lettersCount,
 }) => {
   const [tab, setTab] = useState<HubTab>('list');
 
@@ -84,6 +90,14 @@ export const ProjectsHub: React.FC<{
         onChange={setTab}
         items={[
           { id: 'list', label: 'فهرست پروژه‌ها', icon: <List className="w-4 h-4" /> },
+          {
+            id: 'letters',
+            label: 'تیکت‌ها و نامه‌ها',
+            icon: <FileText className="w-4 h-4" />,
+            hidden: !renderTicketsLetters,
+            count: lettersCount || undefined,
+            tone: 'neutral',
+          },
           { id: 'report', label: 'گزارش دوره‌ای', icon: <BarChart3 className="w-4 h-4" /> },
           { id: 'registry', label: 'شناسنامه‌ها', icon: <FileCheck2 className="w-4 h-4" />, hidden: !canSeeRegistry },
         ]}
@@ -91,6 +105,8 @@ export const ProjectsHub: React.FC<{
 
       {tab === 'list' ? (
         <ProjectsBoard projects={projects} tickets={tickets} initialFilter={initialFilter} onOpenProject={onOpenProject} />
+      ) : tab === 'letters' && renderTicketsLetters ? (
+        renderTicketsLetters()
       ) : tab === 'report' || !canSeeRegistry ? (
         <>
           <ProjectsReport
@@ -123,6 +139,7 @@ export const ProjectsHub: React.FC<{
           teams={teams}
           fetchAudit={fetchAudit}
           onStartContinuationPhase={onStartContinuationPhase}
+          tickets={tickets}
         />
       )}
     </div>

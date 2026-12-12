@@ -298,6 +298,8 @@ export interface StuckIncident {
   targetMaxHours: number; // 72 hours KPI
   previousStatus?: ProjectStatus; // وضعیت قبلی پروژه پیش از ورود به استاک
   phaseNumber?: number;
+  /** نامه‌ی رسمی ارجاع به کارفرما که برای رفع این توقف صادر شد */
+  clientReferral?: ClientReferralRecord;
 }
 
 // ارزیابی 360 درجه پرسنل توسط مسئولین فنی
@@ -711,7 +713,8 @@ export type IssueCategory =
   | 'TRANSIT_DAMAGE'             // 5. آسیب حین بارگیری، حمل یا ترانزیت
   | 'SITE_NOT_READY'             // 6. عدم آمادگی بستر ساختمان، کناف یا برق
   | 'EQUIPMENT_DEFECT'           // 7. کسری، نقص یا خرابی تجهیزات، یراق و ابزار
-  | 'OTHER';                     // 8. سایر موارد عملیاتی
+  | 'OTHER'                      // 8. سایر موارد عملیاتی
+  | 'CLIENT_FEEDBACK';           // 9. بازخورد یا ایراد کارفرما پس از تحویل (ثبت کارشناس فروش)
 
 export type SlaStatus =
   | 'OPEN_IN_SLA'        // باز — در محدوده 72 ساعت استاندارد
@@ -777,6 +780,8 @@ export interface Ticket {
   actionHistory?: TicketActionLog[];
   /** ارجاع به کارفرما با نامه‌ی رسمی (مشکل بر عهده‌ی کارفرماست؛ تیکت با همین ارجاع بسته می‌شود) */
   clientReferral?: ClientReferralRecord;
+  /** SALES_FEEDBACK: بازخورد یا ایراد کارفرما که کارشناس فروش بعد از تحویل ثبت کرده */
+  source?: 'FIELD' | 'SALES_FEEDBACK';
 }
 
 export interface ProjectSalesShare {
@@ -796,6 +801,25 @@ export interface ClientReferralRecord {
   byUserId?: string;
   byUserName?: string;
   at: string;
+  /** متن کامل نامه همان‌طور که صادر شد (نامه‌های قدیمی‌تر این را ندارند و از روی بقیه‌ی فیلدها بازسازی می‌شوند) */
+  letter?: ClientReferralLetterText;
+}
+
+/** متن کامل نامه‌ی ارجاع به کارفرما (همان فیلدهای فرم نامه) */
+export interface ClientReferralLetterText {
+  letterNo: string;
+  date: string;
+  recipient: string;
+  recipientAddress: string;
+  subject: string;
+  intro: string;
+  issue: string;
+  actions: string;
+  deadline: string;
+  closing: string;
+  signerName: string;
+  signerTitle: string;
+  includePhotos: boolean;
 }
 
 export interface ScheduleChangeRequest {

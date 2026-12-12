@@ -1535,7 +1535,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
       { id: 'overview', label: 'خلاصه', icon: <LayoutDashboard className="w-4 h-4" /> },
       {
         id: 'issues',
-        label: 'موانع و تیکت‌ها',
+        label: 'تیکت‌ها و نامه‌ها',
         icon: <AlertOctagon className="w-4 h-4" />,
         count: issuesCount,
         tone: 'danger',

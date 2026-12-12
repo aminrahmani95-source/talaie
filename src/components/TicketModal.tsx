@@ -355,7 +355,9 @@ export const TicketModal: React.FC<Props> = ({ project, currentUser, onClose, on
               onChange={(e) => setSelectedCategory(e.target.value as IssueCategory)}
               className="w-full text-sm p-2.5 rounded-md border border-line bg-canvas text-ink focus:border-brand"
             >
-              {Object.entries(ISSUE_CATEGORY_LABELS).map(([catKey, catLabel]) => (
+              {Object.entries(ISSUE_CATEGORY_LABELS)
+                .filter(([catKey]) => catKey !== 'CLIENT_FEEDBACK')
+                .map(([catKey, catLabel]) => (
                 <option key={catKey} value={catKey}>
                   {catLabel}
                 </option>

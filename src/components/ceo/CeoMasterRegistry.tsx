@@ -3,7 +3,7 @@ import { getDisplayName } from '../../utils/technicianName';
 import { StatTile } from '../ui/StatTile';
 import React, { useState, useMemo } from 'react';
 import { formatProductCounts, projectProductCounts } from '../../utils/productCounts';
-import { InstallationTeam, Project, User, ProjectAuditRecord } from '../../types';
+import { InstallationTeam, Project, User, ProjectAuditRecord, Ticket } from '../../types';
 import {
   FileCheck2,
   Search,
@@ -29,6 +29,8 @@ interface Props {
   users?: User[];
   teams?: InstallationTeam[];
   fetchAudit?: (projectId: string) => Promise<ProjectAuditRecord[]>;
+  /** تیکت‌ها برای زبانه‌ی «تیکت‌ها و نامه‌ها»ی پرونده */
+  tickets?: Ticket[];
   onStartContinuationPhase?: (project: Project) => void;
 }
 
@@ -57,6 +59,7 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
   teams = [],
   fetchAudit,
   onStartContinuationPhase,
+  tickets,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'IN_PROGRESS' | 'SCHEDULED' | 'STUCK'>('ALL');
@@ -411,6 +414,8 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
         <ProjectDossierModal
           project={dossierProject}
           users={users}
+          tickets={tickets}
+          projects={projects}
           onClose={() => setDossierProject(null)}
           fetchAudit={fetchAudit}
           onPrintCertificate={() => {

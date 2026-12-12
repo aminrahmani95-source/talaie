@@ -716,6 +716,17 @@ export function validateTicketRoleGuards(
     return;
   }
 
+  // کارشناس فروش: فقط ثبت بازخورد یا ایراد کارفرما (تیکت باز)؛ رسیدگی با مدیریت است (مایگریشن ۰۳۳)
+  if (user.role === 'SALES_REP' || (user.role as string) === 'SALES') {
+    if (ticket.source !== 'SALES_FEEDBACK' || ticket.category !== 'CLIENT_FEEDBACK' || ticket.status !== 'OPEN') {
+      throw new PermanentError('کارشناس فروش فقط می‌تواند بازخورد یا ایراد کارفرما را ثبت کند؛ رسیدگی به تیکت با مدیریت است.');
+    }
+    if (ticket.authorId && ticket.authorId !== user.id) {
+      throw new PermanentError('دسترسی غیرمجاز: بازخورد باید به نام خودتان ثبت شود.');
+    }
+    return;
+  }
+
   // 1. بررسی تخصیص پروژه به کاربر یا اکیپ او
   if (project) {
     const isAssigned =

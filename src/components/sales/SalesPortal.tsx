@@ -26,6 +26,7 @@ import { User, SalesProjectBooking, DailyLathCapacity, ProposalImage, Project, T
 import { MySalesProjects } from './MySalesProjects';
 import { isAwaitingSalesSignoff, type SalesSignoffInput } from '../../utils/salesSignoff';
 import { isProjectForSalesRep } from '../../utils/projectDetail';
+import type { SalesFeedbackInput } from '../../utils/salesFeedback';
 import { StatTile } from '../ui/StatTile';
 import { TabBar } from '../ui/TabBar';
 import { getDisplayName } from '../../utils/technicianName';
@@ -61,11 +62,13 @@ interface Props {
   onSetDayClosed?: (dateKey: string, reason: string | null) => void;
   /** کارشناس فروش: ثبت امضای کارفرما در کارهای دولتی/اداری */
   onSalesSignoff?: (project: Project, input: SalesSignoffInput) => Promise<boolean>;
+  /** کارشناس فروش: ثبت بازخورد یا ایراد کارفرما بعد از تحویل */
+  onSalesFeedback?: (project: Project, input: SalesFeedbackInput) => Promise<boolean>;
 }
 
 type TabType = 'calendar' | 'all-bookings' | 'my-projects';
 
-export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, projects, tickets = [], materialRequests = [], users = [], onSetDayClosed, onSalesSignoff }) => {
+export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, projects, tickets = [], materialRequests = [], users = [], onSetDayClosed, onSalesSignoff, onSalesFeedback }) => {
   const showMyProjects = currentUser.role === 'SALES_REP' && Array.isArray(projects);
   const isCeo = currentUser.role === 'CEO';
   const isQcManager = currentUser.role === 'QC_MANAGER';
@@ -682,6 +685,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
           users={users}
           bookings={bookings}
           onSalesSignoff={onSalesSignoff}
+          onSalesFeedback={onSalesFeedback}
         />
       )}
 

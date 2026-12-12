@@ -74,6 +74,12 @@ export const IssuesDesk = lazyWithReload(() =>
 export const ProjectsHub = lazyWithReload(() =>
   import('../components/admin/ProjectsHub').then((m) => ({ default: m.ProjectsHub }))
 );
+export const TicketsLettersHub = lazyWithReload(() =>
+  import('../components/admin/TicketsLettersHub').then((m) => ({ default: m.TicketsLettersHub }))
+);
+export const ReferralLettersList = lazyWithReload(() =>
+  import('../components/common/ReferralLettersList').then((m) => ({ default: m.ReferralLettersList }))
+);
 export const StuckProjectsDesk = lazyWithReload(() =>
   import('../components/admin/StuckProjectsDesk').then((m) => ({ default: m.StuckProjectsDesk }))
 );
