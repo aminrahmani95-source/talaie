@@ -26,6 +26,7 @@ import {
   Trophy,
   Phone,
   ShieldCheck,
+  CalendarPlus,
 } from 'lucide-react';
 import { getUpcomingDays, toPersianDigits, localDateKey, formatJalali } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
@@ -66,6 +67,8 @@ interface Props {
     onCreated?: (project: Project) => void
   ) => void;
   onEditProject?: (project: Project) => void;
+  /** «ادامه کار» یک پروژه‌ی تمام‌شده در این روز (و این اکیپ) */
+  onContinueProject?: (dateKey?: string, teamId?: string) => void;
   onManageProject: (project: Project) => void;
   onMoveProjectDate?: (projectId: string, newDateKey: string) => void;
   onViewProposal: (project: Project) => void;
@@ -99,6 +102,7 @@ export const MonthPlanner: React.FC<Props> = ({
   scheduleChangeRequests = [],
   onNewProject,
   onEditProject,
+  onContinueProject,
   onManageProject,
   onViewProposal,
   onOpenPreInspection,
@@ -385,6 +389,16 @@ export const MonthPlanner: React.FC<Props> = ({
               </div>
             )}
 
+            {canEditSchedule && onContinueProject && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onContinueProject()}
+                icon={<CalendarPlus className="w-4 h-4 text-brand-ink" />}
+              >
+                ادامه‌ی کار تمام‌شده
+              </Button>
+            )}
             {canEditSchedule && onNewProject && (
               <Button
                 variant="primary"
@@ -703,6 +717,16 @@ export const MonthPlanner: React.FC<Props> = ({
                                 {load.assignedProjects.length === 0 ? '+ تخصیص' : '+ پروژه‌ی دیگر'}
                               </button>
                             )}
+                            {canEditSchedule && onContinueProject && (
+                              <button
+                                type="button"
+                                onClick={() => onContinueProject(day.dateKey, team.id)}
+                                aria-label={`ادامه‌ی کار یک پروژه‌ی تمام‌شده برای ${dynamicTeamName} در ${day.persianDayName}`}
+                                className="w-full h-7 rounded-md flex items-center justify-center gap-1 text-ink-3 hover:text-brand-ink text-[11px] transition cursor-pointer"
+                              >
+                                <CalendarPlus className="w-3 h-3" /> ادامه‌ی کار
+                              </button>
+                            )}
                           </div>
 
                           {/* خلاصه بار کاری این اکیپ در این روز */}
@@ -924,6 +948,16 @@ export const MonthPlanner: React.FC<Props> = ({
                       }`}
                     >
                       {dayProjects.length === 0 && dayBookings.length === 0 ? '+ افزودن پروژه' : '+ پروژه‌ی دیگر'}
+                    </button>
+                  )}
+                  {canEditSchedule && onContinueProject && (
+                    <button
+                      type="button"
+                      onClick={() => onContinueProject(day.dateKey)}
+                      aria-label={`ادامه‌ی کار یک پروژه‌ی تمام‌شده در ${day.persianDayName}`}
+                      className="w-full py-1.5 rounded-md flex items-center justify-center gap-1 text-ink-3 hover:text-brand-ink text-xs transition cursor-pointer"
+                    >
+                      <CalendarPlus className="w-3.5 h-3.5" /> ادامه‌ی کار تمام‌شده
                     </button>
                   )}
                 </div>

@@ -23,6 +23,10 @@ interface Props {
   currentUser: User;
   onClose: () => void;
   onConfirm: (projectId: string, patch: Record<string, unknown>, successMessage: string) => Promise<void>;
+  /** تاریخ پیش‌فرض (مثلاً روزی که در تقویم نصب انتخاب شد) */
+  initialDate?: string;
+  /** اکیپ پیش‌فرض (ستون اکیپی که در تقویم انتخاب شد) */
+  initialTeamId?: string;
 }
 
 export const ContinuationPhaseModal: React.FC<Props> = ({
@@ -35,6 +39,8 @@ export const ContinuationPhaseModal: React.FC<Props> = ({
   currentUser,
   onClose,
   onConfirm,
+  initialDate,
+  initialTeamId,
 }) => {
   useEscapeKey(onClose);
 
@@ -43,15 +49,19 @@ export const ContinuationPhaseModal: React.FC<Props> = ({
   const activeTeams = useMemo(() => teams.filter(isTeamActive), [teams]);
   const upcomingDays = useMemo(() => getUpcomingDays(60), []);
   const todayKey = localDateKey();
+  const startKey = initialDate && initialDate >= todayKey ? initialDate : todayKey;
 
   const defaultTeam =
-    activeTeams.find((t) => t.id === project.assignedTeamId) || activeTeams[0] || teams[0];
+    (initialTeamId && activeTeams.find((t) => t.id === initialTeamId)) ||
+    activeTeams.find((t) => t.id === project.assignedTeamId) ||
+    activeTeams[0] ||
+    teams[0];
 
   const [phaseNotes, setPhaseNotes] = useState('');
   const [scheduleMode, setScheduleMode] = useState<'SINGLE' | 'MULTI' | 'CUSTOM'>('SINGLE');
-  const [scheduledDate, setScheduledDate] = useState(todayKey);
-  const [endDate, setEndDate] = useState(todayKey);
-  const [customDays, setCustomDays] = useState<string[]>([todayKey]);
+  const [scheduledDate, setScheduledDate] = useState(startKey);
+  const [endDate, setEndDate] = useState(startKey);
+  const [customDays, setCustomDays] = useState<string[]>([startKey]);
   const [scheduledTime, setScheduledTime] = useState(project.scheduledTime || '09:30');
   const [durationHours, setDurationHours] = useState<number>(project.requiredDurationHours || 3);
   const [assignedTeamId, setAssignedTeamId] = useState(defaultTeam?.id || '');

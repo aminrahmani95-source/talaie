@@ -74,6 +74,9 @@ export const IssuesDesk = lazyWithReload(() =>
 export const ProjectsHub = lazyWithReload(() =>
   import('../components/admin/ProjectsHub').then((m) => ({ default: m.ProjectsHub }))
 );
+export const ContinuePickerModal = lazyWithReload(() =>
+  import('../components/admin/ContinuePickerModal').then((m) => ({ default: m.ContinuePickerModal }))
+);
 export const TicketsLettersHub = lazyWithReload(() =>
   import('../components/admin/TicketsLettersHub').then((m) => ({ default: m.TicketsLettersHub }))
 );

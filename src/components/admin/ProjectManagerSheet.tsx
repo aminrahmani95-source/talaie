@@ -113,6 +113,10 @@ export interface ProjectManagerSheetProps {
   onOpenQc?: (project: Project) => void;
   /** افزودن مرحله جدید پس از اتمام و تأیید QC */
   onStartContinuationPhase?: (project: Project) => void;
+  /** «ادامه کار» بالای صفحه (کار تمام‌شده؛ یا «تأیید QC و ادامه» برای کار منتظر QC) */
+  continueAction?: { label: string; onClick: () => void } | null;
+  /** بعد از تأیید QC، پنجره‌ی ادامه‌ی کار خودکار باز می‌شود */
+  qcContinueHint?: boolean;
   /**
    * هماهنگ‌کننده‌ی جدا: فقط اطلاعات، برنامه‌ریزی (ویرایش در فرم)، QC و موانع.
    * برگرداندن مرحله، بازنشانی، تغییر دستی وضعیت، انتقال اکیپ و حذف عکس/گزارش برایش نیست.
@@ -160,6 +164,8 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
   onOpenStuck,
   onOpenQc,
   onStartContinuationPhase,
+  continueAction,
+  qcContinueHint,
   restricted = false,
   readOnlyReason,
   materialRequests,
@@ -1607,8 +1613,13 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
       );
     const actions = (
       <>
+        {continueAction && !readOnlyReason && (
+          <Button size="sm" icon={<CalendarPlus className="w-4 h-4" />} onClick={continueAction.onClick}>
+            {continueAction.label}
+          </Button>
+        )}
         {!readOnlyReason && (
-          <Button size="sm" icon={<Pencil className="w-4 h-4" />} onClick={() => onEditInfo(project)}>
+          <Button size="sm" variant={continueAction ? 'secondary' : 'primary'} icon={<Pencil className="w-4 h-4" />} onClick={() => onEditInfo(project)}>
             ویرایش
           </Button>
         )}
@@ -1693,6 +1704,12 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
               />
             )}
             {tab === 'issues' && renderIssuesPanel && renderIssuesPanel(project)}
+            {tab === 'qc' && qcContinueHint && (
+              <div className="rounded-xl border border-brand/40 bg-brand/10 px-3.5 py-3 text-sm font-bold text-ink flex items-center gap-2">
+                <CalendarPlus className="w-4 h-4 text-brand-ink shrink-0" />
+                بعد از ثبت «تأیید نهایی QC» پایین همین صفحه، پنجره‌ی ادامه‌ی کار خودکار باز می‌شود.
+              </div>
+            )}
             {tab === 'qc' && renderQcPanel && renderQcPanel(project)}
             {tab === 'info' && <div className="max-w-4xl">{infoTab}</div>}
             {tab === 'docs' && <div className="max-w-4xl">{docsTab}</div>}

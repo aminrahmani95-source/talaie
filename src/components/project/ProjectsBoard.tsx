@@ -1,10 +1,24 @@
 import React, { useMemo, useState } from 'react';
-import { Search, ChevronLeft, AlertOctagon, MessageSquareWarning, ShieldCheck, Users as UsersIcon, FolderOpen } from 'lucide-react';
-import type { Project, Ticket } from '../../types';
+import {
+  Search,
+  ChevronLeft,
+  AlertOctagon,
+  MessageSquareWarning,
+  ShieldCheck,
+  Users as UsersIcon,
+  FolderOpen,
+  CalendarPlus,
+  MousePointerClick,
+} from 'lucide-react';
+import type { MaterialRequest, Project, Ticket, User } from '../../types';
 import { formatJalali, toPersianDigits } from '../../utils/jalali';
 import { formatProductCounts, projectProductCounts } from '../../utils/productCounts';
 import { PROJECT_STATUS_LABELS } from '../../utils/projectsReport';
 import { useToday } from '../../hooks/useToday';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import type { ProjectWorkspaceTab } from '../admin/ProjectManagerSheet';
+import { Sheet } from '../ui/Sheet';
+import { ProjectQuickPanel, type ProjectQuickActions } from './ProjectQuickPanel';
 import {
   PROJECT_FILTER_LABELS,
   matchesFilter,
@@ -26,21 +40,43 @@ const STATUS_DOT: Record<string, string> = {
   CANCELLED: 'bg-line-strong',
 };
 
-const FILTER_ORDER: ProjectFilter[] = ['ACTION', 'TODAY', 'STUCK', 'TICKETS', 'QC', 'ACTIVE', 'PLANNED', 'DONE', 'ALL'];
+const FILTER_ORDER: ProjectFilter[] = ['ACTION', 'TODAY', 'STUCK', 'TICKETS', 'QC', 'CONTINUE', 'ACTIVE', 'PLANNED', 'DONE', 'ALL'];
 
-export interface ProjectsBoardProps {
+export interface ProjectsBoardProps extends Partial<Omit<ProjectQuickActions, 'onOpen'>> {
   projects: Project[];
   tickets: Ticket[];
+  materialRequests?: MaterialRequest[];
+  users?: User[];
   initialFilter?: ProjectFilter;
-  onOpenProject: (project: Project, tab?: 'issues' | 'qc') => void;
+  onOpenProject: (project: Project, tab?: ProjectWorkspaceTab) => void;
 }
 
-/** فهرست همه‌ی پروژه‌ها با فیلترهای کاری؛ هر ردیف صفحه‌ی کامل همان پروژه را باز می‌کند */
-export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets, initialFilter, onOpenProject }) => {
+/**
+ * «پروژه‌ها»: فهرست با فیلترهای کاری و یک پنل کنار فهرست.
+ * با زدن هر پروژه، خلاصه، قدم بعدی، «ادامه کار» و میان‌بر همه‌ی بخش‌ها کنار فهرست باز می‌شود
+ * (روی گوشی تمام‌صفحه)؛ صفحه‌ی کامل پروژه هم از همان پنل یک دکمه فاصله دارد.
+ */
+export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({
+  projects,
+  tickets,
+  materialRequests,
+  users,
+  initialFilter,
+  onOpenProject,
+  onEdit,
+  continueModeOf,
+  onContinue,
+  onOpenCertificate,
+}) => {
   const todayKey = useToday();
+  const wide = useMediaQuery('(min-width: 1100px)');
   const [filter, setFilter] = useState<ProjectFilter>(initialFilter || 'ACTION');
   const [query, setQuery] = useState('');
   const [team, setTeam] = useState('ALL');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const showContinue = Boolean(continueModeOf && onContinue);
+  const filters = FILTER_ORDER.filter((id) => id !== 'CONTINUE' || showContinue);
 
   const ticketMap = useMemo(() => openTicketsByProject(tickets), [tickets]);
   const rows = useMemo(
@@ -78,34 +114,77 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
         const da = a.p.scheduledDate || '';
         const db = b.p.scheduledDate || '';
         // تمام‌شده‌ها: جدیدتر بالا؛ بقیه: نزدیک‌تر بالا
-        if (filter === 'DONE' || filter === 'ALL') return db.localeCompare(da);
+        if (filter === 'DONE' || filter === 'ALL' || filter === 'CONTINUE') return db.localeCompare(da);
         return da.localeCompare(db);
       });
   }, [rows, filter, team, query]);
 
+  // صفحه‌ی پهن: همیشه یک پروژه در پنل باشد (اولی فهرست، اگر انتخاب‌شده از فیلتر بیرون رفت)
+  const shownId = wide ? (list.some((r) => r.p.id === selectedId) ? selectedId : list[0]?.p.id || null) : selectedId;
+  const selected = projects.find((p) => p.id === shownId) || null;
+  const select = (p: Project) => {
+    setSelectedId(p.id);
+    if (!wide) setSheetOpen(true);
+  };
+
+  const panel = selected ? (
+    <ProjectQuickPanel
+      project={selected}
+      tickets={tickets}
+      materialRequests={materialRequests}
+      users={users}
+      onOpen={(p, tab) => {
+        setSheetOpen(false);
+        onOpenProject(p, tab);
+      }}
+      onEdit={
+        onEdit
+          ? (p) => {
+              setSheetOpen(false);
+              onEdit(p);
+            }
+          : undefined
+      }
+      continueModeOf={continueModeOf}
+      onContinue={
+        onContinue
+          ? (p) => {
+              setSheetOpen(false);
+              onContinue(p);
+            }
+          : undefined
+      }
+      onOpenCertificate={
+        onOpenCertificate
+          ? (p) => {
+              setSheetOpen(false);
+              onOpenCertificate(p);
+            }
+          : undefined
+      }
+    />
+  ) : null;
+
   return (
     <div className="space-y-3">
       <div role="tablist" aria-label="فیلتر پروژه‌ها" className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5">
-        {FILTER_ORDER.map((id) => {
-          const selected = filter === id;
+        {filters.map((id) => {
+          const isSel = filter === id;
           const urgent = (id === 'ACTION' || id === 'STUCK' || id === 'TICKETS') && counts[id] > 0;
           return (
             <button
               key={id}
               type="button"
               role="tab"
-              aria-selected={selected}
+              aria-selected={isSel}
               onClick={() => setFilter(id)}
               className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-[13px] font-bold border cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                selected ? 'bg-brand text-on-brand border-brand' : 'bg-surface text-ink-2 border-line hover:text-ink hover:border-line-strong'
+                isSel ? 'bg-brand text-on-brand border-brand' : 'bg-surface text-ink-2 border-line hover:text-ink hover:border-line-strong'
               }`}
             >
+              {id === 'CONTINUE' && <CalendarPlus className="w-3.5 h-3.5" />}
               {PROJECT_FILTER_LABELS[id]}
-              <span
-                className={`tabular-nums text-[11.5px] ${
-                  selected ? 'opacity-80' : urgent ? 'text-rose-600 dark:text-rose-400' : 'text-ink-3'
-                }`}
-              >
+              <span className={`tabular-nums text-[11.5px] ${isSel ? 'opacity-80' : urgent ? 'text-rose-600 dark:text-rose-400' : 'text-ink-3'}`}>
                 {toPersianDigits(counts[id])}
               </span>
             </button>
@@ -144,37 +223,84 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
         </label>
       </div>
 
-      {list.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-line bg-surface py-12 px-4 text-center">
-          <FolderOpen className="w-8 h-8 text-ink-3 mx-auto" />
-          <p className="mt-2 text-sm font-bold text-ink">
-            {filter === 'ACTION' && !query ? 'کاری منتظر شما نیست.' : 'پروژه‌ای با این فیلتر نیست.'}
-          </p>
-        </div>
-      ) : (
-        <ul className="rounded-xl border border-line bg-surface divide-y divide-line overflow-hidden">
-          {list.map(({ p, f }) => (
-            <li key={p.id}>
-              <ProjectRow project={p} flags={f} onOpen={onOpenProject} />
-            </li>
-          ))}
-        </ul>
+      {filter === 'CONTINUE' && (
+        <p className="text-[12.5px] text-ink-2 rounded-lg bg-brand/10 border border-brand/30 px-3 py-2">
+          کارهای تمام‌شده. با «ادامه کار» مرحله‌ی بعد در برنامه‌ی روزانه گذاشته می‌شود؛ کاری که هنوز منتظر QC است اول فرم QC
+          را باز می‌کند و بعد از تأیید، خودکار به ادامه‌ی کار می‌رود.
+        </p>
       )}
-      {list.length > 0 && (
-        <p className="text-[12px] text-ink-3 text-center tabular-nums">{toPersianDigits(list.length)} پروژه</p>
+
+      <div className={wide ? 'grid grid-cols-[minmax(0,1fr)_minmax(380px,460px)] gap-4 items-start' : ''}>
+        <div className="min-w-0 space-y-2">
+          {list.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-line bg-surface py-12 px-4 text-center">
+              <FolderOpen className="w-8 h-8 text-ink-3 mx-auto" />
+              <p className="mt-2 text-sm font-bold text-ink">
+                {filter === 'ACTION' && !query ? 'کاری منتظر شما نیست.' : 'پروژه‌ای با این فیلتر نیست.'}
+              </p>
+            </div>
+          ) : (
+            <ul className="rounded-xl border border-line bg-surface divide-y divide-line overflow-hidden">
+              {list.map(({ p, f }) => (
+                <li key={p.id}>
+                  <ProjectRow
+                    project={p}
+                    flags={f}
+                    selected={wide && p.id === shownId}
+                    onSelect={select}
+                    onOpen={onOpenProject}
+                    continueMode={continueModeOf?.(p) || null}
+                    onContinue={onContinue}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          {list.length > 0 && <p className="text-[12px] text-ink-3 text-center tabular-nums">{toPersianDigits(list.length)} پروژه</p>}
+        </div>
+
+        {wide && (
+          <aside className="sticky top-3 max-h-[calc(100vh-1.5rem)] overflow-y-auto rounded-2xl border border-line bg-surface/80 backdrop-blur p-4 shadow-sm">
+            {panel || (
+              <div className="py-16 text-center text-ink-3">
+                <MousePointerClick className="w-8 h-8 mx-auto" />
+                <p className="mt-2 text-sm font-bold">یک پروژه را از فهرست انتخاب کنید.</p>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {!wide && selected && (
+        <Sheet isOpen={sheetOpen} onClose={() => setSheetOpen(false)} title={selected.code} subtitle={selected.title} size="full">
+          {panel}
+        </Sheet>
       )}
     </div>
   );
 };
 
-const ProjectRow: React.FC<{ project: Project; flags: ProjectFlags; onOpen: ProjectsBoardProps['onOpenProject'] }> = ({ project: p, flags: f, onOpen }) => {
+const ProjectRow: React.FC<{
+  project: Project;
+  flags: ProjectFlags;
+  selected: boolean;
+  onSelect: (p: Project) => void;
+  onOpen: ProjectsBoardProps['onOpenProject'];
+  continueMode: ReturnType<NonNullable<ProjectsBoardProps['continueModeOf']>> | null;
+  onContinue?: (p: Project) => void;
+}> = ({ project: p, flags: f, selected, onSelect, onOpen, continueMode, onContinue }) => {
   const products = formatProductCounts(projectProductCounts(p));
   const sub = [p.customerName && p.customerName !== p.title ? p.customerName : null, p.address].filter(Boolean).join(' · ');
   return (
-    <div className="flex items-stretch hover:bg-hover transition-colors">
+    <div
+      className={`flex items-stretch transition-colors ${
+        selected ? 'bg-brand/10 shadow-[inset_-3px_0_0_0_var(--color-brand)]' : 'hover:bg-hover'
+      }`}
+    >
       <button
         type="button"
-        onClick={() => onOpen(p)}
+        onClick={() => onSelect(p)}
+        aria-current={selected ? 'true' : undefined}
         className="grow min-w-0 flex items-center gap-3 px-3 sm:px-4 py-3 text-right cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT[p.status] || 'bg-ink-3'}`} aria-hidden />
@@ -223,6 +349,16 @@ const ProjectRow: React.FC<{ project: Project; flags: ProjectFlags; onOpen: Proj
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" /> {f.qcRejected ? 'رد QC' : 'QC'}
+          </button>
+        )}
+        {continueMode === 'CONTINUE' && onContinue && (
+          <button
+            type="button"
+            onClick={() => onContinue(p)}
+            title="ادامه کار در برنامه‌ی روزانه"
+            className="inline-flex items-center gap-1 h-7 px-2 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[11.5px] font-bold cursor-pointer hover:bg-emerald-500/20"
+          >
+            <CalendarPlus className="w-3.5 h-3.5" /> <span className="hidden sm:inline">ادامه کار</span>
           </button>
         )}
         <ChevronLeft className="w-4 h-4 text-ink-3 hidden sm:block" aria-hidden />

@@ -65,6 +65,7 @@ import { createDefectResolutionPayload } from './utils/qcWorkflow';
 import { buildSalesSignoffPatch, type SalesSignoffInput } from './utils/salesSignoff';
 import { collectReferralLetters } from './utils/referralLetters';
 import { buildSalesFeedbackTicket } from './utils/salesFeedback';
+import { continueLabel, continueModeFor } from './utils/continueWork';
 import { getDisplayName } from './utils/technicianName';
 import { reportClientError, describeError } from './utils/errorReporter';
 import {
@@ -99,6 +100,7 @@ import {
   StuckProjectsDesk,
   TicketsLettersHub,
   ReferralLettersList,
+  ContinuePickerModal,
   TicketCenter,
   MaterialCenter,
   CoordinatorWarehouseView,
@@ -1051,6 +1053,29 @@ export const App: React.FC = () => {
   const [stuckModalProject, setStuckModalProject] = useState<Project | null>(null);
   const [dailyLogModalProject, setDailyLogModalProject] = useState<Project | null>(null);
   const [continuationModalProject, setContinuationModalProject] = useState<Project | null>(null);
+  // تاریخ/اکیپ پیش‌فرض پنجره‌ی «ادامه کار» (مثلاً روزی که در تقویم انتخاب شد)
+  const [continuationPreset, setContinuationPreset] = useState<{ date?: string; teamId?: string }>({});
+  // تقویم نصب: انتخاب پروژه‌ی تمام‌شده برای ادامه در روزی که زده شد
+  const [continuePicker, setContinuePicker] = useState<{ dateKey?: string; teamId?: string } | null>(null);
+  // «تأیید QC و ادامه کار»: بعد از تأیید QC همین پروژه، پنجره‌ی ادامه‌ی کار خودکار باز شود
+  const [continueAfterQc, setContinueAfterQc] = useState<{ projectId: string; date?: string; teamId?: string } | null>(null);
+  useEffect(() => {
+    if (!continueAfterQc) return;
+    const p = projects.find((x) => x.id === continueAfterQc.projectId);
+    if (!p || p.qcStatus === 'REJECTED') {
+      setContinueAfterQc(null);
+      return;
+    }
+    if (p.qcStatus === 'APPROVED') {
+      setContinuationPreset({ date: continueAfterQc.date, teamId: continueAfterQc.teamId });
+      setContinuationModalProject(p);
+      setContinueAfterQc(null);
+    }
+  }, [projects, continueAfterQc]);
+  // صفحه‌ی آن پروژه بدون تأیید QC بسته شد: زنجیره‌ی «ادامه بعد از QC» لغو شود
+  useEffect(() => {
+    if (continueAfterQc && managedProjectId !== continueAfterQc.projectId) setContinueAfterQc(null);
+  }, [managedProjectId, continueAfterQc]);
 
   // Modern Toast notification system
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -3014,11 +3039,24 @@ export const App: React.FC = () => {
     isQcManager || isCoordinator
       ? (projectId: string) => {
           const p = projectsRef.current.find((x) => x.id === projectId);
-          if (p) setContinuationModalProject(p);
+          if (p) handleContinueWork(p);
         }
       : undefined;
   const isWarehouse = currentUser.role === 'WAREHOUSE';
   const isManagerOrCoordinator = isQcManager || isCoordinator || isCeo || isWarehouse;
+  // «ادامه کار» برای کار تمام‌شده: تأییدشده ← مستقیم پنجره‌ی ادامه؛ منتظر QC ← اول فرم QC، بعد خودکار ادامه
+  const continueModeOf = (p: Project) => continueModeFor(p, currentUser, teams);
+  const handleContinueWork = (p: Project, preset: { date?: string; teamId?: string } = {}) => {
+    const mode = continueModeOf(p);
+    if (mode === 'CONTINUE') {
+      setContinuationPreset(preset);
+      setContinuationModalProject(p);
+    } else if (mode === 'QC_THEN_CONTINUE') {
+      setContinueAfterQc({ projectId: p.id, ...preset });
+      openProject(p, 'qc');
+      showToast('info', 'اول QC این کار را تأیید کنید؛ بعد از تأیید، پنجره‌ی ادامه‌ی کار خودکار باز می‌شود.');
+    }
+  };
 
   return (
     <div
@@ -3174,6 +3212,9 @@ export const App: React.FC = () => {
                 {activeTab === 'planner' && (
                   <MonthPlanner
                     key={plannerFocus.nonce}
+                    onContinueProject={
+                      isQcManager || isCoordinator ? (dateKey, teamId) => setContinuePicker({ dateKey, teamId }) : undefined
+                    }
                     focusBookingId={plannerFocus.bookingId}
                     openAlertsOnMount={Boolean(plannerFocus.alerts)}
                     allProjectsVisible={isWarehouse ? true : !hasScopedDailyView}
@@ -3221,7 +3262,11 @@ export const App: React.FC = () => {
                     canSeeRegistry={isQcManager || isCeo}
                     fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
                     onOpenProject={(p, tab) => openProject(p, tab)}
-                    onStartContinuationPhase={isQcManager || isCoordinator ? (p) => setContinuationModalProject(p) : undefined}
+                    onEditProject={isCeo ? undefined : (p) => handleOpenEditProject(p)}
+                    continueModeOf={isQcManager || isCoordinator ? continueModeOf : undefined}
+                    onContinueWork={isQcManager || isCoordinator ? (p) => handleContinueWork(p) : undefined}
+                    onOpenCertificate={(p) => setCertificateModalProject(p)}
+                    onStartContinuationPhase={isQcManager || isCoordinator ? (p) => handleContinueWork(p) : undefined}
                     lettersCount={collectReferralLetters(isCoordinator ? viewProjects : projects, isCoordinator ? viewTickets : tickets).length}
                     renderTicketsLetters={() => (
                       <TicketsLettersHub
@@ -3509,6 +3554,11 @@ export const App: React.FC = () => {
               }
               fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
               layout="workspace"
+              continueAction={(() => {
+                const mode = isQcExcludedProject ? null : continueModeOf(managed);
+                return mode ? { label: continueLabel(managed, mode), onClick: () => handleContinueWork(managed) } : null;
+              })()}
+              qcContinueHint={continueAfterQc?.projectId === managed.id}
               renderIssuesPanel={(p) => {
                 // مدیرعامل و اکیپ‌هایی که با هماهنگ‌کننده است: فقط دیدن
                 const issuesReadOnly = isCeo || isQcExcludedProject;
@@ -3597,6 +3647,29 @@ export const App: React.FC = () => {
           />
         )}
 
+        {continuePicker && currentUser && (
+          <ContinuePickerModal
+            projects={viewProjects.filter((p) => p.status === 'COMPLETED')}
+            continueModeOf={(p) => continueModeFor(p, currentUser, teams)}
+            dateKey={continuePicker.dateKey}
+            teamName={teams.find((t) => t.id === continuePicker.teamId)?.name}
+            onClose={() => setContinuePicker(null)}
+            onPick={(p) => {
+              const preset = { date: continuePicker.dateKey, teamId: continuePicker.teamId };
+              setContinuePicker(null);
+              const mode = continueModeFor(p, currentUser, teams);
+              if (mode === 'CONTINUE') {
+                setContinuationPreset(preset);
+                setContinuationModalProject(p);
+              } else if (mode === 'QC_THEN_CONTINUE') {
+                setContinueAfterQc({ projectId: p.id, ...preset });
+                openProject(p, 'qc');
+                showToast('info', 'اول QC این کار را تأیید کنید؛ بعد از تأیید، پنجره‌ی ادامه‌ی کار با همین روز خودکار باز می‌شود.');
+              }
+            }}
+          />
+        )}
+
         {continuationModalProject && currentUser && (
           <ContinuationPhaseModal
             project={continuationModalProject}
@@ -3606,10 +3679,16 @@ export const App: React.FC = () => {
             settings={settings}
             projects={viewProjects}
             currentUser={currentUser}
-            onClose={() => setContinuationModalProject(null)}
+            initialDate={continuationPreset.date}
+            initialTeamId={continuationPreset.teamId}
+            onClose={() => {
+              setContinuationModalProject(null);
+              setContinuationPreset({});
+            }}
             onConfirm={async (projectId, patch, successMsg) => {
               await handleManagerPatch(projectId, patch, successMsg);
               setContinuationModalProject(null);
+              setContinuationPreset({});
               setManagedProjectId(null);
             }}
           />

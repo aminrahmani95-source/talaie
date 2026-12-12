@@ -3,7 +3,7 @@ import { isStuckOpen } from '../../utils/navCounts';
 import { isAwaitingQc } from '../../utils/qcWorkflow';
 import { isProjectScheduledOnDate } from '../../utils/multiDay';
 
-export type ProjectFilter = 'ACTION' | 'TODAY' | 'STUCK' | 'TICKETS' | 'QC' | 'ACTIVE' | 'PLANNED' | 'DONE' | 'ALL';
+export type ProjectFilter = 'ACTION' | 'TODAY' | 'STUCK' | 'TICKETS' | 'QC' | 'CONTINUE' | 'ACTIVE' | 'PLANNED' | 'DONE' | 'ALL';
 
 export const PROJECT_FILTER_LABELS: Record<ProjectFilter, string> = {
   ACTION: 'نیازمند اقدام',
@@ -11,6 +11,7 @@ export const PROJECT_FILTER_LABELS: Record<ProjectFilter, string> = {
   STUCK: 'متوقف',
   TICKETS: 'تیکت باز',
   QC: 'منتظر QC',
+  CONTINUE: 'آماده‌ی ادامه',
   ACTIVE: 'در جریان',
   PLANNED: 'برنامه‌ریزی‌شده',
   DONE: 'تمام‌شده',
@@ -56,6 +57,9 @@ export function matchesFilter(p: Project, f: ProjectFlags, filter: ProjectFilter
       return f.openTickets > 0;
     case 'QC':
       return f.awaitingQc;
+    case 'CONTINUE':
+      // کار تمام‌شده (تأییدشده یا منتظر QC) که می‌شود مرحله‌ی بعدش را در برنامه‌ی روزانه گذاشت
+      return p.status === 'COMPLETED' && p.qcStatus !== 'REJECTED';
     case 'ACTIVE':
       return ['EN_ROUTE', 'IN_PROGRESS', 'PAUSED', 'STUCK'].includes(p.status);
     case 'PLANNED':
