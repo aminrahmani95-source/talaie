@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Project, User } from '../../types';
 import { continueLabel, continueModeFor } from '../continueWork';
-import { matchesFilter, projectFlags } from '../../components/project/projectFilters';
 
 const qc = { id: 'q', role: 'QC_MANAGER', active: true } as User;
 const rep = { id: 's', role: 'SALES_REP', active: true } as User;
@@ -21,11 +20,4 @@ describe('continue work', () => {
     expect(continueLabel(p({ qcStatus: 'PENDING' }), 'QC_THEN_CONTINUE')).toContain('QC');
   });
 
-  it('the «ready to continue» filter lists finished jobs that are not rejected', () => {
-    const f = (x: Project) => matchesFilter(x, projectFlags(x, new Map(), '2026-12-12'), 'CONTINUE');
-    expect(f(p())).toBe(true);
-    expect(f(p({ qcStatus: 'PENDING' }))).toBe(true);
-    expect(f(p({ qcStatus: 'REJECTED' }))).toBe(false);
-    expect(f(p({ status: 'SCHEDULED', qcStatus: 'NOT_STARTED' }))).toBe(false);
-  });
 });

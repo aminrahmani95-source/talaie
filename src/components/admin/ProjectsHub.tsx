@@ -10,8 +10,6 @@ import { ProjectsBoard } from '../project/ProjectsBoard';
 import type { ProjectFilter } from '../project/projectFilters';
 import { TabBar } from '../ui/TabBar';
 import { Button } from '../ui/Button';
-import type { ProjectWorkspaceTab } from './ProjectManagerSheet';
-import type { ContinueMode } from '../../utils/continueWork';
 
 type HubTab = 'list' | 'letters' | 'report' | 'registry';
 
@@ -29,12 +27,7 @@ export const ProjectsHub: React.FC<{
   /** فقط مدیر QC و مدیرعامل شناسنامه‌ی رسمی را می‌بینند */
   canSeeRegistry: boolean;
   fetchAudit: (projectId: string) => Promise<ProjectAuditRecord[]>;
-  onOpenProject: (project: Project, tab?: ProjectWorkspaceTab) => void;
-  /** میان‌برهای پنل کنار فهرست */
-  onEditProject?: (project: Project) => void;
-  continueModeOf?: (project: Project) => ContinueMode | null;
-  onContinueWork?: (project: Project) => void;
-  onOpenCertificate?: (project: Project) => void;
+  onOpenProject: (project: Project, tab?: 'issues' | 'qc') => void;
   onStartContinuationPhase?: (project: Project) => void;
   /** فیلتر اولیه‌ی فهرست (از کاشی‌های پیشخوان یا اعلان) */
   initialFilter?: ProjectFilter;
@@ -58,10 +51,6 @@ export const ProjectsHub: React.FC<{
   onNewProject,
   renderTicketsLetters,
   lettersCount,
-  onEditProject,
-  continueModeOf,
-  onContinueWork,
-  onOpenCertificate,
 }) => {
   const [tab, setTab] = useState<HubTab>('list');
 
@@ -115,18 +104,7 @@ export const ProjectsHub: React.FC<{
       />
 
       {tab === 'list' ? (
-        <ProjectsBoard
-          projects={projects}
-          tickets={tickets}
-          materialRequests={materialRequests}
-          users={users}
-          initialFilter={initialFilter}
-          onOpenProject={onOpenProject}
-          onEdit={onEditProject}
-          continueModeOf={continueModeOf}
-          onContinue={onContinueWork}
-          onOpenCertificate={onOpenCertificate}
-        />
+        <ProjectsBoard projects={projects} tickets={tickets} initialFilter={initialFilter} onOpenProject={onOpenProject} />
       ) : tab === 'letters' && renderTicketsLetters ? (
         renderTicketsLetters()
       ) : tab === 'report' || !canSeeRegistry ? (

@@ -3262,10 +3262,6 @@ export const App: React.FC = () => {
                     canSeeRegistry={isQcManager || isCeo}
                     fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
                     onOpenProject={(p, tab) => openProject(p, tab)}
-                    onEditProject={isCeo ? undefined : (p) => handleOpenEditProject(p)}
-                    continueModeOf={isQcManager || isCoordinator ? continueModeOf : undefined}
-                    onContinueWork={isQcManager || isCoordinator ? (p) => handleContinueWork(p) : undefined}
-                    onOpenCertificate={(p) => setCertificateModalProject(p)}
                     onStartContinuationPhase={isQcManager || isCoordinator ? (p) => handleContinueWork(p) : undefined}
                     lettersCount={collectReferralLetters(isCoordinator ? viewProjects : projects, isCoordinator ? viewTickets : tickets).length}
                     renderTicketsLetters={() => (
