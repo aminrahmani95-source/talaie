@@ -21,9 +21,11 @@ import {
   FileText,
   AlertTriangle,
   ClipboardList,
+  Truck,
 } from 'lucide-react';
 import { User, SalesProjectBooking, DailyLathCapacity, ProposalImage, Project, Ticket, MaterialRequest, BookingOption } from '../../types';
 import { MySalesProjects } from './MySalesProjects';
+import { SalesInstallDays } from './SalesInstallDays';
 import { isAwaitingSalesSignoff, type SalesSignoffInput } from '../../utils/salesSignoff';
 import { isProjectForSalesRep } from '../../utils/projectDetail';
 import type { SalesFeedbackInput } from '../../utils/salesFeedback';
@@ -66,7 +68,7 @@ interface Props {
   onSalesFeedback?: (project: Project, input: SalesFeedbackInput) => Promise<boolean>;
 }
 
-type TabType = 'calendar' | 'all-bookings' | 'my-projects';
+type TabType = 'calendar' | 'all-bookings' | 'my-projects' | 'installs';
 
 export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, projects, tickets = [], materialRequests = [], users = [], onSetDayClosed, onSalesSignoff, onSalesFeedback }) => {
   const showMyProjects = currentUser.role === 'SALES_REP' && Array.isArray(projects);
@@ -606,6 +608,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
             count: awaitingSignoffCount || undefined,
             tone: 'brand',
           },
+          { id: 'installs', label: 'نصب امروز و فردا', icon: <Truck className="w-4 h-4" />, hidden: !showMyProjects },
         ]}
       />
 
@@ -687,6 +690,11 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
           onSalesSignoff={onSalesSignoff}
           onSalesFeedback={onSalesFeedback}
         />
+      )}
+
+      {/* فقط دیدن: نصب‌های امروز و فردا (همه‌ی پروژه‌ها، مشتری‌های خودش مشخص) */}
+      {activeTab === 'installs' && showMyProjects && (
+        <SalesInstallDays currentUser={currentUser} projects={projects || []} bookings={bookings} />
       )}
 
       {activeTab === 'all-bookings' && (

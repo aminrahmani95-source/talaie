@@ -1,6 +1,5 @@
 import React, { useState, useMemo } from 'react';
 import { NavigateSheet } from '../common/NavigateSheet';
-import { Portal } from '../ui/Portal';
 import { formatProductCounts, projectProductCounts } from '../../utils/productCounts';
 import { Project, User, ProjectStatus, MaterialRequest, Ticket } from '../../types';
 import {
@@ -62,8 +61,6 @@ interface Props {
   materialRequests?: MaterialRequest[];
   onOpenMaterialModal?: (project: Project) => void;
   onResolveDefect?: (projectId: string, defectId: string, resolutionNotes: string, photos?: string[]) => void;
-  /** سرپرست تحویل بار از انبار را تأیید می‌کند */
-  onConfirmLoadPickup?: (project: Project) => Promise<void> | void;
   tickets?: Ticket[];
   /** پرسنل (برای نام و شماره‌ی سرپرست و نفرات همین پروژه) */
   users?: User[];
@@ -92,7 +89,6 @@ export const ProjectCard: React.FC<Props> = ({
   materialRequests = [],
   onOpenMaterialModal,
   onResolveDefect,
-  onConfirmLoadPickup,
   tickets = [],
   users = [],
   isTransitioning = false,
@@ -182,9 +178,10 @@ export const ProjectCard: React.FC<Props> = ({
   const projectHasPendingTransfer = hasPendingTransfer(project);
 
   // محموله‌هایی که انبار در ۴۸ ساعت گذشته فرستاده (فقط برای اطلاع؛ تایید دریافت لازم نیست)
+  const [mountedAt] = useState(() => Date.now());
   const pendingMaterialDispatches = useMemo(() => {
     const list: Array<{ request: MaterialRequest; dispatch: any }> = [];
-    const since = Date.now() - 48 * 3600 * 1000;
+    const since = mountedAt - 48 * 3600 * 1000;
     const projRequests = (materialRequests || []).filter((r) => r.projectId === project.id);
     for (const req of projRequests) {
       for (const d of req.dispatches || []) {
@@ -193,7 +190,7 @@ export const ProjectCard: React.FC<Props> = ({
       }
     }
     return list;
-  }, [materialRequests, project.id]);
+  }, [materialRequests, project.id, mountedAt]);
 
   return (
     <div
@@ -615,7 +612,7 @@ export const ProjectCard: React.FC<Props> = ({
               ارسال با پیک
             </span>
           </div>
-          {pendingMaterialDispatches.map(({ request, dispatch }) => (
+          {pendingMaterialDispatches.map(({ dispatch }) => (
             <div
               key={dispatch.id}
               className="bg-sunken p-2.5 rounded border border-purple-500/30 space-y-1.5"
@@ -889,11 +886,7 @@ export const ProjectCard: React.FC<Props> = ({
             {(isScheduled || isPaused) && (
               <div className="space-y-2">
                 {isScheduled && (
-                  <LeadWarehouseStrip
-                    project={project}
-                    canConfirmPickup={canOperate}
-                    onConfirmPickup={onConfirmLoadPickup}
-                  />
+                  <LeadWarehouseStrip project={project} />
                 )}
                 <button
                   type="button"

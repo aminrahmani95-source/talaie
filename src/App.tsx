@@ -3381,7 +3381,6 @@ export const App: React.FC = () => {
               onConfirmTransfer={handleConfirmTransferReceipt}
               materialRequests={materialRequests}
               onOpenMaterialModal={(p) => setMaterialModalProject(p)}
-              onConfirmLoadPickup={(p) => handleWarehouseAction(p.id, { kind: 'HAND_OVER', via: 'LEAD' })}
               onResolveDefect={handleResolveDefect}
               tickets={tickets}
               users={users}
