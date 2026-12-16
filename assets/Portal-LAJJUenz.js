@@ -1,0 +1,1 @@
+import"./rolldown-runtime-COiEfhsA.js";import{i as e,r as t,t as n}from"./vendor-react-TO3cgmuO.js";e();var r=t(),i=n(),a=({children:e})=>typeof document>`u`?(0,i.jsx)(i.Fragment,{children:e}):(0,r.createPortal)(e,document.body);export{a as t};
