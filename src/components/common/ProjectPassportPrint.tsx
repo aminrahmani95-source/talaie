@@ -309,7 +309,7 @@ export const ProjectPassportPrint: React.FC<Props> = ({ project, users = [], onC
 
             <div className="text-center border-2 border-emerald-700 rounded-lg py-1 px-3 bg-emerald-50 text-emerald-900">
               <span className="text-[9px] font-bold block">مهر تاییدیه رسمی</span>
-              <span className="text-xs font-black">QC APPROVED ✅</span>
+              <span className="text-xs font-black">QC APPROVED</span>
               <span className="text-[8px] block text-stone-600 font-mono">TALAEI QUALITY CERTIFIED</span>
             </div>
           </div>

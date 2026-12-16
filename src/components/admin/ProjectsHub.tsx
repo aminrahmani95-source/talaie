@@ -75,8 +75,8 @@ export const ProjectsHub: React.FC<{
     <div className="space-y-4">
       <div className="flex items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-[24px] leading-tight font-black text-ink">پروژه‌ها</h1>
-          <p className="text-[12.5px] text-ink-3 mt-0.5">هر پروژه را باز کنید تا همه‌ی کارهایش را در یک صفحه ببینید.</p>
+          <h1 className="text-2xl sm:text-[28px] leading-snug font-semibold text-ink">پروژه‌ها</h1>
+          <p className="text-sm text-ink-3 mt-1">{toPersianDigits(projects.length)} پروژه</p>
         </div>
         {onNewProject && (
           <Button size="sm" icon={<Plus className="w-4 h-4" />} onClick={() => onNewProject()} className="shrink-0">
@@ -89,17 +89,17 @@ export const ProjectsHub: React.FC<{
         value={tab}
         onChange={setTab}
         items={[
-          { id: 'list', label: 'فهرست پروژه‌ها', icon: <List className="w-4 h-4" /> },
+          { id: 'list', label: 'فهرست', icon: <List className="w-4 h-4" /> },
           {
             id: 'letters',
-            label: 'تیکت‌ها و نامه‌ها',
+            label: 'تیکت‌ها',
             icon: <FileText className="w-4 h-4" />,
             hidden: !renderTicketsLetters,
             count: lettersCount || undefined,
             tone: 'neutral',
           },
-          { id: 'report', label: 'گزارش دوره‌ای', icon: <BarChart3 className="w-4 h-4" /> },
-          { id: 'registry', label: 'شناسنامه‌ها', icon: <FileCheck2 className="w-4 h-4" />, hidden: !canSeeRegistry },
+          { id: 'report', label: 'گزارش', icon: <BarChart3 className="w-4 h-4" /> },
+          { id: 'registry', label: 'شناسنامه', icon: <FileCheck2 className="w-4 h-4" />, hidden: !canSeeRegistry },
         ]}
       />
 

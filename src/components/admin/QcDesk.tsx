@@ -753,7 +753,7 @@ export const QcDesk: React.FC<Props> = ({
                 </div>
               ) : salesPending ? (
                 <p className="text-xs p-2 rounded-md bg-brand/10 text-ink-2">
-                  <span className="font-bold text-ink">🏛️ کار دولتی/اداری: </span>
+                  <span className="font-bold text-ink">کار دولتی/اداری: </span>
                   امضای تحویل را کارشناس فروش{selectedProject.salesRepName ? ` (${selectedProject.salesRepName})` : ''} از
                   کارفرما می‌گیرد. برای تایید QC لازم نیست؛ هر وقت ثبت شود به همین پرونده اضافه می‌شود.
                 </p>

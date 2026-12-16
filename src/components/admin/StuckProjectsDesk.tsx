@@ -408,7 +408,7 @@ export const StuckProjectsDesk: React.FC<Props> = ({
                           const note = resolutionNote.trim() || 'کسری فوری قطعه سر پروژه — نیازمند تامین و ارسال از انبار';
                           onReferToWarehouse(selectedProject, note);
                         }}
-                        className="w-full py-2.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95"
+                        className="w-full py-2.5 px-3 rounded-lg bg-raised hover:bg-hover text-ink font-bold text-xs transition flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95 border border-line-strong"
                       >
                         <Package className="w-4 h-4" />
                         <span>ارجاع فوری به کارتابل انبار (تامین قطعه/پیک)</span>
@@ -524,7 +524,7 @@ export const StuckProjectsDesk: React.FC<Props> = ({
                       <span
                         className={`text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 ${
                           timing.isOverdue
-                            ? 'bg-rose-600 text-white animate-pulse'
+                            ? 'bg-rose-600 text-white'
                             : timing.hours < 24
                             ? 'bg-amber-500 text-white'
                             : 'bg-canvas text-brand-ink border border-line'

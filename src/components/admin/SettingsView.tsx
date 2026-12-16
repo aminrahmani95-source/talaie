@@ -437,7 +437,7 @@ export const SettingsView: React.FC<Props> = ({
 
             {realtimeStatus === 'CONNECTED' ? (
               <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                 <span>متصل به شبکه ابری لحظه‌ای (آنلاین)</span>
               </span>
             ) : realtimeStatus === 'CONNECTING' ? (

@@ -14,7 +14,6 @@ import {
   Edit2,
   ChevronRight,
   ChevronLeft,
-  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Users,
@@ -22,15 +21,16 @@ import {
   XCircle,
   Send,
   ArrowRightLeft,
-  Wrench,
-  Trophy,
   Phone,
   ShieldCheck,
   CalendarPlus,
+  CalendarDays,
+  Undo2,
 } from 'lucide-react';
 import { getUpcomingDays, toPersianDigits, localDateKey, formatJalali } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
 import { PageHeader } from '../ui/PageHeader';
+import { OverflowMenu } from '../ui/OverflowMenu';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { StatusPill } from '../ui/StatusPill';
@@ -41,7 +41,7 @@ import {
   getProjectDailyDurationHours,
   getTeamDailyCapacity,
 } from '../../utils/capacity';
-import { linkBookingToInstallationProject, isSalesWorkingDay, workingDaysFrom, getStoredBookings } from '../../utils/salesCapacity';
+import { linkBookingToInstallationProject, isSalesWorkingDay, workingDaysFrom, getStoredBookings, canReturnProjectToBooking } from '../../utils/salesCapacity';
 import { syncSalesBookings } from '../../utils/salesBookingSync';
 import { useToday } from '../../hooks/useToday';
 import type { ScheduleConflict } from '../../utils/capacity';
@@ -91,10 +91,28 @@ interface Props {
   openAlertsOnMount?: boolean;
   /** false برای هماهنگ‌کننده: همه‌ی پروژه‌ها را نمی‌بیند (رزرو متصل‌شده = برنامه‌ریزی‌شده) */
   allProjectsVisible?: boolean;
+  /** کاری که از رزرو فروش آمده و هنوز شروع نشده، به رزروهای منتظر تخصیص برمی‌گردد */
+  onReturnToBooking?: (project: Project) => Promise<void> | void;
+}
+
+/** رنگ خط کنار کارت و متن وضعیت در تقویم: رنگ فقط معنی دارد */
+function planCardTone(p: Project): { color: string; label: string; bad: boolean } {
+  if (p.status === 'STUCK') return { color: '#E0705F', label: 'متوقف', bad: true };
+  if (p.status === 'IN_PROGRESS') return { color: '#D9A441', label: 'در حال نصب', bad: false };
+  if (p.status === 'EN_ROUTE') return { color: '#D9A441', label: 'در مسیر', bad: false };
+  if (p.status === 'PAUSED') return { color: '#D9A441', label: 'نیمه‌کاره', bad: false };
+  if (p.status === 'COMPLETED') {
+    if (p.qcStatus === 'APPROVED') return { color: '#6FC29A', label: 'تمام و تأییدشده', bad: false };
+    if (p.qcStatus === 'REJECTED') return { color: '#E0705F', label: 'رد در QC', bad: true };
+    return { color: '#C9A45C', label: 'منتظر QC', bad: false };
+  }
+  if (p.status === 'MEASUREMENT_PENDING') return { color: '#8F897B', label: 'منتظر اندازه‌گیری', bad: false };
+  if (p.status === 'CANCELLED') return { color: '#8F897B', label: 'لغوشده', bad: false };
+  return { color: '#7FA8D6', label: 'برنامه‌ریزی‌شده', bad: false };
 }
 
 export const MonthPlanner: React.FC<Props> = ({
-  projects,
+  projects: allProjects,
   users,
   teams = [],
   currentUser,
@@ -111,7 +129,15 @@ export const MonthPlanner: React.FC<Props> = ({
   focusBookingId,
   openAlertsOnMount = false,
   allProjectsVisible = true,
+  onReturnToBooking,
 }) => {
+  // کاری که به رزروها برگشت، دیگر در تقویم نصب نیست
+  const projects = useMemo(
+    () => allProjects.filter((p) => !(p.status === 'CANCELLED' && p.returnedToBookingId)),
+    [allProjects]
+  );
+  // برگشت به رزرو دو مرحله دارد: یک بار زدن، یک بار تایید
+  const [confirmReturnId, setConfirmReturnId] = useState<string | null>(null);
   // نیمه‌شب خودش جلو می‌رود (قبلاً صفحه‌ی بازمانده «امروز» را دیروز نشان می‌داد)
   const todayTick = useToday();
   const days = useMemo(() => getUpcomingDays(365), [todayTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -233,6 +259,17 @@ export const MonthPlanner: React.FC<Props> = ({
   }, [viewMode, startIndex, days]);
 
   const todayKey = days.find((d) => d.isToday)?.dateKey || localDateKey();
+  const pageSize = viewMode === '1DAY' ? 1 : viewMode === '4DAYS' ? 4 : viewMode === '7DAYS' ? 7 : viewMode === 'TIMELINE' ? 5 : 30;
+  const pageStep = viewMode === 'FULL_MONTH' ? 30 : 1;
+  // زیر عنوان: بازه‌ی روزهایی که الان نشان داده می‌شود
+  const rangeLabel = (() => {
+    const first = displayedDays[0];
+    const last = displayedDays[displayedDays.length - 1];
+    if (!first) return '';
+    const one = (d: typeof first) => `${d.persianDayName} ${toPersianDigits(d.persianDayNum)} ${d.persianMonthName}`;
+    const head = first.isToday ? `امروز، ${one(first)}` : one(first);
+    return displayedDays.length > 1 && last ? `${head} تا ${one(last)}` : head;
+  })();
 
   // Detect schedule conflicts
   // ظرفیت با «لت» تعیین می‌شود، نه ساعت؛ هشدارهای «فاقد تخمین ساعات» و «سقف ساعت نامشخص» فقط شلوغی بودند
@@ -318,18 +355,17 @@ export const MonthPlanner: React.FC<Props> = ({
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
-      {/* Page Header */}
+      {/* سربرگ: یک خط — سه حالت نمایش، جابه‌جایی روزها، منوی ⋯ و یک دکمه‌ی اصلی */}
       <PageHeader
         title="تقویم نصب"
+        subtitle={rangeLabel}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl
               options={[
-                { id: '1DAY', label: 'روزانه' },
-                { id: 'TIMELINE', label: 'خط سیر اکیپ‌ها' },
-                { id: '4DAYS', label: '4 روزه' },
-                { id: '7DAYS', label: 'هفتگی' },
-                { id: 'FULL_MONTH', label: '30 روزه' },
+                { id: '1DAY', label: 'روز' },
+                { id: '4DAYS', label: '4 روز' },
+                { id: 'FULL_MONTH', label: 'ماه' },
               ]}
               value={viewMode}
               onChange={(val) => {
@@ -337,112 +373,98 @@ export const MonthPlanner: React.FC<Props> = ({
                 setStartIndex(0);
               }}
               size="sm"
+              ariaLabel="حالت نمایش تقویم"
             />
-
-            {(() => {
-              const pageSize = viewMode === '1DAY' ? 1 : viewMode === '4DAYS' ? 4 : viewMode === '7DAYS' ? 7 : viewMode === 'TIMELINE' ? 5 : 30;
-              const step = viewMode === 'FULL_MONTH' ? 30 : 1;
-              return (
-                <div className="flex items-center gap-1 bg-sunken rounded-md p-1 border border-line">
-                  <button
-                    type="button"
-                    disabled={startIndex === 0}
-                    onClick={() => setStartIndex((i) => Math.max(0, i - step))}
-                    className="w-10 h-10 flex items-center justify-center hover:bg-raised text-ink-2 hover:text-ink rounded disabled:opacity-30 transition cursor-pointer"
-                    title="روزهای قبلی"
-                    aria-label="روزهای قبلی"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                  <span className="text-xs px-2 text-brand-ink font-bold tabular-nums">
-                    {pageSize === 1 ? (
-                      <>
-                        {days[startIndex]?.isToday ? 'امروز · ' : ''}
-                        {days[startIndex]?.persianDayName} {days[startIndex]?.persianDayNum} {days[startIndex]?.persianMonthName}
-                      </>
-                    ) : (
-                      <>
-                        {toPersianDigits(startIndex + 1)} تا {toPersianDigits(Math.min(days.length, startIndex + pageSize))}
-                      </>
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={startIndex + pageSize >= days.length}
-                    onClick={() =>
-                      setStartIndex((i) => Math.min(days.length - pageSize, i + step))
-                    }
-                    className="w-10 h-10 flex items-center justify-center hover:bg-raised text-ink-2 hover:text-ink rounded disabled:opacity-30 transition cursor-pointer"
-                    title="روزهای بعدی"
-                    aria-label="روزهای بعدی"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                </div>
-              );
-            })()}
-
-            {(isCeo || isWarehouse) && (
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-bold">
-                <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>نمای نظارتی برنامه (فقط‌خواندنی — تنظیم برنامه با مدیر QC)</span>
-              </div>
-            )}
-
-            {canEditSchedule && onContinueProject && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onContinueProject()}
-                icon={<CalendarPlus className="w-4 h-4 text-brand-ink" />}
-              >
-                ادامه‌ی کار تمام‌شده
-              </Button>
-            )}
+            <button
+              type="button"
+              disabled={startIndex === 0}
+              onClick={() => setStartIndex((i) => Math.max(0, i - pageStep))}
+              className="w-10 h-10 rounded-lg border border-line flex items-center justify-center text-ink-2 hover:text-ink hover:bg-raised disabled:opacity-30 transition-colors cursor-pointer"
+              title="روزهای قبلی"
+              aria-label="روزهای قبلی"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={startIndex + pageSize >= days.length}
+              onClick={() => setStartIndex((i) => Math.min(days.length - pageSize, i + pageStep))}
+              className="w-10 h-10 rounded-lg border border-line flex items-center justify-center text-ink-2 hover:text-ink hover:bg-raised disabled:opacity-30 transition-colors cursor-pointer"
+              title="روزهای بعدی"
+              aria-label="روزهای بعدی"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <OverflowMenu
+              label="نمایش‌های دیگر و کارهای بیشتر"
+              items={[
+                { label: 'نمای هفتگی (7 روز)', icon: <CalendarDays className="w-4 h-4" />, onClick: () => { setViewMode('7DAYS'); setStartIndex(0); } },
+                { label: 'خط سیر اکیپ‌ها', icon: <Users className="w-4 h-4" />, onClick: () => { setViewMode('TIMELINE'); setStartIndex(0); } },
+                ...(canEditSchedule && onContinueProject
+                  ? [{ label: 'ادامه‌ی کار تمام‌شده', icon: <CalendarPlus className="w-4 h-4" />, onClick: () => onContinueProject() }]
+                  : []),
+              ]}
+            />
             {canEditSchedule && onNewProject && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => onNewProject()}
-                icon={<Plus className="w-4 h-4" />}
-              >
+              <Button variant="primary" size="sm" onClick={() => onNewProject()} icon={<Plus className="w-4 h-4" />}>
                 پروژه جدید
               </Button>
             )}
           </div>
         }
       />
+      {(isCeo || isWarehouse) && (
+        <p className="-mt-3 text-[13px] text-ink-3 flex items-center gap-1.5">
+          <ShieldCheck className="w-4 h-4 shrink-0" />
+          فقط دیدن؛ تنظیم برنامه با مدیر QC است
+        </p>
+      )}
+
+      {/* رزروهای منتظر و هشدارها: یک خط باریک؛ با «مشاهده» باز می‌شود */}
+      {((!isWarehouse && unassignedSalesBookings.length > 0) || conflicts.length > 0 || pendingRequests.length > 0) && (
+        <button
+          type="button"
+          onClick={() => {
+            const next = !(isSalesTrayOpen || isAlertsOpen);
+            setIsSalesTrayOpen(next);
+            setIsAlertsOpen(next);
+          }}
+          aria-expanded={isSalesTrayOpen || isAlertsOpen}
+          className="w-full rounded-xl border border-line bg-surface px-4 min-h-[48px] flex items-center justify-between gap-3 text-start text-[13px] text-ink-2 hover:bg-hover transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-x-3 gap-y-1 flex-wrap">
+            {!isWarehouse && unassignedSalesBookings.length > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#7FA8D6]" aria-hidden="true" />
+                {toPersianDigits(unassignedSalesBookings.length)} رزرو فروش منتظر تخصیص
+              </span>
+            )}
+            {conflicts.length > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#D9A441]" aria-hidden="true" />
+                {toPersianDigits(conflicts.length)} هشدار برنامه
+              </span>
+            )}
+            {pendingRequests.length > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#D9A441]" aria-hidden="true" />
+                {toPersianDigits(pendingRequests.length)} درخواست تغییر برنامه
+              </span>
+            )}
+          </span>
+          <span className="shrink-0 text-ink-3 flex items-center gap-1">
+            {isSalesTrayOpen || isAlertsOpen ? 'بستن' : 'مشاهده'}
+            {isSalesTrayOpen || isAlertsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
+      )}
 
       {/* استخر رزروهای فروش منتظر تخصیص به نصاب‌ها (Sales Intake Tray) */}
-      {!isWarehouse && unassignedSalesBookings.length > 0 && (
-        <div className="rounded-xl border border-brand/40 bg-surface p-3 sm:p-4 text-ink">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-brand/15 border border-brand/30 text-brand-ink flex items-center justify-center shrink-0">
-                <Trophy className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-black text-xs sm:text-sm text-ink">رزروهای فروش منتظر تخصیص</h3>
-                  <span className="text-[12px] font-bold px-2 py-0.5 rounded-full bg-brand text-on-brand tabular-nums">
-                    {toPersianDigits(unassignedSalesBookings.length)} رزرو فروش
-                  </span>
-                </div>
-
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsSalesTrayOpen((prev) => !prev)}
-              className="text-xs font-bold text-brand-ink hover:underline flex items-center gap-1 cursor-pointer shrink-0"
-            >
-              {isSalesTrayOpen ? 'بستن' : 'مشاهده'}
-              {isSalesTrayOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-          </div>
-
-          {isSalesTrayOpen && (
-            <div className="mt-3 pt-3 border-t border-line grid grid-cols-1 sm:grid-cols-2 @min-[900px]:grid-cols-3 gap-3">
+      {!isWarehouse && unassignedSalesBookings.length > 0 && isSalesTrayOpen && (
+        <div className="rounded-xl border border-line bg-surface p-3 sm:p-4 text-ink">
+          <h3 className="text-[15px] font-medium text-ink mb-3">رزروهای فروش منتظر تخصیص</h3>
+          {(
+            <div className="grid grid-cols-1 sm:grid-cols-2 @min-[900px]:grid-cols-3 gap-3">
               {unassignedSalesBookings.map((b) => (
                 <div
                   key={b.id}
@@ -472,7 +494,7 @@ export const MonthPlanner: React.FC<Props> = ({
                     <div className="mt-1.5 text-[11px]">
                       {(b.proposalImages?.length ?? 0) > 0 ? (
                         <span className="text-emerald-600 dark:text-emerald-300 font-bold">
-                          📎 پروپوزال ({toPersianDigits(b.proposalImages?.length ?? 0)} عکس)
+                          پروپوزال ({toPersianDigits(b.proposalImages?.length ?? 0)} عکس)
                         </span>
                       ) : (
                         <span className="text-amber-700 dark:text-amber-300">بدون پروپوزال</span>
@@ -503,33 +525,11 @@ export const MonthPlanner: React.FC<Props> = ({
       )}
 
       {/* بنر تداخلات و هشدارهای برنامه‌ریزی (Conflict & Alerts Banner) */}
-      {(conflicts.length > 0 || pendingRequests.length > 0) && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 sm:p-4 transition-all">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-md bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="font-bold text-xs sm:text-sm text-amber-300">
-                  {conflicts.length > 0 && `${toPersianDigits(conflicts.length)} هشدار برنامه`}
-                  {conflicts.length > 0 && pendingRequests.length > 0 && ' | '}
-                  {pendingRequests.length > 0 && `${toPersianDigits(pendingRequests.length)} درخواست تغییر زمان‌بندی`}
-                </h3>
-
-              </div>
-            </div>
-            <button
-              onClick={() => setIsAlertsOpen((prev) => !prev)}
-              className="text-xs font-semibold text-amber-300 hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              {isAlertsOpen ? 'بستن' : 'مشاهده'}
-              {isAlertsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-          </div>
-
-          {isAlertsOpen && (
-            <div className="mt-3 pt-3 border-t border-amber-500/30 space-y-2">
+      {(conflicts.length > 0 || pendingRequests.length > 0) && isAlertsOpen && (
+        <div className="rounded-xl border border-line bg-surface p-3 sm:p-4">
+          <h3 className="text-[15px] font-medium text-ink mb-3">هشدارها و درخواست‌های تغییر برنامه</h3>
+          {(
+            <div className="space-y-2">
               {/* تداخلات */}
               {conflicts.map((c) => (
                 <div
@@ -631,7 +631,7 @@ export const MonthPlanner: React.FC<Props> = ({
                           <div className={`text-[12px] ${cap.configured ? 'text-ink-3' : 'text-amber-400 font-bold'}`}>
                             {cap.configured && cap.capacityHours !== null
                               ? `سقف: ${toPersianDigits(cap.capacityHours)} س/روز`
-                              : 'ظرفیت نامشخص ⚠️'}
+                              : 'ظرفیت نامشخص'}
                           </div>
                         );
                       })()}
@@ -779,138 +779,127 @@ export const MonthPlanner: React.FC<Props> = ({
             );
 
             const isHoliday = !isSalesWorkingDay(day.dateKey);
+            const canAdd = canEditSchedule && Boolean(onNewProject);
             return (
               <div
                 key={day.dateKey}
-                className={`rounded-lg border flex flex-col ${viewMode === '1DAY' ? 'min-h-[160px]' : 'min-h-[300px]'} transition-all duration-150 ${
-                  day.isToday
-                    ? 'border-brand bg-surface shadow-none ring-1 ring-brand/40'
-                    : isHoliday
-                    ? 'border-line bg-sunken/60 opacity-80'
-                    : 'border-line bg-surface'
+                className={`rounded-xl border flex flex-col ${viewMode === '1DAY' ? 'min-h-[120px]' : 'min-h-[260px]'} ${
+                  day.isToday ? 'border-brand/60 bg-surface' : isHoliday ? 'border-line bg-sunken/60' : 'border-line bg-surface'
                 }`}
               >
-                {/* Day Header */}
-                <div
-                  className={`p-3 border-b flex items-center justify-between text-xs ${
-                    day.isToday
-                      ? 'border-line bg-raised text-brand-ink'
-                      : 'border-line bg-canvas text-ink-2'
-                  }`}
-                >
-                  <div>
-                    <div className="font-medium text-[12px] text-ink-3">{day.persianDayName}</div>
-                    <div className="font-bold text-sm text-ink tabular-nums">
-                      {day.persianDayNum}
+                {/* سربرگ روز: نام و تاریخ، و «+» برای افزودن کار در همین روز */}
+                <div className="px-3 pt-3 pb-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-ink truncate">
+                      {day.isToday ? 'امروز، ' : ''}
+                      {day.persianDayName} {toPersianDigits(day.persianDayNum)}
+                      <span className="text-ink-3 font-normal"> {day.persianMonthName}</span>
                     </div>
-                  </div>
-
-                  <div className="text-left tabular-nums">
-                    <span className="text-[12px] text-brand-ink font-medium block">{day.persianMonthName}</span>
-                    {isHoliday && <span className="text-[11px] font-bold text-rose-600 dark:text-rose-300 block">تعطیل</span>}
-                    {totalWorkload > 0 && (
-                      <span className="text-[11px] text-amber-400 font-semibold">
-                        {toPersianDigits(totalWorkload.toFixed(1))} س کار
-                      </span>
+                    {(isHoliday || totalWorkload > 0) && (
+                      <div className="text-xs text-ink-3 mt-0.5">
+                        {isHoliday ? 'تعطیل' : `${toPersianDigits(totalWorkload.toFixed(1))} ساعت کار`}
+                      </div>
                     )}
                   </div>
+                  {canAdd &&
+                    (onContinueProject ? (
+                      <OverflowMenu
+                        size="sm"
+                        label={`افزودن کار برای ${day.persianDayName}`}
+                        trigger={<Plus className="w-4 h-4" />}
+                        items={[
+                          { label: 'پروژه‌ی جدید در این روز', icon: <Plus className="w-4 h-4" />, onClick: () => onNewProject?.(day.dateKey) },
+                          { label: 'ادامه‌ی کار تمام‌شده', icon: <CalendarPlus className="w-4 h-4" />, onClick: () => onContinueProject(day.dateKey) },
+                        ]}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onNewProject?.(day.dateKey)}
+                        aria-label={`افزودن پروژه برای ${day.persianDayName}`}
+                        className="w-8 h-8 rounded-lg border border-line text-ink-2 hover:text-ink hover:bg-raised transition-colors flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    ))}
                 </div>
 
-                {/* Projects in Day */}
-                <div className="p-2.5 space-y-2 flex-1 overflow-y-auto">
+                {/* کارهای این روز */}
+                <div className="px-2.5 pb-2.5 space-y-2 flex-1">
+                  {dayProjects.length === 0 && dayBookings.length === 0 && !isHoliday && (
+                    <p className="text-xs text-ink-3 px-1 py-2">کاری برنامه‌ریزی نشده</p>
+                  )}
                   {dayProjects.map((proj) => {
                     const multiProg = getMultiDayProgress(proj, day.dateKey);
-                    const durationHours = getProjectDailyDurationHours(proj, day.dateKey);
-
+                    const counts = formatProductCounts(projectProductCounts(proj));
+                    const tone = planCardTone(proj);
+                    const editable = canEditSchedule && proj.status !== 'COMPLETED' && proj.status !== 'CANCELLED';
+                    const canReturn = editable && canEditDirectly && Boolean(onReturnToBooking) && canReturnProjectToBooking(proj, allSalesBookings);
+                    const menu = editable
+                      ? [
+                          ...(canEditDirectly && onEditProject
+                            ? [{ label: 'تغییر تاریخ یا اکیپ', icon: <Edit2 className="w-4 h-4" />, onClick: () => onEditProject(proj) }]
+                            : onProposeScheduleChange
+                              ? [{ label: 'درخواست تغییر برنامه', icon: <ArrowRightLeft className="w-4 h-4" />, onClick: () => handleOpenProposeModal(proj) }]
+                              : []),
+                          ...(canReturn
+                            ? [{ label: 'برگشت به رزرو', icon: <Undo2 className="w-4 h-4" />, danger: true, onClick: () => setConfirmReturnId(proj.id) }]
+                            : []),
+                        ]
+                      : [];
+                    const meta = [
+                      proj.assignedTeamName || 'بدون اکیپ',
+                      counts,
+                      getProjectTotalPhases(proj) > 1 ? `مرحله ${toPersianDigits(getProjectPhaseNumber(proj))}` : '',
+                      multiProg && multiProg.totalDays > 1 ? multiProg.badgeText : '',
+                    ].filter(Boolean);
                     return (
                       <div
                         key={proj.id}
-                        className="p-3 space-y-2 rounded-md border border-line bg-sunken hover:border-brand shadow-none transition"
+                        style={{ '--k': tone.color } as React.CSSProperties}
+                        className="relative rounded-lg border border-line bg-sunken hover:border-line-strong transition-colors ps-3 pe-1.5 py-2 before:absolute before:start-0 before:top-2.5 before:bottom-2.5 before:w-[3px] before:rounded-full before:bg-[var(--k)]"
                       >
-                        {/* کل کارت پرونده را باز می‌کند؛ قبلاً فقط دو آیکن 26 پیکسلی */}
-                        <button
-                          type="button"
-                          onClick={() => onManageProject(proj)}
-                          className="w-full text-right space-y-2 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                          aria-label={`پرونده‌ی ${proj.code} ${proj.title}`}
-                        >
-                        <div className="flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-bold text-xs bg-raised text-brand-soft px-2 py-0.5 rounded">
-                              {proj.code}
-                            </span>
-                            {getProjectTotalPhases(proj) > 1 && (
-                              <span className="text-[11px] font-black px-1.5 py-0.5 rounded bg-brand-soft text-brand-ink border border-brand/30">
-                                مرحله {toPersianDigits(getProjectPhaseNumber(proj))}
-                              </span>
+                        <div className="flex items-start gap-1">
+                          {/* کل کارت پرونده را باز می‌کند */}
+                          <button
+                            type="button"
+                            onClick={() => onManageProject(proj)}
+                            className="min-w-0 flex-1 text-start cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand py-0.5"
+                            aria-label={`پرونده‌ی ${proj.code} ${proj.title}`}
+                          >
+                            <div className="text-[13px] font-medium text-ink line-clamp-1">{proj.title}</div>
+                            <div className="text-xs text-ink-3 mt-0.5 line-clamp-1">{meta.join(' · ')}</div>
+                            <div className="text-xs mt-1 flex items-center gap-x-1.5 gap-y-1 flex-wrap">
+                              <span className={tone.bad ? 'text-rose-700 dark:text-[#EE8C7E]' : 'text-ink-2'}>{tone.label}</span>
+                              {proj.isForceMajeure && <span className="text-rose-700 dark:text-[#EE8C7E]">· فورس‌ماژور</span>}
+                              <WarehouseStageBadge project={proj} size="xs" withPrefix />
+                            </div>
+                            {proj.specialTools && proj.specialTools.length > 0 && (
+                              <div className="text-xs text-ink-3 mt-1 line-clamp-1">ابزار: {proj.specialTools.join('، ')}</div>
                             )}
-                          </div>
-                          <StatusPill status={proj.status} qcStatus={proj.qcStatus} size="sm" />
+                          </button>
+                          <OverflowMenu size="sm" label={`کارهای ${proj.title}`} items={menu} />
                         </div>
-
-                        {/* Special Badges: Force Majeure, Warehouse Ready, Special Tools */}
-                        <div className="flex items-center gap-1 flex-wrap">
-                          {proj.isForceMajeure && (
-                            <span className="text-[11px] bg-rose-500/20 text-rose-300 font-bold px-1.5 py-0.5 rounded border border-rose-500/30 flex items-center gap-0.5">
-                              <span>🔥 فورس‌ماژور</span>
-                            </span>
-                          )}
-                          <WarehouseStageBadge project={proj} size="xs" withPrefix />
-                          {proj.specialTools && proj.specialTools.length > 0 && (
-                            <span className="text-[11px] bg-amber-500/20 text-amber-300 font-bold px-1.5 py-0.5 rounded border border-amber-500/30 flex items-center gap-1">
-                              <Wrench className="w-3 h-3 text-amber-400" />
-                              <span>{proj.specialTools.join('، ')}</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <div>
-                          <h4 className="font-semibold text-xs text-ink leading-snug line-clamp-1">
-                            {proj.title}
-                          </h4>
-                          {proj.customerName && proj.customerName !== proj.title && (
-                            <p className="text-xs text-ink-2 line-clamp-1">{proj.customerName}</p>
-                          )}
-                        </div>
-
-                        {/* اکیپ و بار کاری */}
-                        <div className="flex items-center justify-between text-xs text-ink-2 bg-canvas p-1.5 rounded-md border border-line">
-                          <span className="font-medium text-ink">
-                            {proj.assignedTeamName || 'بدون اکیپ'}
-                          </span>
-                          {durationHours > 0 && (
-                            <span className="font-semibold text-brand-ink tabular-nums">
-                              {toPersianDigits(durationHours)} ساعت
-                            </span>
-                          )}
-                          {formatProductCounts(projectProductCounts(proj)) && (
-                            <span className="text-ink-3">{formatProductCounts(projectProductCounts(proj))}</span>
-                          )}
-                        </div>
-                        </button>
-
-                        {/* اکشن‌ها: مدیر QC خودش تاریخ و اکیپ را عوض می‌کند (قبلاً برای خودش درخواست می‌فرستاد) */}
-                        {canEditSchedule && proj.status !== 'COMPLETED' && proj.status !== 'CANCELLED' && (
-                          <div className="flex items-center gap-2 pt-1 border-t border-line text-xs">
-                            {canEditDirectly && onEditProject ? (
-                              <button
-                                type="button"
-                                onClick={() => onEditProject(proj)}
-                                className="flex-1 min-h-[40px] rounded-md border border-line bg-canvas hover:bg-raised text-ink font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                                تغییر تاریخ یا اکیپ
-                              </button>
-                            ) : onProposeScheduleChange ? (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenProposeModal(proj)}
-                                className="flex-1 min-h-[40px] rounded-md border border-line bg-canvas hover:bg-raised text-brand-ink font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                              >
-                                <ArrowRightLeft className="w-3.5 h-3.5" />
-                                درخواست تغییر برنامه
-                              </button>
-                            ) : null}
+                        {confirmReturnId === proj.id && (
+                          <div className="mt-2 pt-2 border-t border-line flex items-center gap-2 text-xs">
+                            <span className="text-ink-2 flex-1">به رزروها برگردد؟</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmReturnId(null);
+                                void onReturnToBooking?.(proj);
+                              }}
+                              className="h-8 px-3 rounded-lg border border-rose-500/50 text-rose-700 dark:text-[#EE8C7E] font-medium cursor-pointer"
+                            >
+                              بله، برگردان
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmReturnId(null)}
+                              className="h-8 px-3 rounded-lg border border-line text-ink-2 cursor-pointer"
+                            >
+                              نه
+                            </button>
                           </div>
                         )}
                       </div>
@@ -924,42 +913,22 @@ export const MonthPlanner: React.FC<Props> = ({
                       disabled={!canEditSchedule || checkingBookingId === b.id}
                       onClick={() => void startAssigning(b)}
                       title="رزرو فروش بدون اکیپ — برای تخصیص بزنید"
-                      className="w-full text-right p-2.5 rounded-md border border-dashed border-sky-500/60 bg-sky-500/5 hover:bg-sky-500/10 transition cursor-pointer disabled:cursor-default"
+                      className="w-full text-start px-3 py-2 rounded-lg border border-dashed border-line-strong hover:bg-raised transition-colors cursor-pointer disabled:cursor-default"
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-ink truncate">{b.customerName}</span>
-                        <span className="shrink-0 text-[11px] font-bold text-sky-400">رزرو</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-medium text-ink truncate">{b.customerName}</span>
+                        <span className="shrink-0 text-xs text-ink-2 inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full bg-[#7FA8D6]" aria-hidden="true" />
+                          رزرو
+                        </span>
                       </div>
-                      <div className="text-[11px] text-ink-3 mt-0.5">
-                        {formatProductCounts(bookingProductCounts(b)) || `${toPersianDigits(b.lathsCount)} لت`}{b.isSmart ? ' · هوشمند' : ''}
+                      <div className="text-xs text-ink-3 mt-0.5">
+                        {formatProductCounts(bookingProductCounts(b)) || `${toPersianDigits(b.lathsCount)} لت`}
+                        {b.isSmart ? ' · هوشمند' : ''}
                         {canEditSchedule ? ' · تخصیص اکیپ' : ''}
                       </div>
                     </button>
                   ))}
-
-                  {/* دکمه افزودن همیشه هست (قبلاً بعد از اولین مأموریت روز ناپدید می‌شد) */}
-                  {canEditSchedule && onNewProject && (
-                    <button
-                      type="button"
-                      onClick={() => onNewProject(day.dateKey)}
-                      aria-label={`افزودن پروژه برای ${day.persianDayName}`}
-                      className={`w-full border border-dashed border-line hover:border-brand rounded-md flex items-center justify-center text-ink-3 hover:text-brand-ink text-xs transition cursor-pointer ${
-                        dayProjects.length === 0 && dayBookings.length === 0 ? 'py-5' : 'py-2.5'
-                      }`}
-                    >
-                      {dayProjects.length === 0 && dayBookings.length === 0 ? '+ افزودن پروژه' : '+ پروژه‌ی دیگر'}
-                    </button>
-                  )}
-                  {canEditSchedule && onContinueProject && (
-                    <button
-                      type="button"
-                      onClick={() => onContinueProject(day.dateKey)}
-                      aria-label={`ادامه‌ی کار یک پروژه‌ی تمام‌شده در ${day.persianDayName}`}
-                      className="w-full py-1.5 rounded-md flex items-center justify-center gap-1 text-ink-3 hover:text-brand-ink text-xs transition cursor-pointer"
-                    >
-                      <CalendarPlus className="w-3.5 h-3.5" /> ادامه‌ی کار تمام‌شده
-                    </button>
-                  )}
                 </div>
               </div>
             );

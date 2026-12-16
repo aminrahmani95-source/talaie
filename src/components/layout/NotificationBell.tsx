@@ -180,32 +180,35 @@ export const NotificationPrompt: React.FC<{ userId: string }> = ({ userId }) => 
   if (dismissed || (support !== 'default' && support !== 'ios-install')) return null;
   // یک خط جمع‌وجور؛ قبلاً یک کارت بزرگ بالای صفحه جای اولین کار را می‌گرفت
   return (
-    <div className="mb-3 rounded-lg border border-brand/40 bg-brand/10 px-3 py-2 flex items-center gap-2 flex-wrap">
-      <BellRing className="w-4 h-4 text-brand-ink shrink-0" />
-      <p className="text-xs font-bold text-ink grow min-w-0">اعلان گوشی برای توقف، تیکت و کار جدید خاموش است.</p>
-      {support === 'default' ? (
+    <div className="mb-3 rounded-xl border border-line bg-surface px-3 py-2 flex items-center gap-2 flex-wrap">
+      <BellRing className="w-4 h-4 text-ink-3 shrink-0" />
+      <p className="text-[13px] text-ink-2 flex-1 basis-40 min-w-0">اعلان گوشی برای توقف، تیکت و کار جدید خاموش است.</p>
+      <div className="flex items-center gap-1 shrink-0">
+        {support === 'default' && (
+          <button
+            type="button"
+            onClick={() => void requestNotificationPermission()}
+            className="px-3 rounded-lg bg-raised hover:bg-hover text-ink border border-line-strong text-[13px] font-medium transition-colors cursor-pointer min-h-[36px]"
+          >
+            روشن کن
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => void requestNotificationPermission()}
-          className="shrink-0 px-3 rounded-md bg-brand hover:bg-brand-hover text-on-brand text-xs font-black cursor-pointer min-h-[36px]"
+          onClick={() => {
+            dismissPrompt();
+            setDismissed(true);
+          }}
+          className="px-2 text-[13px] text-ink-3 hover:text-ink transition-colors cursor-pointer min-h-[36px]"
         >
-          روشن کن
+          بعداً
         </button>
-      ) : (
+      </div>
+      {support !== 'default' && (
         <div className="w-full">
           <PermissionHelp support={support} compact />
         </div>
       )}
-      <button
-        type="button"
-        onClick={() => {
-          dismissPrompt();
-          setDismissed(true);
-        }}
-        className="shrink-0 px-2 text-xs font-bold text-ink-3 hover:text-ink cursor-pointer min-h-[36px]"
-      >
-        بعداً
-      </button>
     </div>
   );
 };

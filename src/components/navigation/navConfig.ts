@@ -149,9 +149,10 @@ export function getBottomBarIds(role: string | undefined): ManagerTab[] {
 }
 
 export const BADGE_TONE_CLASS: Record<BadgeTone, string> = {
+  // فقط «خطر» رنگ دارد؛ بقیه‌ی شمارنده‌ها آرام‌اند تا نوار کناری با کار اصلی رقابت نکند
   danger: 'bg-rose-600 text-white',
-  brand: 'bg-brand text-on-brand',
-  info: 'bg-purple-600 text-white',
+  brand: 'bg-ink text-canvas',
+  info: 'bg-raised text-ink border border-line-strong',
 };
 
 export function formatBadge(n: number): string {

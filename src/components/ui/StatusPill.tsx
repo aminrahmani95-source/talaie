@@ -110,9 +110,9 @@ export const StatusPill: React.FC<StatusPillProps> = ({
     case 'PAUSED':
       return (
         <span
-          className={`inline-flex items-center font-bold rounded bg-indigo-500/10 text-indigo-300 border border-indigo-500/30 ${sizeClasses} ${className}`}
+          className={`inline-flex items-center font-bold rounded bg-sunken text-ink-2 border border-line-strong ${sizeClasses} ${className}`}
         >
-          <PauseCircle className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
+          <PauseCircle className="w-3.5 h-3.5 shrink-0 text-ink-3" />
           <span>{customLabel || 'نیمه‌کاره — ادامه روز بعد'}</span>
         </span>
       );

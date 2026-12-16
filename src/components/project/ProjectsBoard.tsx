@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Search, ChevronLeft, FolderOpen, X } from 'lucide-react';
+import { Search, FolderOpen, X } from 'lucide-react';
 import type { Project, Ticket } from '../../types';
 import { formatJalali, toPersianDigits } from '../../utils/jalali';
 import { useToday } from '../../hooks/useToday';
@@ -46,21 +46,29 @@ const isCurrent = (p: Project) => p.status !== 'COMPLETED' && p.status !== 'CANC
 const inTab = (t: Tab, p: Project, f: ProjectFlags) =>
   t === 'ACTION' ? matchesFilter(p, f, 'ACTION') : t === 'CURRENT' ? isCurrent(p) : t === 'DONE' ? p.status === 'COMPLETED' : true;
 
-/** یک برچسب، فقط مهم‌ترین چیزی که این پروژه لازم دارد */
-function badgeOf(p: Project, f: ProjectFlags): { text: string; cls: string } {
-  if (f.stuck) return { text: 'متوقف', cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300' };
-  if (f.openTickets > 0) return { text: `${toPersianDigits(f.openTickets)} تیکت باز`, cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' };
-  if (f.qcRejected) return { text: 'رد QC', cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300' };
-  if (f.awaitingQc) return { text: 'منتظر QC', cls: 'bg-brand/15 text-brand-ink' };
-  if (p.status === 'EN_ROUTE') return { text: 'در مسیر', cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300' };
-  if (p.status === 'IN_PROGRESS') return { text: 'سر کار', cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300' };
-  if (p.status === 'PAUSED') return { text: 'نیمه‌کاره', cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' };
-  if (f.today) return { text: 'امروز', cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300' };
-  if (p.status === 'MEASUREMENT_PENDING') return { text: 'اندازه‌گیری', cls: 'bg-raised text-ink-2' };
-  if (p.status === 'SCHEDULED') return { text: 'برنامه‌ریزی‌شده', cls: 'bg-raised text-ink-2' };
-  if (p.status === 'COMPLETED') return { text: 'تمام‌شده', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' };
-  return { text: 'لغوشده', cls: 'bg-raised text-ink-3' };
+/** یک وضعیت، فقط مهم‌ترین چیزی که این پروژه لازم دارد؛ رنگ فقط در نقطه (و قرمز برای مشکل) */
+const BAD = 'text-rose-700 dark:text-[#EE8C7E]';
+function badgeOf(p: Project, f: ProjectFlags): { text: string; dot: string; bad?: boolean } {
+  if (f.stuck) return { text: 'متوقف', dot: '#E0705F', bad: true };
+  if (f.openTickets > 0) return { text: `${toPersianDigits(f.openTickets)} تیکت باز`, dot: '#D9A441' };
+  if (f.qcRejected) return { text: 'رد QC', dot: '#E0705F', bad: true };
+  if (f.awaitingQc) return { text: 'منتظر QC', dot: '#C9A45C' };
+  if (p.status === 'EN_ROUTE') return { text: 'در مسیر', dot: '#D9A441' };
+  if (p.status === 'IN_PROGRESS') return { text: 'سر کار', dot: '#D9A441' };
+  if (p.status === 'PAUSED') return { text: 'نیمه‌کاره', dot: '#D9A441' };
+  if (f.today) return { text: 'امروز', dot: '#7FA8D6' };
+  if (p.status === 'MEASUREMENT_PENDING') return { text: 'اندازه‌گیری', dot: '#8F897B' };
+  if (p.status === 'SCHEDULED') return { text: 'برنامه‌ریزی‌شده', dot: '#7FA8D6' };
+  if (p.status === 'COMPLETED') return { text: 'تمام‌شده', dot: '#6FC29A' };
+  return { text: 'لغوشده', dot: '#8F897B' };
 }
+
+const StatusCell: React.FC<{ b: ReturnType<typeof badgeOf> }> = ({ b }) => (
+  <span className={`inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap ${b.bad ? BAD : 'text-ink-2'}`}>
+    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: b.dot }} aria-hidden="true" />
+    {b.text}
+  </span>
+);
 
 export interface ProjectsBoardProps {
   projects: Project[];
@@ -123,26 +131,53 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
   }, [rows, tab, narrow, team, q, searching]);
 
   return (
-    <div className="space-y-3">
-      {/* جستجو: بزرگ و همیشه در همه‌ی پروژه‌ها */}
-      <div className="flex gap-2">
+    <div className="@container space-y-3">
+      {/* جستجو، چهار دسته و اکیپ: روی کامپیوتر در یک خط، روی گوشی زیر هم */}
+      <div className="flex flex-col @min-[860px]:flex-row gap-2">
         <label className="relative grow">
           <span className="sr-only">جستجوی پروژه</span>
-          <Search className="w-5 h-5 text-ink-3 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-5 h-5 text-ink-3 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="جستجوی نام، کد، کارفرما، نشانی یا تلفن"
-            className="w-full h-12 pr-11 pl-3 rounded-xl border border-line bg-surface text-[15px] text-ink placeholder:text-ink-3 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand"
+            className="w-full h-11 ps-11 pe-3 rounded-xl border border-line bg-surface text-[15px] text-ink placeholder:text-ink-3 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand"
           />
         </label>
+        {!searching && (
+          <div role="tablist" aria-label="دسته‌ی پروژه‌ها" className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-sunken border border-line @min-[860px]:w-[460px] shrink-0">
+            {TABS.map((t) => {
+              const sel = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={sel}
+                  onClick={() => {
+                    setTab(t.id);
+                    setNarrow(null);
+                  }}
+                  className={`h-9 rounded-lg text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    sel ? 'bg-ink text-canvas' : 'text-ink-2 hover:text-ink'
+                  }`}
+                >
+                  {t.label}
+                  <span className={`ms-1 tabular-nums text-xs ${sel ? 'opacity-70' : t.id === 'ACTION' && counts.ACTION > 0 ? BAD : 'text-ink-3'}`}>
+                    {toPersianDigits(counts[t.id])}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {teams.length > 1 && (
           <select
             aria-label="اکیپ"
             value={team}
             onChange={(e) => setTeam(e.target.value)}
-            className="hidden sm:block h-12 w-44 px-2 rounded-xl border border-line bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand"
+            className="hidden @min-[860px]:block h-11 w-40 px-2 rounded-xl border border-line bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand shrink-0"
           >
             <option value="ALL">همه‌ی اکیپ‌ها</option>
             {teams.map(([id, n]) => (
@@ -155,48 +190,19 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
         )}
       </div>
 
-      {/* چهار زبانه */}
-      {!searching && (
-        <div role="tablist" aria-label="دسته‌ی پروژه‌ها" className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-sunken border border-line">
-          {TABS.map((t) => {
-            const sel = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={sel}
-                onClick={() => {
-                  setTab(t.id);
-                  setNarrow(null);
-                }}
-                className={`h-10 rounded-lg text-[13px] sm:text-sm font-bold transition cursor-pointer ${
-                  sel ? 'bg-surface text-ink shadow-sm border border-line' : 'text-ink-2 hover:text-ink'
-                }`}
-              >
-                {t.label}
-                <span className={`mr-1 tabular-nums text-[12px] ${t.id === 'ACTION' && counts.ACTION > 0 && !sel ? 'text-rose-600 dark:text-rose-400' : 'text-ink-3'}`}>
-                  {toPersianDigits(counts[t.id])}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* فیلتر باریک‌تری که از پیشخوان آمده؛ با ✕ برداشته می‌شود */}
       {!searching && narrow && (
         <button
           type="button"
           onClick={() => setNarrow(null)}
-          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-brand/15 text-brand-ink text-xs font-bold cursor-pointer"
+          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-raised border border-line-strong text-ink text-[13px] cursor-pointer"
         >
           فقط: {PROJECT_FILTER_LABELS[narrow]}
           <X className="w-3.5 h-3.5" />
         </button>
       )}
       {searching && (
-        <p className="text-[12.5px] text-ink-3">
+        <p className="text-[13px] text-ink-3">
           {toPersianDigits(list.length)} نتیجه در همه‌ی پروژه‌ها
         </p>
       )}
@@ -204,39 +210,89 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
       {list.length === 0 ? (
         <div className="rounded-xl border border-dashed border-line bg-surface py-12 px-4 text-center">
           <FolderOpen className="w-8 h-8 text-ink-3 mx-auto" />
-          <p className="mt-2 text-sm font-bold text-ink">
+          <p className="mt-2 text-sm text-ink-2">
             {searching ? 'پروژه‌ای با این جستجو پیدا نشد.' : tab === 'ACTION' ? 'کاری منتظر شما نیست.' : 'پروژه‌ای در این بخش نیست.'}
           </p>
         </div>
       ) : (
-        <ul className="rounded-xl border border-line bg-surface divide-y divide-line overflow-hidden">
-          {list.map(({ p, f }) => {
-            const b = badgeOf(p, f);
-            const target: 'issues' | 'qc' | undefined = f.stuck || f.openTickets > 0 ? 'issues' : f.awaitingQc || f.qcRejected ? 'qc' : undefined;
-            const sub = [p.code, p.customerName && p.customerName !== p.title ? p.customerName : null, p.scheduledDate ? formatJalali(p.scheduledDate) : null, p.assignedTeamName]
-              .filter(Boolean)
-              .join(' · ');
-            return (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpenProject(p, target)}
-                  className="w-full flex items-center gap-3 px-3.5 sm:px-4 py-3.5 text-right hover:bg-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
-                >
-                  <span className="min-w-0 grow">
-                    <span className="block text-[15px] font-bold text-ink truncate">{p.title}</span>
-                    <span className="block text-[12.5px] text-ink-3 truncate mt-0.5 tabular-nums">{sub}</span>
-                  </span>
-                  <span className={`shrink-0 px-2.5 py-1 rounded-full text-[12px] font-bold ${b.cls}`}>{b.text}</span>
-                  <ChevronLeft className="w-4 h-4 text-ink-3 shrink-0" aria-hidden />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          {/* کامپیوتر: جدول با ستون‌های جدا */}
+          <div className="hidden @min-[720px]:block rounded-xl border border-line bg-surface overflow-hidden">
+            <table className="w-full text-[13px]">
+              <thead>
+                <tr className="text-ink-3 text-xs border-b border-line">
+                  <th scope="col" className="text-start font-medium px-4 py-2.5">پروژه</th>
+                  <th scope="col" className="text-start font-medium px-3 py-2.5">کارفرما</th>
+                  <th scope="col" className="text-start font-medium px-3 py-2.5">تاریخ نصب</th>
+                  <th scope="col" className="text-start font-medium px-3 py-2.5">اکیپ</th>
+                  <th scope="col" className="text-start font-medium px-4 py-2.5">وضعیت</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map(({ p, f }) => {
+                  const b = badgeOf(p, f);
+                  const target: 'issues' | 'qc' | undefined = f.stuck || f.openTickets > 0 ? 'issues' : f.awaitingQc || f.qcRejected ? 'qc' : undefined;
+                  return (
+                    <tr
+                      key={p.id}
+                      onClick={() => onOpenProject(p, target)}
+                      className="border-b border-line last:border-b-0 hover:bg-hover transition-colors cursor-pointer"
+                    >
+                      <td className="px-4 py-3 max-w-0 w-[34%]">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenProject(p, target);
+                          }}
+                          className="block w-full text-start cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        >
+                          <span className="block text-sm font-medium text-ink truncate">{p.title}</span>
+                          <span className="block font-mono text-xs text-ink-3 mt-0.5">{p.code}</span>
+                        </button>
+                      </td>
+                      <td className="px-3 py-3 text-ink-2 max-w-0 truncate">{p.customerName && p.customerName !== p.title ? p.customerName : '—'}</td>
+                      <td className="px-3 py-3 text-ink-2 tabular-nums whitespace-nowrap">{p.scheduledDate ? formatJalali(p.scheduledDate) : '—'}</td>
+                      <td className="px-3 py-3 text-ink-2 max-w-0 truncate">{p.assignedTeamName || 'بدون اکیپ'}</td>
+                      <td className="px-4 py-3">
+                        <StatusCell b={b} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* گوشی: فهرست ساده */}
+          <ul className="@min-[720px]:hidden rounded-xl border border-line bg-surface divide-y divide-line overflow-hidden">
+            {list.map(({ p, f }) => {
+              const b = badgeOf(p, f);
+              const target: 'issues' | 'qc' | undefined = f.stuck || f.openTickets > 0 ? 'issues' : f.awaitingQc || f.qcRejected ? 'qc' : undefined;
+              const sub = [p.code, p.customerName && p.customerName !== p.title ? p.customerName : null, p.scheduledDate ? formatJalali(p.scheduledDate) : null, p.assignedTeamName]
+                .filter(Boolean)
+                .join(' · ');
+              return (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenProject(p, target)}
+                    className="w-full flex items-center gap-3 px-3.5 py-3.5 text-start hover:bg-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+                  >
+                    <span className="min-w-0 grow">
+                      <span className="block text-[15px] font-medium text-ink truncate">{p.title}</span>
+                      <span className="block text-[13px] text-ink-3 truncate mt-0.5 tabular-nums">{sub}</span>
+                    </span>
+                    <StatusCell b={b} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
       {list.length > 0 && !searching && (
-        <p className="text-[12px] text-ink-3 text-center tabular-nums">{toPersianDigits(list.length)} پروژه</p>
+        <p className="text-xs text-ink-3 text-center tabular-nums">{toPersianDigits(list.length)} پروژه</p>
       )}
     </div>
   );

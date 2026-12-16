@@ -524,6 +524,9 @@ export interface Project {
   salesRepName?: string; // نام کارشناس فروش ثبت‌کننده
   /** پروژه‌ی دولتی/اداری: امضا و تاییدیه‌ی تحویل را کارشناس فروش از کارفرما می‌گیرد، نه اکیپ نصب */
   salesSignoffRequired?: boolean;
+  /** کار از برنامه‌ی نصب به رزروهای فروش برگشت (پروژه لغو شد و رزرو دوباره منتظر تخصیص است) */
+  returnedToBookingId?: string;
+  returnedToBookingAt?: string;
   specialTools?: string[]; // ابزارهای ویژه تخصیص‌یافته (فارسی‌بر، دریل سرکج، نردبان بلند)
   customerDisclaimerAgreed?: boolean; // تایید سلب مسئولیت حقوقی توسط کارفرما
 

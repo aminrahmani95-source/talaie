@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { getDisplayName } from '../../utils/technicianName';
-import { StatTile } from '../ui/StatTile';
+import { FigureLine } from '../ui/FigureLine';
+import { DashboardTitle } from '../ui/DashboardTitle';
 import { NavigateSheet } from '../common/NavigateSheet';
 import { Project, User } from '../../types';
 import {
@@ -34,7 +34,7 @@ interface Props {
 }
 
 export const MeasurementDashboard: React.FC<Props> = ({
-  currentUser,
+  currentUser: _currentUser,
   projects,
   onSaveMeasurement,
   onViewProposal,
@@ -121,48 +121,43 @@ export const MeasurementDashboard: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      {/* سربرگ */}
-      <header className="px-0.5">
-        <p className="text-[12.5px] text-ink-3">اندازه‌گیری دوم و تأیید بستر (کناف، برق، دیوار)</p>
-        <h1 className="text-[26px] sm:text-[32px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5">
-          سلام، {getDisplayName(currentUser.name)}
-        </h1>
-      </header>
+      {/* سربرگ: نام صفحه و تاریخ؛ زیرش دو عدد که زبانه هم هستند */}
+      <DashboardTitle title="اندازه‌گیری دوم" meta="متراژ و تأیید بستر" />
 
-      <div className="grid grid-cols-2 gap-3">
-        <StatTile
-          label="در انتظار متراژ"
-          value={toPersianDigits(pendingVisits.length)}
-          hint="بازدیدهای مانده"
-          tone="warn"
-          muted={pendingVisits.length === 0}
-          icon={<Clock className="w-4 h-4" />}
-          selected={viewTab === 'PENDING'}
-          onClick={() => setViewTab('PENDING')}
-        />
-        <StatTile
-          label="تأییدشده"
-          value={toPersianDigits(completedVisits.length)}
-          hint="سوابق بازدید"
-          tone="ok"
-          muted={completedVisits.length === 0}
-          icon={<CheckCircle2 className="w-4 h-4" />}
-          selected={viewTab === 'COMPLETED'}
-          onClick={() => setViewTab('COMPLETED')}
-        />
-      </div>
+      <FigureLine
+        ariaLabel="بخش‌های اندازه‌گیری"
+        className="-mt-1"
+        items={[
+          {
+            key: 'PENDING',
+            value: toPersianDigits(pendingVisits.length),
+            label: 'منتظر متراژ',
+            muted: pendingVisits.length === 0,
+            selected: viewTab === 'PENDING',
+            onClick: () => setViewTab('PENDING'),
+          },
+          {
+            key: 'COMPLETED',
+            value: toPersianDigits(completedVisits.length),
+            label: 'تأییدشده',
+            muted: completedVisits.length === 0,
+            selected: viewTab === 'COMPLETED',
+            onClick: () => setViewTab('COMPLETED'),
+          },
+        ]}
+      />
 
       {/* Main List */}
       <div className="space-y-3">
-        <h3 className="text-sm font-black text-ink flex items-center gap-2 px-1">
+        <h3 className="text-base font-semibold text-ink flex items-center gap-2 px-1">
           {viewTab === 'PENDING' ? (
             <>
-              <Clock className="w-4 h-4 text-brand-ink" />
+              <Clock className="w-4 h-4 text-ink-3" />
               <span>پروژه‌های نیازمند اندازه‌گیری و تایید بستر ({toPersianDigits(pendingVisits.length)})</span>
             </>
           ) : (
             <>
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <CheckCircle2 className="w-4 h-4 text-ink-3" />
               <span>پروژه‌های اندازه‌گیری‌شده و دارای تاییدیه بستر ({toPersianDigits(completedVisits.length)})</span>
             </>
           )}
@@ -194,8 +189,7 @@ export const MeasurementDashboard: React.FC<Props> = ({
                         </span>
                         {proj.isForceMajeure && (
                           <span className="text-[12px] bg-rose-500/20 text-rose-300 font-bold px-2 py-0.5 rounded border border-rose-500/30">
-                            فورس‌ماژور 🔥
-                          </span>
+                            فورس‌ماژور                          </span>
                         )}
                         <h4 className="text-sm font-black text-ink">{proj.title}</h4>
                       </div>
@@ -398,7 +392,7 @@ export const MeasurementDashboard: React.FC<Props> = ({
                           ) : (
                             <CheckCircle2 className="w-4 h-4" />
                           )}
-                          <span>تایید نهایی متراژ و ارجاع به تقویم نصب ✅</span>
+                          <span>تایید نهایی متراژ و ارجاع به تقویم نصب</span>
                         </button>
                       </div>
                     </div>

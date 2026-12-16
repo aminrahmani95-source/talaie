@@ -6,10 +6,8 @@ import {
   Edit2,
   Trash2,
   KeyRound,
-  Phone,
   CheckCircle2,
   Wrench,
-  Loader2,
   AlertTriangle,
   Search,
   Building2,
@@ -23,6 +21,7 @@ import { toPersianDigits, toEnglishDigits } from '../../utils/jalali';
 import { SupabaseSyncService } from '../../utils/supabase';
 import { PageHeader } from '../ui/PageHeader';
 import { Button } from '../ui/Button';
+import { OverflowMenu } from '../ui/OverflowMenu';
 import { Avatar } from '../ui/Avatar';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Sheet } from '../ui/Sheet';
@@ -316,7 +315,7 @@ export const TechniciansManager: React.FC<Props> = ({
     if (u.role === 'CEO') {
       return {
         label: 'مدیرعامل',
-        classes: 'bg-purple-500/20 text-purple-300 border border-purple-500/40',
+        classes: 'bg-raised text-ink-2 border border-line-strong',
       };
     }
     if (u.role === 'QC_MANAGER') {
@@ -352,7 +351,7 @@ export const TechniciansManager: React.FC<Props> = ({
     if (u.role === 'LEAD_TECHNICIAN') {
       return {
         label: 'سرپرست اکیپ نصب',
-        classes: 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40',
+        classes: 'bg-raised text-ink-2 border border-line-strong',
       };
     }
     return {
@@ -844,103 +843,78 @@ export const TechniciansManager: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Users Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 @min-[900px]:grid-cols-3 gap-3.5">
-            {filteredUsers.map((u) => {
-              const badge = getRoleBadge(u);
-
-              return (
-                <div
-                  key={u.id}
-                  className="bg-surface rounded-lg p-4 border border-line  hover:border-brand/60 transition space-y-3 relative"
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Avatar name={getDisplayName(u.name)} id={u.id} size="lg" />
-                      <div className="min-w-0">
-                        <h4 className="font-bold text-sm text-ink truncate">
-                          {getDisplayName(u.name)}
-                        </h4>
-                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                          <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${badge.classes}`}>
-                            {badge.label}
-                          </span>
-                          {u.active === false ? (
-                            <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
-                              غیرفعال
+          {/* کامپیوتر: جدول؛ گوشی: فهرست. کارهای هر نفر در منوی ⋯ */}
+          {(() => {
+            const menuFor = (u: User) => [
+              ...(!readOnly
+                ? [
+                    { label: 'ویرایش حساب', icon: <Edit2 className="w-4 h-4" />, onClick: () => handleOpenEdit(u) },
+                    { label: 'تغییر رمز عبور', icon: <KeyRound className="w-4 h-4" />, onClick: () => handleOpenResetPassword(u) },
+                  ]
+                : []),
+              ...(onImpersonateUser && u.id !== currentUserId
+                ? [{ label: 'ورود و بازرسی پنل این کاربر', icon: <Eye className="w-4 h-4" />, onClick: () => onImpersonateUser(u) }]
+                : []),
+              ...(!readOnly
+                ? [{ label: 'حذف حساب', icon: <Trash2 className="w-4 h-4" />, danger: true, onClick: () => void handleDelete(u) }]
+                : []),
+            ];
+            const Status = ({ u }: { u: User }) => (
+              <span className={`inline-flex items-center gap-1.5 text-[13px] ${u.active === false ? 'text-rose-700 dark:text-[#EE8C7E]' : 'text-ink-2'}`}>
+                <span className={`w-2 h-2 rounded-full ${u.active === false ? 'bg-[#E0705F]' : 'bg-[#6FC29A]'}`} aria-hidden="true" />
+                {deleteLoadingId === u.id ? 'در حال حذف…' : u.active === false ? 'غیرفعال' : 'فعال'}
+              </span>
+            );
+            return (
+              <>
+                <div className="hidden @min-[720px]:block rounded-xl border border-line bg-surface overflow-visible">
+                  <table className="w-full text-[13px]">
+                    <thead>
+                      <tr className="text-ink-3 text-xs border-b border-line">
+                        <th scope="col" className="text-start font-medium px-4 py-2.5">نام</th>
+                        <th scope="col" className="text-start font-medium px-3 py-2.5">نقش</th>
+                        <th scope="col" className="text-start font-medium px-3 py-2.5">موبایل</th>
+                        <th scope="col" className="text-start font-medium px-3 py-2.5">وضعیت</th>
+                        <th scope="col" className="px-3 py-2.5"><span className="sr-only">کارها</span></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredUsers.map((u) => (
+                        <tr key={u.id} className="border-b border-line last:border-b-0">
+                          <td className="px-4 py-2.5">
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <Avatar name={getDisplayName(u.name)} id={u.id} size="sm" />
+                              <span className="text-sm font-medium text-ink truncate">{getDisplayName(u.name)}</span>
                             </span>
-                          ) : (
-                            <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                              فعال
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className={`flex items-center gap-1 shrink-0 ${readOnly ? 'hidden' : ''}`}>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(u)}
-                        className="w-8 h-8 flex items-center justify-center text-ink-3 hover:text-brand-soft hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition cursor-pointer"
-                        title="ویرایش حساب"
-                        aria-label={`ویرایش حساب ${getDisplayName(u.name)}`}
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenResetPassword(u)}
-                        className="w-8 h-8 flex items-center justify-center text-ink-3 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 rounded-lg transition cursor-pointer"
-                        title="تغییر رمز عبور"
-                        aria-label={`تغییر رمز عبور ${getDisplayName(u.name)}`}
-                      >
-                        <KeyRound className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={Boolean(deleteLoadingId) || isSubmitting}
-                        onClick={() => handleDelete(u)}
-                        className="w-8 h-8 flex items-center justify-center text-ink-3 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition cursor-pointer disabled:opacity-50"
-                        title="حذف حساب"
-                        aria-label={`حذف حساب ${getDisplayName(u.name)}`}
-                      >
-                        {deleteLoadingId === u.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-rose-600" />
-                        ) : (
-                          <Trash2 className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="bg-sunken rounded-md p-2.5 border border-line-strong text-xs">
-                    <div className="flex items-center justify-between text-ink-3">
-                      <span className="flex items-center gap-1.5">
-                        <Phone className="w-3.5 h-3.5 text-brand-ink" />
-                        <span>موبایل سازمانی:</span>
-                      </span>
-                      <span className="font-mono font-bold text-ink" dir="ltr">
-                        {u.phone}
-                      </span>
-                    </div>
-                  </div>
-
-                  {onImpersonateUser && u.id !== currentUserId && (
-                    <button
-                      type="button"
-                      onClick={() => onImpersonateUser(u)}
-                      className="w-full py-2 px-3 rounded-lg text-xs font-bold bg-brand/10 hover:bg-brand/20 text-brand-ink border border-brand/40 hover:border-brand flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-xs"
-                      title={`ورود به پنل و مشاهده سامانه از دیدگاه ${getDisplayName(u.name)}`}
-                    >
-                      <Eye className="w-3.5 h-3.5 text-brand-ink" />
-                      <span>ورود و بازرسی پنل این کاربر</span>
-                    </button>
-                  )}
+                          </td>
+                          <td className="px-3 py-2.5 text-ink-2">{getRoleBadge(u).label}</td>
+                          <td className="px-3 py-2.5 text-ink-2 font-mono" dir="ltr" style={{ textAlign: 'right' }}>{u.phone}</td>
+                          <td className="px-3 py-2.5"><Status u={u} /></td>
+                          <td className="px-3 py-2.5 text-end">
+                            <OverflowMenu size="sm" label={`کارهای ${getDisplayName(u.name)}`} items={menuFor(u)} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              );
-            })}
-          </div>
+                <ul className="@min-[720px]:hidden rounded-xl border border-line bg-surface divide-y divide-line">
+                  {filteredUsers.map((u) => (
+                    <li key={u.id} className="flex items-center gap-3 px-3.5 py-3">
+                      <Avatar name={getDisplayName(u.name)} id={u.id} size="sm" />
+                      <span className="min-w-0 grow">
+                        <span className="block text-[15px] font-medium text-ink truncate">{getDisplayName(u.name)}</span>
+                        <span className="block text-[13px] text-ink-3 truncate">{getRoleBadge(u).label}</span>
+                        <span className="block text-[13px] text-ink-3 font-mono text-start" dir="ltr" style={{ textAlign: 'right' }}>{u.phone}</span>
+                      </span>
+                      <Status u={u} />
+                      <OverflowMenu size="sm" label={`کارهای ${getDisplayName(u.name)}`} items={menuFor(u)} />
+                    </li>
+                  ))}
+                </ul>
+              </>
+            );
+          })()}
         </>
       )}
 
@@ -1019,7 +993,7 @@ export const TechniciansManager: React.FC<Props> = ({
                 onClick={() => setRole('CEO')}
                 className={`p-2 rounded-md border text-xs font-bold transition text-center min-h-[44px] cursor-pointer ${
                   role === 'CEO'
-                    ? 'border-purple-500 bg-purple-500/20 text-purple-300'
+                    ? 'border-line-strong bg-raised text-ink-2'
                     : 'border-line text-ink-3 hover:text-ink'
                 }`}
               >
@@ -1085,7 +1059,7 @@ export const TechniciansManager: React.FC<Props> = ({
                 onClick={() => setRole('LEAD_TECHNICIAN')}
                 className={`p-2 rounded-md border text-xs font-bold transition text-center min-h-[44px] cursor-pointer ${
                   role === 'LEAD_TECHNICIAN'
-                    ? 'border-indigo-500 bg-indigo-500/20 text-indigo-300'
+                    ? 'border-line-strong bg-raised text-ink-2'
                     : 'border-line text-ink-3 hover:text-ink'
                 }`}
               >

@@ -63,7 +63,12 @@ export const ReportCompletionModal: React.FC<Props> = ({
   onSubmit,
 }) => {
   useEscapeKey(onClose);
-  const [activeTab, setActiveTab] = useState<'PHOTOS' | 'CHECKLIST' | 'SIGNATURE'>('PHOTOS');
+  // سه مرحله‌ی پشت‌سرهم: ۱ مقدار و وضعیت، ۲ عکس‌ها، ۳ چک‌لیست و امضا (CHECKLIST و SIGNATURE هر دو مرحله‌ی ۳اند)
+  const [activeTab, setActiveTab] = useState<'AMOUNT' | 'PHOTOS' | 'CHECKLIST' | 'SIGNATURE'>('AMOUNT');
+  const step = activeTab === 'AMOUNT' ? 1 : activeTab === 'PHOTOS' ? 2 : 3;
+  // کادر «علت انجام نشدن» فقط برای بندی که تیکش برداشته شد یا بعد از خطای ارسال دیده می‌شود
+  const [showReasons, setShowReasons] = useState(false);
+  const [untouched, setUntouched] = useState<Set<string>>(() => new Set());
 
   // Photo states (strip empty placeholders from optimistic un-uploaded entries)
   const [beforePhotos, setBeforePhotos] = useState<string[]>(() =>
@@ -126,6 +131,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
     e: React.ChangeEvent<HTMLInputElement>,
     type: 'BEFORE' | 'AFTER'
   ) => {
+    setUploadError('');
     const files = e.target.files;
     if (!files) return;
 
@@ -170,6 +176,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
   };
 
   const toggleChecklistItem = (key: keyof HandoverChecklist) => {
+    if (checklist[key]) setUntouched((prev) => new Set(prev).add(String(key)));
     setChecklist((prev) => ({
       ...prev,
       [key]: !prev[key],
@@ -215,7 +222,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
       if (completionMode === 'EXCEPTIONAL_PARTIAL') {
         if (exceptionalReason.trim().length < 10) {
           setUploadError('برای ثبت اتمام استثنایی با کسری اقلام، درج علت مستند (حداقل 10 کاراکتر) الزامی است.');
-          setActiveTab('PHOTOS');
+          setActiveTab('AMOUNT');
           return;
         }
       } else {
@@ -223,7 +230,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
           setUploadError(
             `پروژه دارای ${toPersianDigits(incompleteReport.totalRemainingUnits)} واحد کار باقیمانده نسبت به طرح مصوب است. لطفاً تایید فرمایید که این اقلام امروز نصب شدند، یا گزینه «اتمام استثنایی با کسری اقلام» را انتخاب نمایید.`
           );
-          setActiveTab('PHOTOS');
+          setActiveTab('AMOUNT');
           return;
         }
       }
@@ -232,6 +239,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
     for (const item of CHECKLIST_FIELDS) {
       if (!checklist[item.key] && !checklistNotes[item.key]?.trim()) {
         setUploadError(`لطفاً آیتم «${item.label}» را تایید فرمایید یا علت عدم اجرای آن را بنویسید.`);
+        setShowReasons(true);
         setActiveTab('CHECKLIST');
         return;
       }
@@ -322,6 +330,30 @@ export const ReportCompletionModal: React.FC<Props> = ({
     }
   };
 
+  // رفتن به مرحله‌ی بعد، با همان بررسی‌های ارسال برای همین مرحله
+  const goNext = () => {
+    setUploadError('');
+    if (step === 1) {
+      if (incompleteReport.hasIncomplete) {
+        if (completionMode === 'EXCEPTIONAL_PARTIAL' && exceptionalReason.trim().length < 10) {
+          setUploadError('برای تحویل با کسری، علت را بنویسید (دست‌کم 10 حرف).');
+          return;
+        }
+        if (completionMode !== 'EXCEPTIONAL_PARTIAL' && !confirmFinishedToday) {
+          setUploadError('تأیید کنید که همه‌ی اقلام باقیمانده امروز نصب شد، یا «تحویل با کسری» را انتخاب کنید.');
+          return;
+        }
+      }
+      setActiveTab('PHOTOS');
+      return;
+    }
+    if (afterPhotos.length === 0) {
+      setUploadError('حداقل یک عکس «بعد از نصب» لازم است؛ بدون عکس، QC نمی‌تواند کار را تأیید کند.');
+      return;
+    }
+    setActiveTab('CHECKLIST');
+  };
+
   return (
     <Portal><div
       role="dialog"
@@ -340,7 +372,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
               <h3 id="report-modal-title" className="font-bold text-sm sm:text-base text-ink">
                 ثبت اتمام نصب و تحویل QC
               </h3>
-              <p className="text-xs text-brand-ink line-clamp-1">{project.title}</p>
+              <p className="text-[13px] text-ink-2 line-clamp-1">{project.title}</p>
             </div>
           </div>
           <button
@@ -353,66 +385,37 @@ export const ReportCompletionModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="grid grid-cols-3 border-b border-line bg-canvas text-xs font-semibold text-center shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab('PHOTOS')}
-            className={`py-3 transition border-b-2 cursor-pointer ${
-              activeTab === 'PHOTOS'
-                ? 'border-brand text-brand-ink bg-surface'
-                : 'border-transparent text-ink-2 hover:text-ink'
-            }`}
-          >
-            1. عکس<span className="hidden sm:inline">‌های کار</span> ({toPersianDigits(beforePhotos.length + afterPhotos.length)})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('CHECKLIST')}
-            className={`py-3 transition border-b-2 cursor-pointer ${
-              activeTab === 'CHECKLIST'
-                ? 'border-brand text-brand-ink bg-surface'
-                : 'border-transparent text-ink-2 hover:text-ink'
-            }`}
-          >
-            2. چک‌لیست<span className="hidden sm:inline"> تحویل</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('SIGNATURE')}
-            className={`py-3 transition border-b-2 cursor-pointer ${
-              activeTab === 'SIGNATURE'
-                ? 'border-brand text-brand-ink bg-surface'
-                : 'border-transparent text-ink-2 hover:text-ink'
-            }`}
-          >
-            3. <span className="hidden sm:inline">تحویل و </span>امضا
-          </button>
+        {/* پیشرفت: مرحله‌ی چند از سه */}
+        <div className="px-5 pt-3 pb-3 bg-canvas border-b border-line shrink-0">
+          <div className="flex gap-1.5" aria-hidden="true">
+            {[1, 2, 3].map((n) => (
+              <span key={n} className={`h-1 flex-1 rounded-full ${n <= step ? 'bg-brand' : 'bg-raised'}`} />
+            ))}
+          </div>
+          <p className="text-[13px] text-ink-2 mt-2">
+            مرحله {toPersianDigits(step)} از {toPersianDigits(3)}: {step === 1 ? 'مقدار نصب و وضعیت تحویل' : step === 2 ? 'عکس‌ها' : 'چک‌لیست و امضا'}
+          </p>
         </div>
 
         {/* Content */}
         <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
           {uploadError && (
-            <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-md text-xs font-semibold text-rose-300 flex items-center gap-2">
+            <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-lg text-[13px] font-medium text-rose-700 dark:text-[#EE8C7E] flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
               <span>{uploadError}</span>
             </div>
           )}
 
-          {/* Original Plan & Completed Items Verification (P2.1) */}
-          <div className="p-3.5 rounded-lg bg-sunken border border-line space-y-2">
+          {/* مرحله‌ی ۱: چقدر نصب شد و وضعیت تحویل */}
+          {activeTab === 'AMOUNT' && (
+          <div className="space-y-2">
+            <h4 className="text-[15px] font-medium text-ink">چقدر نصب شد؟</h4>
             <div className="flex items-center justify-between text-xs font-bold text-ink">
               <span className="flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-brand-ink" />
-                <span>بررسی تطبیق طرح اولیه و نصب نهایی:</span>
+                <Layers className="w-4 h-4 text-ink-3" />
+                <span>طرح و نصب</span>
               </span>
-              <span
-                className={`text-[12px] font-semibold px-2 py-0.5 rounded ${
-                  !incompleteReport.hasIncomplete
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-amber-500/20 text-amber-300'
-                }`}
-              >
+              <span className="text-[13px] font-normal text-ink-2">
                 {!incompleteReport.hasIncomplete
                   ? 'تمام اقلام نصب شده'
                   : `${toPersianDigits(incompleteReport.totalRemainingUnits)} واحد کار باقیمانده`}
@@ -435,7 +438,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
                     {toPersianDigits(act.totalCompletedQuantity)} نصب‌شده
                   </span>
                   {act.remainingQuantity > 0 && (
-                    <span className="text-amber-400 font-bold mr-1.5">
+                    <span className="text-ink font-bold me-1.5">
                       ({toPersianDigits(act.remainingQuantity)} مانده)
                     </span>
                   )}
@@ -445,13 +448,10 @@ export const ReportCompletionModal: React.FC<Props> = ({
 
             {incompleteReport.hasIncomplete && (
               <div className="pt-2.5 border-t border-line space-y-2.5">
-                <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span>تعیین تکلیف اقلام باقیمانده برای اتمام پروژه:</span>
-                </div>
+                <div className="text-[13px] text-ink-2">وضعیت تحویل را انتخاب کنید:</div>
 
                 <div className="space-y-2">
-                  <label className="flex items-start gap-2 p-2.5 rounded-md border border-line bg-surface cursor-pointer text-xs">
+                  <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer text-[13px] ${completionMode === 'FULL_COMPLETED_TODAY' ? 'border-brand/60 bg-raised' : 'border-line-strong bg-surface'}`}>
                     <input
                       type="radio"
                       name="completionMode"
@@ -461,13 +461,13 @@ export const ReportCompletionModal: React.FC<Props> = ({
                     />
                     <div className="space-y-1 flex-1">
                       <span className="font-semibold text-ink block">
-                        1. تمام اقلام باقیمانده امروز به طور کامل نصب شدند
+                        همه‌ی اقلام نصب شد
                       </span>
                       <p className="text-[12px] text-ink-2">
-                        کار نصب 100٪ تکمیل شده است و هیچ موردی ناتمام باقی نمانده است.
+                        باقیمانده‌ها امروز نصب شد و کار کامل تحویل می‌شود.
                       </p>
                       {completionMode === 'FULL_COMPLETED_TODAY' && (
-                        <label className="flex items-center gap-1.5 mt-2 pt-2 border-t border-dashed border-line cursor-pointer text-[12px] text-emerald-400 font-medium">
+                        <label className="flex items-center gap-1.5 mt-2 pt-2 border-t border-dashed border-line cursor-pointer text-[13px] text-ink font-medium">
                           <input
                             type="checkbox"
                             checked={confirmFinishedToday}
@@ -480,24 +480,24 @@ export const ReportCompletionModal: React.FC<Props> = ({
                     </div>
                   </label>
 
-                  <label className="flex items-start gap-2 p-2.5 rounded-md border border-rose-500/30 bg-rose-500/10 cursor-pointer text-xs">
+                  <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer text-[13px] ${completionMode === 'EXCEPTIONAL_PARTIAL' ? 'border-brand/60 bg-raised' : 'border-line-strong bg-surface'}`}>
                     <input
                       type="radio"
                       name="completionMode"
                       checked={completionMode === 'EXCEPTIONAL_PARTIAL'}
                       onChange={() => setCompletionMode('EXCEPTIONAL_PARTIAL')}
-                      className="mt-0.5 accent-rose-500"
+                      className="mt-0.5 accent-brand"
                     />
                     <div className="space-y-1.5 flex-1">
-                      <span className="font-semibold text-rose-300 block">
-                        2. اتمام استثنایی با کسری اقلام اجرایی (تحویل ناقص پروژه)
+                      <span className="font-semibold text-ink block">
+                        تحویل با کسری
                       </span>
-                      <p className="text-[12px] text-rose-400">
+                      <p className="text-[12px] text-ink-2">
                         به دلیل موانع کناف، عدم آمادگی بستر ساختمانی یا دستور کارفرما، اقلام فوق نصب نشدند و با تایید سرپرست پرونده بسته می‌شود.
                       </p>
                       {completionMode === 'EXCEPTIONAL_PARTIAL' && (
                         <div className="space-y-1 pt-1">
-                          <label className="block text-[12px] font-semibold text-rose-300">
+                          <label className="block text-[12px] font-semibold text-ink">
                             علت مستند عدم اجرای اقلام باقیمانده (الزامی - حداقل 10 کاراکتر):
                           </label>
                           <textarea
@@ -505,7 +505,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
                             value={exceptionalReason}
                             onChange={(e) => setExceptionalReason(e.target.value)}
                             placeholder="مثال: کناف سقف اتاق خواب مستر تکمیل نبوده و کارفرما تحویل اقلام بدون نصب را پذیرفت"
-                            className="w-full text-xs p-2 rounded-md border border-rose-500/40 bg-canvas text-ink leading-relaxed focus:ring-1 focus:ring-rose-500"
+                            className="w-full text-[13px] p-2 rounded-md border border-line-strong bg-canvas text-ink leading-relaxed focus:ring-1 focus:ring-brand"
                           />
                         </div>
                       )}
@@ -515,6 +515,8 @@ export const ReportCompletionModal: React.FC<Props> = ({
               </div>
             )}
           </div>
+
+          )}
 
           {/* TAB 1: PHOTOS */}
           {activeTab === 'PHOTOS' && (
@@ -632,30 +634,20 @@ export const ReportCompletionModal: React.FC<Props> = ({
                 />
               </div>
 
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => setActiveTab('CHECKLIST')}
-                className="w-full"
-              >
-                مرحله بعد: چک‌لیست تحویل ←
-              </Button>
             </div>
           )}
 
           {/* TAB 2: CHECKLIST */}
-          {activeTab === 'CHECKLIST' && (
+          {step === 3 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-ink">
-                  چک‌لیست استانداردهای تحویل (6 مورد):
-                </span>
+                <h4 className="text-[15px] font-medium text-ink">چک‌لیست تحویل</h4>
                 <button
                   type="button"
                   onClick={selectAllChecklist}
-                  className="text-xs font-medium text-brand-ink hover:underline cursor-pointer"
+                  className="min-h-[36px] px-3 rounded-lg border border-line-strong bg-raised text-[13px] font-medium text-ink hover:bg-hover cursor-pointer"
                 >
-                  تایید همه
+                  همه انجام شد
                 </button>
               </div>
 
@@ -703,10 +695,8 @@ export const ReportCompletionModal: React.FC<Props> = ({
                   return (
                     <div
                       key={item.key}
-                      className={`p-3 rounded-md border transition ${
-                        isChecked
-                          ? 'border-emerald-500/40 bg-emerald-500/10'
-                          : 'border-line bg-sunken'
+                      className={`p-3 rounded-xl border transition-colors ${
+                        isChecked ? 'border-brand/50 bg-raised' : 'border-line bg-sunken'
                       }`}
                     >
                       <div
@@ -717,11 +707,11 @@ export const ReportCompletionModal: React.FC<Props> = ({
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => {}}
-                          className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-500 mt-0.5 accent-emerald-500 cursor-pointer"
+                          className="w-5 h-5 rounded mt-0.5 accent-brand cursor-pointer"
                         />
                         <div className="flex-1">
-                          <div className="text-xs font-semibold flex items-center gap-1.5 text-ink">
-                            <Icon className="w-3.5 h-3.5 text-emerald-400" />
+                          <div className="text-[13px] font-semibold flex items-center gap-1.5 text-ink">
+                            <Icon className="w-3.5 h-3.5 text-ink-3" />
                             <span>{item.title}</span>
                           </div>
                           <p className="text-[12px] text-ink-2 mt-0.5">
@@ -730,10 +720,10 @@ export const ReportCompletionModal: React.FC<Props> = ({
                         </div>
                       </div>
 
-                      {!isChecked && (
+                      {!isChecked && (showReasons || untouched.has(String(item.key))) && (
                         <div className="mt-2 pt-2 border-t border-line" onClick={(e) => e.stopPropagation()}>
-                          <label className="block text-xs font-medium text-amber-400 mb-1">
-                            علت عدم اجرا (الزامی):
+                          <label className="block text-[13px] font-medium text-ink-2 mb-1">
+                            علت انجام نشدن این بند:
                           </label>
                           <input
                             type="text"
@@ -742,7 +732,7 @@ export const ReportCompletionModal: React.FC<Props> = ({
                               setChecklistNotes((prev) => ({ ...prev, [item.key]: e.target.value }))
                             }
                             placeholder="دلیل عدم انجام این بند..."
-                            className="w-full text-xs p-2 rounded-md border border-amber-500/30 bg-canvas text-ink"
+                            className="w-full text-[13px] p-2 rounded-md border border-line-strong bg-canvas text-ink"
                           />
                         </div>
                       )}
@@ -751,30 +741,12 @@ export const ReportCompletionModal: React.FC<Props> = ({
                 })}
               </div>
 
-              <div className="flex items-center gap-2 pt-2">
-                <Button
-                  variant="ghost"
-                  size="md"
-                  onClick={() => setActiveTab('PHOTOS')}
-                  className="flex-1"
-                >
-                  بازگشت به عکس‌ها
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setActiveTab('SIGNATURE')}
-                  className="flex-1"
-                >
-                  مرحله بعد: تحویل و امضا ←
-                </Button>
-              </div>
             </div>
           )}
 
           {/* TAB 3: SIGNATURE & HANDOVER TYPE (Task 4) */}
-          {activeTab === 'SIGNATURE' && (
-            <div className="space-y-4">
+          {step === 3 && (
+            <div className="space-y-4 pt-2 border-t border-line">
               {/* Signee Type Segmented Selector */}
               <div>
                 <label className="block text-xs font-medium text-ink-2 mb-1.5">
@@ -1065,43 +1037,44 @@ export const ReportCompletionModal: React.FC<Props> = ({
                 </div>
               )}
 
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setActiveTab('CHECKLIST')}
-                className="w-full"
-              >
-                بازگشت به چک‌لیست تحویل
-              </Button>
             </div>
           )}
         </form>
 
-        {/* Sticky Footer */}
+        {/* پایین فرم: «قبلی» و یک دکمه‌ی طلایی؛ «ارسال به QC» فقط در مرحله‌ی آخر */}
         <div className="p-4 border-t border-line bg-canvas flex items-center gap-3 shrink-0">
-          <Button
-            type="button"
-            variant="ghost"
-            size="md"
-            disabled={isSubmitting}
-            onClick={onClose}
-            className="flex-1"
-          >
-            انصراف
-          </Button>
-
-          <Button
-            type="submit"
-            variant="primary"
-            size="md"
-            isLoading={isSubmitting}
-            disabled={isSubmitting}
-            onClick={handleSubmit}
-            className="flex-1"
-            icon={<CheckCircle2 className="w-4 h-4" />}
-          >
-            ارسال رسمی گزارش به QC
-          </Button>
+          {step > 1 && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              disabled={isSubmitting}
+              onClick={() => {
+                setUploadError('');
+                setActiveTab(step === 3 ? 'PHOTOS' : 'AMOUNT');
+              }}
+            >
+              قبلی
+            </Button>
+          )}
+          {step < 3 ? (
+            <Button type="button" variant="primary" size="md" onClick={goNext} className="flex-1">
+              {step === 1 ? 'بعدی: عکس‌ها' : 'بعدی: چک‌لیست و امضا'}
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              isLoading={isSubmitting}
+              disabled={isSubmitting}
+              onClick={handleSubmit}
+              className="flex-1"
+              icon={<CheckCircle2 className="w-4 h-4" />}
+            >
+              ارسال به QC
+            </Button>
+          )}
         </div>
       </div>
     </div></Portal>

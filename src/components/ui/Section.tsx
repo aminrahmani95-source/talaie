@@ -15,17 +15,17 @@ export interface SectionProps {
 
 /** کارت بخش با سربرگ یکسان در همه‌ی صفحه‌ها */
 export const Section: React.FC<SectionProps> = ({ title, icon, description, actions, children, className = '', flush = false, id }) => (
-  <section id={id} className={`rounded-[20px] border border-line bg-surface ${className}`}>
+  <section id={id} className={`rounded-2xl border border-line bg-surface ${className}`}>
     {(title || actions) && (
       <header className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
         <div className="min-w-0">
           {title && (
-            <h2 className="flex items-center gap-2 text-[15px] font-black text-ink">
-              {icon && <span className="text-brand-ink shrink-0">{icon}</span>}
+            <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
+              {icon && <span className="text-ink-3 shrink-0">{icon}</span>}
               <span className="min-w-0">{title}</span>
             </h2>
           )}
-          {description && <p className="text-[12px] text-ink-3 mt-1 leading-5">{description}</p>}
+          {description && <p className="text-[13px] text-ink-3 mt-1 leading-6">{description}</p>}
         </div>
         {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
       </header>

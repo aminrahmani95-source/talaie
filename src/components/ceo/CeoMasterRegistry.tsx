@@ -1,6 +1,6 @@
 import { isStuckOpen } from '../../utils/navCounts';
-import { getDisplayName } from '../../utils/technicianName';
-import { StatTile } from '../ui/StatTile';
+import { FigureLine } from '../ui/FigureLine';
+import { DashboardTitle } from '../ui/DashboardTitle';
 import React, { useState, useMemo } from 'react';
 import { formatProductCounts, projectProductCounts } from '../../utils/productCounts';
 import { InstallationTeam, Project, User, ProjectAuditRecord, Ticket } from '../../types';
@@ -17,7 +17,7 @@ import {
   Lock,
   CalendarPlus,
 } from 'lucide-react';
-import { toPersianDigits, getTodayPersianString, formatJalali } from '../../utils/jalali';
+import { toPersianDigits, formatJalali } from '../../utils/jalali';
 import { canUserStartContinuationPhase, getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
 import { ProjectPassportPrint } from '../common/ProjectPassportPrint';
 import { ProjectDossierModal } from './ProjectDossierModal';
@@ -139,38 +139,25 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      {/* سربرگ */}
-      <header className="px-0.5">
-        <p className="text-[12.5px] text-ink-3 tabular-nums">{toPersianDigits(getTodayPersianString())}</p>
-        <h1 className="text-[26px] sm:text-[32px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5">
-          {currentUser.role === 'CEO' ? `سلام، ${getDisplayName(currentUser.name)}` : 'شناسنامه پروژه‌ها'}
-        </h1>
-        <p className="text-[12.5px] text-ink-3 mt-0.5">وضعیت همه‌ی پروژه‌ها و شناسنامه‌ی رسمی هر کدام</p>
-      </header>
+      {/* سربرگ: نام صفحه و تاریخ */}
+      <DashboardTitle title="شناسنامه پروژه‌ها" meta="وضعیت همه‌ی پروژه‌ها" />
 
-      {/* کاشی‌های عدد: هر کدام فیلتر فهرست زیر هم هست */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 @min-[900px]:grid-cols-5 gap-3" role="tablist" aria-label="فیلتر وضعیت پروژه‌ها">
-        {(
-          [
-            { id: 'ALL' as const, label: 'همه‌ی پروژه‌ها', count: metrics.total, hint: 'همه‌ی پرونده‌ها', tone: 'brand' as const },
-            { id: 'APPROVED' as const, label: 'تأیید QC شده', count: metrics.approved, hint: 'تمام و شناسنامه‌دار', tone: 'ok' as const },
-            { id: 'IN_PROGRESS' as const, label: 'در حال نصب', count: metrics.inProgress, hint: 'اکیپ سر کار', tone: 'warn' as const },
-            { id: 'SCHEDULED' as const, label: 'در صف اجرا', count: metrics.scheduled, hint: 'زمان‌بندی‌شده', tone: 'info' as const },
-            { id: 'STUCK' as const, label: 'متوقف', count: metrics.stuck, hint: 'نیاز به پیگیری', tone: 'danger' as const },
-          ]
-        ).map((card) => (
-          <StatTile
-            key={card.id}
-            label={card.label}
-            value={toPersianDigits(card.count)}
-            hint={card.hint}
-            tone={card.tone}
-            muted={card.count === 0 && card.id !== 'ALL'}
-            selected={statusFilter === card.id}
-            onClick={() => setStatusFilter(card.id)}
-          />
-        ))}
-      </div>
+      {/* عددها در یک خط؛ هر کدام فیلتر فهرست زیر هم هست */}
+      <FigureLine
+        ariaLabel="فیلتر وضعیت پروژه‌ها"
+        className="-mt-1"
+        items={[
+          { key: 'ALL', value: toPersianDigits(metrics.total), label: 'همه‌ی پروژه‌ها' },
+          { key: 'APPROVED', value: toPersianDigits(metrics.approved), label: 'تأیید QC شده', muted: metrics.approved === 0 },
+          { key: 'IN_PROGRESS', value: toPersianDigits(metrics.inProgress), label: 'در حال نصب', muted: metrics.inProgress === 0 },
+          { key: 'SCHEDULED', value: toPersianDigits(metrics.scheduled), label: 'در صف اجرا', muted: metrics.scheduled === 0 },
+          { key: 'STUCK', value: toPersianDigits(metrics.stuck), label: 'متوقف', bad: metrics.stuck > 0, muted: metrics.stuck === 0 },
+        ].map((it) => ({
+          ...it,
+          selected: statusFilter === it.key,
+          onClick: () => setStatusFilter(it.key as typeof statusFilter),
+        }))}
+      />
 
       {/* Search & Results Summary Bar (Filter Chips completely removed) */}
       <div className="bg-surface rounded-2xl p-3 sm:p-4 border border-line flex flex-col @min-[700px]:flex-row items-stretch @min-[700px]:items-center justify-between gap-3">
@@ -292,8 +279,8 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
                         ? 'bg-brand/15 text-brand-ink border-brand/30'
                         : 'bg-raised text-ink-2 border-line-strong'
                     }`}>
-                      {isApproved ? 'تایید نهایی QC ✅' :
-                       isStuck ? 'متوقف در کارگاه ⚠️' :
+                      {isApproved ? 'تایید نهایی QC' :
+                       isStuck ? 'متوقف در کارگاه' :
                        isInProgress ? 'در حال نصب' : 'زمان‌بندی‌شده'}
                     </span>
 
@@ -387,7 +374,7 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
                     )}
                     <p className="text-ink-2">
                       امضای کارفرما: <strong className={p.customerSignature ? 'text-emerald-400' : 'text-ink-3'}>
-                        {p.customerSignature ? 'ثبت و تایید شده ✅' : 'در انتظار ثبت'}
+                        {p.customerSignature ? 'ثبت و تایید شده' : 'در انتظار ثبت'}
                       </strong>
                     </p>
                   </div>

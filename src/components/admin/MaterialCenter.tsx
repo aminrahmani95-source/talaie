@@ -24,16 +24,15 @@ import {
   X,
   Send,
   Check,
-  ArrowDownToLine,
   Phone,
   MapPin,
   Eye,
   Loader2,
-  History,
 } from 'lucide-react';
-import { StatTile } from '../ui/StatTile';
-import { getDisplayName } from '../../utils/technicianName';
-import { toPersianDigits, formatJalaliDateTime, localDateKey, getTodayPersianString } from '../../utils/jalali';
+import { FigureLine, type FigureItem } from '../ui/FigureLine';
+import { OverflowMenu } from '../ui/OverflowMenu';
+import { DashboardTitle } from '../ui/DashboardTitle';
+import { toPersianDigits, formatJalaliDateTime, localDateKey } from '../../utils/jalali';
 import { triggerToast } from '../Toast';
 import { WarehouseDesk } from '../warehouse/WarehouseDesk';
 import {
@@ -457,55 +456,29 @@ export const MaterialCenter: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <header className="px-0.5">
-        <p className="text-[12.5px] text-ink-3 tabular-nums">{getTodayPersianString()}</p>
-        <h1 className="text-[26px] sm:text-[32px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5">
-          {currentUser?.role === 'WAREHOUSE' ? `سلام، ${getDisplayName(currentUser.name)}` : 'انبار و متریال'}
-        </h1>
-      </header>
+      <DashboardTitle title="انبار و متریال" />
 
-      {/* بخش‌های انبار: هر کاشی هم عدد است و هم زبانه */}
-      <div role="tablist" className="grid grid-cols-2 @min-[700px]:grid-cols-4 gap-3">
-        {(
-          [
-            { key: 'REFERRALS' as const, label: 'ارجاعات فوری', count: warehouseTickets.length, hint: 'تیکت‌هایی که به انبار رسیده', tone: 'danger' as const, icon: AlertTriangle },
-            { key: 'REQUESTS' as const, label: 'درخواست متریال', count: metrics.pending + metrics.inTransit, hint: 'باز یا در راه', tone: 'brand' as const, icon: Package },
-            { key: 'GOODS_RECEIPT' as const, label: 'ورود کالا', count: pendingReceiptCount, hint: 'منتظر رسیدن به انبار', tone: 'warn' as const, icon: ArrowDownToLine },
-            { key: 'PACKING' as const, label: 'بارگیری', count: upcomingDispatchCount, hint: 'تا پس‌فردا', tone: 'ok' as const, icon: Truck },
-          ]
-        ).map((t) => {
-          const Icon = t.icon;
-          return (
-            <StatTile
-              key={t.key}
-              label={t.label}
-              value={toPersianDigits(t.count)}
-              hint={t.hint}
-              tone={t.tone}
-              muted={t.count === 0}
-              icon={<Icon className="w-4 h-4" />}
-              selected={hubTab === t.key}
-              onClick={() => setHubTab(t.key)}
-            />
-          );
-        })}
-      </div>
-
-      {/* سوابق همه‌ی ورود و خروج‌های انبار + گزارش (اکسل / چاپ) */}
-      <button
-        type="button"
-        aria-pressed={hubTab === 'HISTORY'}
-        onClick={() => setHubTab('HISTORY')}
-        className={`w-full flex items-center justify-between gap-2 px-4 py-3 rounded-[18px] border bg-surface transition cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-          hubTab === 'HISTORY' ? 'border-brand/70 ring-1 ring-brand/50' : 'border-line hover:border-line-strong'
-        }`}
-      >
-        <span className="flex items-center gap-2 text-sm font-bold text-ink">
-          <History className={`w-4 h-4 ${hubTab === 'HISTORY' ? 'text-brand-ink' : 'text-ink-3'}`} />
-          سوابق ارسال‌ها و گزارش‌گیری
-        </span>
-        <span className="text-[12px] text-ink-3">ورود، بار، تحویل اکیپ، متریال</span>
-      </button>
+      {/* بخش‌های انبار در یک خط: هر عدد هم شمارنده است و هم زبانه */}
+      <FigureLine
+        ariaLabel="بخش‌های انبار"
+        className="-mt-1"
+        items={[
+          { key: 'REFERRALS' as const, label: 'ارجاع فوری', count: warehouseTickets.length, bad: warehouseTickets.length > 0 },
+          { key: 'REQUESTS' as const, label: 'درخواست متریال', count: metrics.pending + metrics.inTransit },
+          { key: 'GOODS_RECEIPT' as const, label: 'منتظر ورود کالا', count: pendingReceiptCount },
+          { key: 'PACKING' as const, label: 'بارگیری تا پس‌فردا', count: upcomingDispatchCount },
+        ]
+          .map((t): FigureItem => ({
+            key: t.key,
+            value: toPersianDigits(t.count),
+            label: t.label,
+            bad: t.bad,
+            muted: t.count === 0,
+            selected: hubTab === t.key,
+            onClick: () => setHubTab(t.key),
+          }))
+          .concat([{ key: 'HISTORY', value: '', label: 'سوابق و گزارش', selected: hubTab === 'HISTORY', onClick: () => setHubTab('HISTORY') }])}
+      />
 
       {hubTab === 'HISTORY' && (
         <WarehouseHistory
@@ -527,7 +500,7 @@ export const MaterialCenter: React.FC<Props> = ({
                 onClick={() => setReferralFilter('OPEN')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                   referralFilter === 'OPEN'
-                    ? 'bg-purple-600 text-white'
+                    ? 'bg-ink text-canvas'
                     : 'text-ink-2 hover:bg-sunken'
                 }`}
               >
@@ -549,7 +522,7 @@ export const MaterialCenter: React.FC<Props> = ({
                 onClick={() => setReferralFilter('RESOLVED')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                   referralFilter === 'RESOLVED'
-                    ? 'bg-emerald-600 text-white'
+                    ? 'bg-ink text-canvas'
                     : 'text-ink-2 hover:bg-sunken'
                 }`}
               >
@@ -592,7 +565,7 @@ export const MaterialCenter: React.FC<Props> = ({
                         ? 'bg-surface border-line'
                         : t.isBlocking
                         ? 'bg-surface border-rose-500/50 ring-1 ring-rose-500/20'
-                        : 'bg-surface border-purple-500/50 ring-1 ring-purple-500/20'
+                        : 'bg-surface border-line-strong ring-1 ring-brand'
                     }`}
                   >
                     <div className="space-y-3">
@@ -611,16 +584,15 @@ export const MaterialCenter: React.FC<Props> = ({
                         <div className="flex flex-col items-end gap-1 shrink-0">
                           {isResolved ? (
                             <span className="text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full">
-                              حل‌شده / تامین‌شده ✅
-                            </span>
+                              حل‌شده / تامین‌شده                            </span>
                           ) : (
                             <>
                               {t.isBlocking && (
-                                <span className="text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded-full animate-pulse">
+                                <span className="text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded-full">
                                   متوقف‌کننده کار
                                 </span>
                               )}
-                              <span className="text-[11px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 px-2 py-0.5 rounded-full">
+                              <span className="text-[11px] font-bold bg-raised text-ink-2 border border-line-strong px-2 py-0.5 rounded-full">
                                 ارجاع به انبار
                               </span>
                             </>
@@ -662,20 +634,20 @@ export const MaterialCenter: React.FC<Props> = ({
 
                       {/* Manager Referral Note Box */}
                       {t.referralNote && (
-                        <div className="p-3 rounded-xl bg-purple-950/30 border border-purple-500/40 text-xs text-purple-200 space-y-1.5 shadow-xs">
+                        <div className="p-3 rounded-xl bg-sunken border border-line-strong text-xs text-ink-2 space-y-1.5 shadow-xs">
                           <div className="flex items-center justify-between">
-                            <span className="font-black text-xs text-purple-300 flex items-center gap-1">
-                              <Package className="w-3.5 h-3.5 text-purple-400" />
+                            <span className="font-black text-xs text-ink-2 flex items-center gap-1">
+                              <Package className="w-3.5 h-3.5 text-ink-3" />
                               دستور اقدام مدیر به انبار و لجستیک:
                             </span>
-                            <span className="text-[11px] text-purple-400 font-mono">
+                            <span className="text-[11px] text-ink-3 font-mono">
                               {formatJalaliDateTime(t.referredAt || t.createdAt)}
                             </span>
                           </div>
-                          <p className="text-xs font-bold text-ink bg-canvas p-2 rounded-lg border border-purple-500/20">
+                          <p className="text-xs font-bold text-ink bg-canvas p-2 rounded-lg border border-line-strong">
                             {t.referralNote}
                           </p>
-                          <div className="flex items-center justify-between text-[11px] text-purple-300/80 pt-1">
+                          <div className="flex items-center justify-between text-[11px] text-ink-2 pt-1">
                             <span>ارجاع‌دهنده: {t.referredByUserName || 'کاربر سیستم'}</span>
                             <span>مسئول اقدام: {t.assignedUserName || 'انبار و لجستیک'}</span>
                           </div>
@@ -702,71 +674,45 @@ export const MaterialCenter: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    {/* Action Buttons */}
-                    <div className="pt-2 border-t border-line space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setResolvingTicket(t);
-                            setTicketActionType('DISPATCHED_COURIER');
-                            setTicketCourierInfo('');
-                            setTicketTrackingCode('');
-                            setTicketDelayReason('');
-                            setTicketEstimatedDate('');
-                          }}
-                          className="py-2 px-3 rounded-xl font-bold text-xs bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition cursor-pointer"
-                        >
-                          <Truck className="w-3.5 h-3.5" />
-                          <span>ارسال با پیک / اسنپ</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setResolvingTicket(t);
-                            setTicketActionType('SUPPLIED');
-                            setTicketCourierInfo('');
-                            setTicketTrackingCode('');
-                            setTicketDelayReason('');
-                            setTicketEstimatedDate('');
-                          }}
-                          className="py-2 px-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>تامین از انبار</span>
-                        </button>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setResolvingTicket(t);
-                            setTicketActionType('DELAYED');
-                            setTicketCourierInfo('');
-                            setTicketTrackingCode('');
-                            setTicketDelayReason('');
-                            setTicketEstimatedDate('');
-                          }}
-                          className="grow py-1.5 px-3 rounded-lg font-medium text-xs bg-raised hover:bg-line text-ink-2 hover:text-ink flex items-center justify-center gap-1.5 transition cursor-pointer"
-                        >
-                          <Clock className="w-3.5 h-3.5 text-amber-400" />
-                          <span>اعلام تاخیر در تامین</span>
-                        </button>
-
-                        {proj && (
+                    {/* یک کار اصلی (تأمین از انبار)، یک کار دوم (پیک)، بقیه در ⋯ */}
+                    {(() => {
+                      const start = (type: 'SUPPLIED' | 'DISPATCHED_COURIER' | 'DELAYED') => {
+                        setResolvingTicket(t);
+                        setTicketActionType(type);
+                        setTicketCourierInfo('');
+                        setTicketTrackingCode('');
+                        setTicketDelayReason('');
+                        setTicketEstimatedDate('');
+                      };
+                      return (
+                        <div className="pt-3 border-t border-line flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => openProject(proj.id)}
-                            className="py-1.5 px-3 rounded-lg font-medium text-xs bg-raised hover:bg-line text-brand-ink flex items-center gap-1 transition cursor-pointer min-h-[36px]"
+                            onClick={() => start('SUPPLIED')}
+                            className="h-10 px-4 rounded-lg font-medium text-sm bg-brand hover:bg-brand-hover text-on-brand flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98]"
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>جزئیات پروژه</span>
+                            <CheckCircle2 className="w-4 h-4" />
+                            تأمین از انبار
                           </button>
-                        )}
-                      </div>
-                    </div>
+                          <button
+                            type="button"
+                            onClick={() => start('DISPATCHED_COURIER')}
+                            className="h-10 px-4 rounded-lg font-medium text-sm bg-raised hover:bg-hover text-ink border border-line-strong flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98]"
+                          >
+                            <Truck className="w-4 h-4 text-ink-3" />
+                            ارسال با پیک
+                          </button>
+                          <OverflowMenu
+                            label="کارهای دیگر این ارجاع"
+                            align="start"
+                            items={[
+                              { label: 'اعلام تأخیر در تأمین', icon: <Clock className="w-4 h-4" />, onClick: () => start('DELAYED') },
+                              ...(proj ? [{ label: 'جزئیات پروژه', icon: <Eye className="w-4 h-4" />, onClick: () => openProject(proj.id) }] : []),
+                            ]}
+                          />
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}
@@ -808,7 +754,7 @@ export const MaterialCenter: React.FC<Props> = ({
       {metrics.critical > 0 && (
         <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 p-3 rounded-lg text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 animate-pulse shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
             <span className="font-bold">
               توجه: تعداد {toPersianDigits(metrics.critical)} درخواست متریال بحرانی (متوقف‌کننده کار اکیپ سر پروژه) نیازمند اقدام فوری ارسال است.
             </span>
@@ -988,8 +934,8 @@ export const MaterialCenter: React.FC<Props> = ({
                           {started && (
                             <>
                               <div className="w-full bg-raised h-1.5 rounded-full overflow-hidden relative">
-                                <div className="h-full bg-purple-500 absolute right-0 top-0" style={{ width: `${dispatchPct}%` }} />
-                                <div className="h-full bg-emerald-500 absolute right-0 top-0" style={{ width: `${receivedPct}%` }} />
+                                <div className="h-full bg-ink-3/50 absolute right-0 top-0" style={{ width: `${dispatchPct}%` }} />
+                                <div className="h-full bg-brand absolute right-0 top-0" style={{ width: `${receivedPct}%` }} />
                               </div>
                               <div className="flex items-center justify-between text-[12px] text-ink-3 gap-2 flex-wrap">
                                 <span>
@@ -1000,7 +946,7 @@ export const MaterialCenter: React.FC<Props> = ({
                                     مانده {toPersianDigits(b.remainingToDispatch)} {b.unit}
                                   </span>
                                 ) : b.pendingReceiptQty > 0 ? (
-                                  <span className="text-purple-700 dark:text-purple-300 font-bold">در مسیر کارگاه</span>
+                                  <span className="text-ink font-bold">در مسیر کارگاه</span>
                                 ) : (
                                   <span className="text-emerald-700 dark:text-emerald-300 font-bold">کامل</span>
                                 )}
@@ -1202,7 +1148,7 @@ export const MaterialCenter: React.FC<Props> = ({
           <div className="bg-sunken w-full max-w-xl rounded-lg shadow-2xl border border-line overflow-hidden my-auto">
             <div className="bg-[#212121] text-white p-4 sm:p-5 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-md bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-400">
+                <div className="w-10 h-10 rounded-md bg-raised border border-line-strong flex items-center justify-center text-ink-3">
                   <Truck className="w-5 h-5" />
                 </div>
                 <div>
@@ -1315,7 +1261,7 @@ export const MaterialCenter: React.FC<Props> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white text-xs font-black transition min-h-[44px] flex items-center gap-1.5 cursor-pointer shadow-md"
+                  className="px-5 py-2.5 rounded-md bg-raised hover:bg-hover text-ink text-xs font-black transition min-h-[44px] flex items-center gap-1.5 cursor-pointer shadow-md border border-line-strong"
                 >
                   <Send className="w-4 h-4" />
                   <span>ثبت و صدور حواله خروج</span>
@@ -1478,10 +1424,10 @@ export const MaterialCenter: React.FC<Props> = ({
       {/* ===================== MODAL: LOGISTICS TICKET RESOLUTION ===================== */}
       {resolvingTicket && (
         <Portal><div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="bg-surface border border-purple-500/40 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-surface border border-line-strong rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-line pb-3">
               <h3 className="font-black text-base text-ink flex items-center gap-2">
-                <Truck className="w-5 h-5 text-purple-400" />
+                <Truck className="w-5 h-5 text-ink-3" />
                 <span>رسیدگی و تعیین وضعیت ارسال قطعه / کسری</span>
               </h3>
               <button
@@ -1498,7 +1444,7 @@ export const MaterialCenter: React.FC<Props> = ({
               <span className="font-mono text-brand-ink font-bold">{resolvingTicket.projectCode || 'عمومی'}</span>
               <p className="font-bold text-ink">{resolvingTicket.description}</p>
               {resolvingTicket.referralNote && (
-                <p className="text-purple-300 font-medium">دستور مدیر: {resolvingTicket.referralNote}</p>
+                <p className="text-ink-2 font-medium">دستور مدیر: {resolvingTicket.referralNote}</p>
               )}
             </div>
 
@@ -1509,7 +1455,7 @@ export const MaterialCenter: React.FC<Props> = ({
                 onClick={() => setTicketActionType('DISPATCHED_COURIER')}
                 className={`p-2.5 rounded-xl text-xs font-bold border transition text-center cursor-pointer ${
                   ticketActionType === 'DISPATCHED_COURIER'
-                    ? 'bg-purple-500/20 border-purple-500 text-purple-300'
+                    ? 'bg-raised border-line-strong text-ink-2'
                     : 'bg-canvas border-line text-ink-2'
                 }`}
               >
@@ -1557,7 +1503,7 @@ export const MaterialCenter: React.FC<Props> = ({
                       value={ticketCourierInfo}
                       onChange={(e) => setTicketCourierInfo(e.target.value)}
                       placeholder="مثال: اسنپ باکس / آقای احمدی (0912...)"
-                      className="w-full text-xs p-2.5 rounded-xl border border-line bg-canvas text-ink focus:border-purple-500 focus:outline-none"
+                      className="w-full text-xs p-2.5 rounded-xl border border-line bg-canvas text-ink focus:border-line-strong focus:outline-none"
                     />
                   </div>
                   <div>
@@ -1569,7 +1515,7 @@ export const MaterialCenter: React.FC<Props> = ({
                       value={ticketTrackingCode}
                       onChange={(e) => setTicketTrackingCode(e.target.value)}
                       placeholder="مثال: SNP-9812..."
-                      className="w-full text-xs p-2.5 rounded-xl border border-line bg-canvas text-ink font-mono focus:border-purple-500 focus:outline-none"
+                      className="w-full text-xs p-2.5 rounded-xl border border-line bg-canvas text-ink font-mono focus:border-line-strong focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1614,7 +1560,7 @@ export const MaterialCenter: React.FC<Props> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl text-xs font-black bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-1.5 shadow-md cursor-pointer transition active:scale-95"
+                  className="px-5 py-2 rounded-xl text-xs font-black bg-raised hover:bg-hover text-ink flex items-center gap-1.5 shadow-md cursor-pointer transition active:scale-95 border border-line-strong"
                 >
                   {isSubmittingTicketAction ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

@@ -10,6 +10,8 @@ import {
   Camera,
   MapPin,
   Calendar,
+  CalendarDays,
+  Clock,
   FileText,
   AlertCircle,
   CheckSquare,
@@ -816,7 +818,7 @@ export const ProjectFormModal: React.FC<Props> = ({
                   className="w-4 h-4 rounded accent-rose-500"
                 />
                 <span className={`text-xs font-bold ${isForceMajeure ? 'text-rose-400' : 'text-ink-2'}`}>
-                  🔥 فورس‌ماژور — اولویت آنی و اقدام سریع
+                  فورس‌ماژور — اولویت آنی و اقدام سریع
                 </span>
               </label>
 
@@ -833,7 +835,7 @@ export const ProjectFormModal: React.FC<Props> = ({
                 />
                 <span className="space-y-0.5">
                   <span className={`block text-xs font-bold ${salesSignoffRequired ? 'text-brand-ink' : 'text-ink-2'}`}>
-                    🏛️ امضای تحویل با کارشناس فروش (کار دولتی/اداری)
+                    امضای تحویل با کارشناس فروش (کار دولتی/اداری)
                   </span>
                   <span className="block text-[11px] text-ink-3">
                     اکیپ نصب امضا نمی‌گیرد؛ کارشناس فروش بعد از نصب امضای کارفرما را ثبت می‌کند.
@@ -1283,7 +1285,7 @@ export const ProjectFormModal: React.FC<Props> = ({
                           : 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30'
                       }`}
                     >
-                      {whConfirmed ? '✓ کالا در انبار است' : '📦 منتظر تأیید انبار'}
+                      {whConfirmed ? '✓ کالا در انبار است' : 'منتظر تأیید انبار'}
                     </span>
                   )}
                 </div>
@@ -1391,7 +1393,7 @@ export const ProjectFormModal: React.FC<Props> = ({
             <div className="px-4 pb-4 space-y-3">
               <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg space-y-2">
                 <span className="text-xs font-bold text-amber-800 dark:text-amber-300 block">
-                  ⚡ ابزارهای ویژه و کم‌تعداد (تحویل به این اکیپ)
+                  ابزارهای ویژه و کم‌تعداد (تحویل به این اکیپ)
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {['فارسی‌بر', 'دریل سرکج', 'نردبان 4 متری', 'تراز لیزری 360', 'دستگاه شیارزن', 'پیچ‌بند ضربه‌ای'].map(
@@ -1477,16 +1479,22 @@ export const ProjectFormModal: React.FC<Props> = ({
         {/* Sticky Modal Footer */}
         <div className="px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-line bg-surface shrink-0 space-y-2">
           <div className="text-[12px] text-ink-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>
-              📅{' '}
+            <span className="inline-flex items-center gap-1">
+              <CalendarDays className="w-3.5 h-3.5 text-ink-3" aria-hidden="true" />
               {scheduleMode === 'CUSTOM'
                 ? customDays.length
                   ? `${customDays.length} روز: ${customDays.map((d) => dateLabel(d)).join('، ')}`
                   : 'روزی انتخاب نشده'
                 : `${dateLabel(scheduledDate)}${endDate && endDate > scheduledDate && scheduleMode === 'RANGE' ? ` تا ${dateLabel(endDate)}` : ''}`}
             </span>
-            <span>⏰ {toPersianDigits(scheduledTime || '—')}</span>
-            <span>👷 {crewSummary}</span>
+            <span className="inline-flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 text-ink-3" aria-hidden="true" />
+              {toPersianDigits(scheduledTime || '—')}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Users className="w-3.5 h-3.5 text-ink-3" aria-hidden="true" />
+              {crewSummary}
+            </span>
           </div>
           {formError && (
             <div className="text-[12px] font-bold text-rose-600 dark:text-rose-300">{formError}</div>

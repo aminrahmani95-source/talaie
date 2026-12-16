@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Project, User, SystemSettings, ProjectStatus, MaterialRequest, Ticket } from '../../types';
 import { ProjectCard, type ProjectSyncBadgeState } from './ProjectCard';
 import { Calendar, Activity } from 'lucide-react';
-import { StatTile } from '../ui/StatTile';
-import { getUpcomingDays, toPersianDigits, getTodayPersianString } from '../../utils/jalali';
-import { getDisplayName } from '../../utils/technicianName';
+import { FigureLine } from '../ui/FigureLine';
+import { DashboardTitle } from '../ui/DashboardTitle';
+import { getUpcomingDays, toPersianDigits } from '../../utils/jalali';
 import { isProjectScheduledOnDate } from '../../utils/multiDay';
 
 interface Props {
@@ -166,17 +166,13 @@ export const TechnicianDashboard: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 max-w-xl mx-auto pb-12">
-      {/* سلام و خلاصه‌ی امروز */}
-      <header className="flex items-end justify-between gap-3 px-0.5">
-        <div className="min-w-0">
-          <p className="text-[12.5px] text-ink-3 tabular-nums">{getTodayPersianString()}</p>
-          <h1 className="text-[26px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5 truncate">
-            سلام، {getDisplayName(currentUser.name)}
-          </h1>
-        </div>
-        {/* سرپرست: کار اکیپ خودش یا همه‌ی کارهای روز */}
-        {isLead && (
-          <div role="group" aria-label="نمایش" className="flex items-center gap-1 bg-surface p-1 rounded-xl border border-line text-xs shrink-0">
+      {/* سربرگ: نام صفحه و تاریخ، و (برای سرپرست) انتخاب نمایش */}
+      <DashboardTitle
+        title="کارهای من"
+        meta={isLead ? 'سرپرست' : 'تکنسین'}
+        action={
+          isLead ? (
+          <div role="group" aria-label="نمایش" className="flex items-center gap-1 bg-surface p-1 rounded-xl border border-line text-[13px] shrink-0">
             {(
               [
                 ['MY_JOBS', 'اکیپ من'],
@@ -188,29 +184,33 @@ export const TechnicianDashboard: React.FC<Props> = ({
                 type="button"
                 aria-pressed={viewScope === id}
                 onClick={() => setViewScope(id)}
-                className={`min-h-[36px] px-3 rounded-lg font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:scale-95 ${
-                  viewScope === id ? 'bg-brand text-on-brand' : 'text-ink-2 hover:text-ink'
+                className={`min-h-[36px] px-3 rounded-lg font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  viewScope === id ? 'bg-ink text-canvas' : 'text-ink-2 hover:text-ink'
                 }`}
               >
                 {label}
               </button>
             ))}
           </div>
-        )}
-      </header>
+          ) : undefined
+        }
+      />
 
-      <div className="grid grid-cols-3 gap-2.5">
-        <StatTile label="امروز" value={toPersianDigits(todayProjectsCount)} hint="مأموریت" tone="info" muted={todayProjectsCount === 0} className="!px-3" />
-        <StatTile
-          label="در جریان"
-          value={toPersianDigits(openProjects.length)}
-          hint={needsAttention ? 'نیاز به پیگیری' : 'کار باز'}
-          tone={needsAttention ? 'danger' : 'warn'}
-          muted={openProjects.length === 0}
-          className="!px-3"
-        />
-        <StatTile label="پیش رو" value={toPersianDigits(weekCount)} hint={`در ${toPersianDigits(visibleDays.length)} روز`} tone="brand" muted={weekCount === 0} className="!px-3" />
-      </div>
+      <FigureLine
+        ariaLabel="خلاصه‌ی کارها"
+        className="-mt-1"
+        items={[
+          { key: 'today', value: toPersianDigits(todayProjectsCount), label: 'مأموریت امروز', muted: todayProjectsCount === 0 },
+          {
+            key: 'open',
+            value: toPersianDigits(openProjects.length),
+            label: needsAttention ? 'نیاز به پیگیری' : 'کار در جریان',
+            bad: needsAttention,
+            muted: openProjects.length === 0,
+          },
+          { key: 'week', value: toPersianDigits(weekCount), label: `کار در ${toPersianDigits(visibleDays.length)} روز آینده`, muted: weekCount === 0 },
+        ]}
+      />
 
       {/* PRIORITY JOBS: Open, in-flight, stuck, or QC-rejected jobs (Show FIRST) */}
       {openProjects.length > 0 && (
@@ -226,14 +226,11 @@ export const TechnicianDashboard: React.FC<Props> = ({
               }`}
             >
               <span className="relative flex h-2 w-2">
-                {needsAttention && (
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                )}
                 <span
                   className={`relative inline-flex rounded-full h-2 w-2 ${needsAttention ? 'bg-rose-500' : 'bg-emerald-500'}`}
                 ></span>
               </span>
-              <span className="text-[15px] font-black">{needsAttention ? 'نیاز به پیگیری' : 'کار در جریان'}</span>
+              <span className="text-base font-semibold">{needsAttention ? 'نیاز به پیگیری' : 'کار در جریان'}</span>
             </div>
             {openProjects.length > 1 && (
               <span className="text-xs bg-raised text-ink px-2 py-0.5 rounded font-bold tabular-nums">

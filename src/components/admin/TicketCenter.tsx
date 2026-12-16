@@ -18,6 +18,7 @@ import {
 import { toPersianDigits, formatJalaliDateTime } from '../../utils/jalali';
 import { CloudImage } from '../common/CloudImage';
 import { PageHeader } from '../ui/PageHeader';
+import { OverflowMenu } from '../ui/OverflowMenu';
 import { Button } from '../ui/Button';
 import { getDisplayName } from '../../utils/technicianName';
 import {
@@ -455,9 +456,9 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
 
                 {/* ارجاع به انبار: یک خط وضعیت + دستور */}
                 {(t.assignedRole === 'WAREHOUSE' || Boolean(t.referralNote)) && (
-                  <div className="rounded-md bg-purple-500/10 border border-purple-500/30 p-2.5 text-xs space-y-1">
+                  <div className="rounded-md bg-sunken border border-line-strong p-2.5 text-xs space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
+                      <span className="font-bold text-ink flex items-center gap-1.5">
                         <Truck className="w-3.5 h-3.5" />
                         در دست انبار: {t.assignedUserName || 'انبار'}
                       </span>
@@ -465,7 +466,7 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                         <button
                           type="button"
                           onClick={() => onNavigateTab('materials')}
-                          className="text-[12px] font-bold text-purple-700 dark:text-purple-300 hover:underline cursor-pointer"
+                          className="text-[12px] font-bold text-ink hover:underline cursor-pointer"
                         >
                           کارتابل انبار ←
                         </button>
@@ -509,44 +510,27 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                   </div>
                 )}
 
-                {/* نامه‌ی رسمی برای مشکلاتی که رفعشان با کارفرماست؛ نامه‌ی صادرشده فقط دیده و چاپ می‌شود */}
-                {(t.clientReferral || !readOnly) && (
+                {/* نامه‌ی صادرشده: دیدن و PDF. صدور نامه‌ی جدید و اعزام اکیپ در منوی ⋯ تیکت باز است */}
+                {t.clientReferral && (
                   <button
                     type="button"
                     onClick={() => setLetterTicket(t)}
-                    className="w-full min-h-[44px] px-3 rounded-lg border border-brand/50 text-brand-ink hover:bg-brand/10 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                    className="w-full min-h-[44px] px-3 rounded-lg border border-line-strong bg-raised text-ink hover:bg-hover text-[13px] font-medium transition-colors flex items-center justify-center gap-1.5"
                   >
-                    <FileText className="w-4 h-4" />
-                    {t.clientReferral
-                      ? `مشاهده‌ی نامه‌ی ارجاع (شماره‌ی ${t.clientReferral.letterNo}) و PDF`
-                      : 'ارجاع به کارفرما (نامه‌ی رسمی PDF)'}
+                    <FileText className="w-4 h-4 text-ink-3" />
+                    {`مشاهده‌ی نامه‌ی ارجاع (شماره‌ی ${t.clientReferral.letterNo}) و PDF`}
                   </button>
                 )}
-
-                {/* کار تمام‌شده و ایراد گزارش‌شده: اعزام اکیپ برای رفع (مرحله‌ی جدید) */}
-                {!readOnly && onStartService && t.status === 'OPEN' && (() => {
-                  const proj = projects.find((pp) => pp.id === t.projectId);
-                  return proj?.status === 'COMPLETED' ? (
-                    <button
-                      type="button"
-                      onClick={() => onStartService(t.projectId)}
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-line bg-sunken text-ink hover:border-brand/60 text-xs font-bold transition flex items-center justify-center gap-1.5"
-                    >
-                      <Truck className="w-4 h-4" />
-                      اعزام اکیپ برای رفع (مرحله‌ی جدید کار)
-                    </button>
-                  ) : null;
-                })()}
 
                 {/* Action Form for Open Tickets */}
                 {!readOnly && t.status === 'OPEN' && (
                   <div className="pt-2 border-t border-line space-y-2">
                     {/* If this ticket is being referred */}
                     {referringTicketId === t.id ? (
-                      <div className="bg-sunken border border-purple-500/50 rounded-lg p-3.5 space-y-3">
-                        <div className="flex items-center justify-between text-purple-300 font-bold text-xs pb-1 border-b border-line">
+                      <div className="bg-sunken border border-line-strong rounded-lg p-3.5 space-y-3">
+                        <div className="flex items-center justify-between text-ink-2 font-bold text-xs pb-1 border-b border-line">
                           <span className="flex items-center gap-1.5">
-                            <Truck className="w-4 h-4 text-purple-400" />
+                            <Truck className="w-4 h-4 text-ink-3" />
                             <span>ارجاع به مسئول انبار و لجستیک جهت ارسال پیک / قطعه</span>
                           </span>
                           <button
@@ -590,7 +574,7 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                               if (referralError) setReferralError('');
                             }}
                             placeholder="مثال: کسری 2 عدد براکت و رول پارچه - لطفاً سریعاً با پیک اسنپ به آدرس پروژه ارسال شود..."
-                            className="w-full text-xs p-2.5 rounded-md border border-line bg-canvas text-ink focus:border-purple-500 focus:outline-none"
+                            className="w-full text-xs p-2.5 rounded-md border border-line bg-canvas text-ink focus:border-line-strong focus:outline-none"
                           />
                           {referralError && (
                             <p className="text-[12px] text-rose-400 font-bold">{referralError}</p>
@@ -603,7 +587,7 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                             type="checkbox"
                             checked={referralUrgent}
                             onChange={(e) => setReferralUrgent(e.target.checked)}
-                            className="rounded border-line-strong text-purple-600 focus:ring-purple-500 w-4 h-4"
+                            className="rounded border-line-strong text-ink focus:ring-brand w-4 h-4"
                           />
                           <span>ارسال با اولویت فوری (اعلام به عنوان مانع کار نصاب)</span>
                         </label>
@@ -613,7 +597,7 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                           <button
                             type="button"
                             onClick={() => handleConfirmReferral(t)}
-                            className="flex-1 py-2 px-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                            className="flex-1 py-2 px-3 bg-raised hover:bg-hover text-ink rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-md cursor-pointer border border-line-strong"
                           >
                             <Send className="w-3.5 h-3.5" />
                             <span>تایید و ارسال به کارتابل انبار</span>
@@ -653,31 +637,38 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                         </div>
                       </div>
                     ) : (
-                      /* Dual Action Buttons */
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleStartReferral(t)}
-                          className="w-full py-2 px-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow cursor-pointer border border-purple-500/30"
-                        >
-                          <Truck className="w-3.5 h-3.5" />
-                          <span>
-                            {t.assignedRole === 'WAREHOUSE' ? 'ویرایش ارجاع به انبار' : 'ارجاع به انبار و لجستیک'}
-                          </span>
-                        </button>
-
+                      /* یک کار اصلی؛ بقیه در منوی ⋯ */
+                      <div className="flex items-center gap-2">
                         <Button
-                          variant="secondary"
+                          variant="primary"
                           size="sm"
                           onClick={() => {
                             setResolvingId(t.id);
                             setReferringTicketId(null);
                           }}
-                          icon={<CheckCircle2 className="w-3.5 h-3.5" />}
-                          className="w-full"
+                          icon={<CheckCircle2 className="w-4 h-4" />}
                         >
-                          اقدام و رفع مستقیم
+                          رسیدگی و رفع
                         </Button>
+                        <OverflowMenu
+                          label="کارهای دیگر این تیکت"
+                          align="start"
+                          items={[
+                            {
+                              label: t.assignedRole === 'WAREHOUSE' ? 'ویرایش ارجاع به انبار' : 'ارجاع به انبار و لجستیک',
+                              icon: <Truck className="w-4 h-4" />,
+                              onClick: () => handleStartReferral(t),
+                            },
+                            {
+                              label: 'ارجاع به کارفرما (نامه‌ی رسمی PDF)',
+                              icon: <FileText className="w-4 h-4" />,
+                              onClick: () => setLetterTicket(t),
+                            },
+                            ...(onStartService && projects.find((pp) => pp.id === t.projectId)?.status === 'COMPLETED'
+                              ? [{ label: 'اعزام اکیپ برای رفع (مرحله‌ی جدید کار)', icon: <Truck className="w-4 h-4" />, onClick: () => onStartService(t.projectId) }]
+                              : []),
+                          ]}
+                        />
                       </div>
                     )}
                   </div>

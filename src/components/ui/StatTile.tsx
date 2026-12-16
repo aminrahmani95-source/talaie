@@ -2,13 +2,14 @@ import React from 'react';
 
 export type StatTone = 'neutral' | 'danger' | 'warn' | 'brand' | 'info' | 'ok';
 
-const TONE: Record<StatTone, { value: string; dot: string }> = {
-  neutral: { value: 'text-ink', dot: 'bg-ink-3' },
-  danger: { value: 'text-rose-600 dark:text-[#FF6B5E]', dot: 'bg-rose-500 dark:bg-[#FF6B5E]' },
-  warn: { value: 'text-amber-600 dark:text-[#F2B544]', dot: 'bg-amber-500 dark:bg-[#F2B544]' },
-  brand: { value: 'text-brand-ink', dot: 'bg-brand' },
-  info: { value: 'text-sky-600 dark:text-[#6CB4FF]', dot: 'bg-sky-500 dark:bg-[#6CB4FF]' },
-  ok: { value: 'text-emerald-600 dark:text-[#4FD69C]', dot: 'bg-emerald-500 dark:bg-[#4FD69C]' },
+// عدد رنگ نمی‌گیرد مگر وقتی واقعاً معنی بد دارد (danger). بقیه‌ی tone ها فقط برای سازگاری با کدهای قبلی است.
+const TONE: Record<StatTone, { value: string }> = {
+  neutral: { value: 'text-ink' },
+  danger: { value: 'text-rose-700 dark:text-[#EE8C7E]' },
+  warn: { value: 'text-ink' },
+  brand: { value: 'text-ink' },
+  info: { value: 'text-ink' },
+  ok: { value: 'text-ink' },
 };
 
 export interface StatTileProps {
@@ -30,18 +31,16 @@ export const StatTile: React.FC<StatTileProps> = ({ label, value, hint, tone = '
   const t = TONE[tone];
   const body = (
     <>
-      {/* نوار رنگی بالای کاشی */}
-      <span aria-hidden className={`absolute inset-x-0 top-0 h-[3px] ${muted ? 'bg-line-strong' : t.dot} opacity-80`} />
       <div className="flex items-center justify-between gap-2">
         <span className="text-[13px] font-medium text-ink-2 truncate">{label}</span>
         {icon && <span className="text-ink-3 shrink-0">{icon}</span>}
       </div>
-      <div className={`mt-2.5 text-[32px] font-black tabular-nums leading-none tracking-tight ${muted ? 'text-ink-3' : t.value}`}>{value}</div>
-      {hint && <div className="mt-2 text-[12px] text-ink-3 truncate">{hint}</div>}
+      <div className={`mt-2 text-[28px] font-semibold tabular-nums leading-none ${muted ? 'text-ink-3' : t.value}`}>{value}</div>
+      {hint && <div className="mt-2 text-xs text-ink-3 truncate">{hint}</div>}
     </>
   );
-  const base = `relative overflow-hidden block w-full text-right rounded-[18px] border bg-surface px-4 pt-4 pb-3.5 ${
-    selected ? 'border-brand/70 ring-1 ring-brand/50 bg-gradient-to-b from-brand/10 to-transparent' : 'border-line'
+  const base = `relative block w-full text-start rounded-2xl border bg-surface px-4 pt-4 pb-3 ${
+    selected ? 'border-ink-3/60 bg-raised' : 'border-line'
   } ${className}`;
   if (!onClick) return <div className={base}>{body}</div>;
   return (
@@ -49,7 +48,7 @@ export const StatTile: React.FC<StatTileProps> = ({ label, value, hint, tone = '
       type="button"
       onClick={onClick}
       aria-pressed={selected}
-      className={`${base} cursor-pointer transition hover:border-line-strong hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
+      className={`${base} cursor-pointer transition-colors hover:border-line-strong hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
     >
       {body}
     </button>

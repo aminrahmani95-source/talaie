@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { User } from '../types';
-import { Moon, Sun, LogOut, X, Cloud, CloudOff, AlertOctagon, Check, Eye } from 'lucide-react';
+import { Moon, Sun, LogOut, X, Cloud, CloudOff, AlertOctagon, Eye } from 'lucide-react';
 import { Avatar } from './ui/Avatar';
 import { IconButton } from './ui/IconButton';
 import { getDisplayName } from '../utils/technicianName';
@@ -74,10 +74,10 @@ export const Header: React.FC<Props> = ({
               />
             </div>
             <div className="flex items-baseline gap-2 min-w-0">
-              <span className="font-black text-sm sm:text-base gold-text truncate tracking-tight">
+              <span className="font-semibold text-sm sm:text-base gold-text truncate">
                 گالری طلایی
               </span>
-              <span className="hidden md:inline-block text-[12px] text-ink-3 font-bold">
+              <span className="hidden md:inline-block text-xs text-ink-3">
                 عملیات و کنترل کیفیت
               </span>
             </div>
@@ -90,7 +90,7 @@ export const Header: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onOpenFailedOperations}
-                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-rose-500/15 text-rose-300 border border-rose-500/40 rounded-lg text-xs font-bold transition hover:bg-rose-500/25 cursor-pointer animate-pulse tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-rose-500/15 text-rose-300 border border-rose-500/40 rounded-lg text-xs font-bold transition-colors hover:bg-rose-500/25 cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                 title={`${failedQueueCount} عملیات ناموفق — کلیک جهت بررسی`}
                 aria-label={`${failedQueueCount} عملیات همگام‌سازی ناموفق`}
               >
@@ -118,7 +118,7 @@ export const Header: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onOpenPendingOperations}
-                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-bold animate-pulse tabular-nums cursor-pointer hover:bg-amber-500/20 transition active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-bold tabular-nums cursor-pointer hover:bg-amber-500/20 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
                 title={`${pendingQueueCount} تغییر محلی در صف همگام‌سازی — کلیک جهت بررسی و ارسال`}
                 aria-label={`${pendingQueueCount} تغییر محلی در صف همگام‌سازی`}
               >
@@ -129,11 +129,11 @@ export const Header: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onOpenPendingOperations}
-                className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-bold hover:bg-emerald-500/20 transition cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] text-ink-3 rounded-lg text-xs hover:bg-raised hover:text-ink-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 title="سامانه همگام با سرور ابری است — کلیک جهت بررسی وضعیت همگام‌سازی و لاگ‌های صف"
                 aria-label="سامانه همگام با سرور ابری است"
               >
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#6FC29A]" aria-hidden="true" />
                 <span>همگام</span>
               </button>
             )}

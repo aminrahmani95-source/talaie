@@ -5,6 +5,7 @@ import {
   SalesRepProfile,
   TeamDayAllocation,
   User,
+  Project,
 } from '../types';
 import { getUpcomingDays, formatToPersianDateString } from './jalali';
 import { PermanentError } from './offlineQueue';
@@ -702,6 +703,29 @@ function calculateJobBookingOptions(
 }
 
 /**
+ * روش رزرو به‌صورت خودکار؛ کارشناس فروش نه نام اکیپ می‌بیند و نه اکیپ انتخاب می‌کند.
+ * - کاری که در ظرفیت روزانه‌ی یک اکیپ جا می‌شود: همان روز.
+ * - کار بزرگ‌تر از ظرفیت روزانه‌ی یک اکیپ (مثلاً ۳۰ لت با سقف ۱۵ لت): یک اکیپ چند روز پشت‌سرهم،
+ *   پس از ظرفیت روزهای بعد هم کم می‌شود (قبلاً بین دو اکیپ در همان یک روز پخش می‌شد).
+ * - فقط کاری بزرگ‌تر از کل ظرفیت یک روز، اگر یک اکیپ نتواند، با همه‌ی اکیپ‌ها در چند روز پخش می‌شود.
+ */
+export function pickBookingOption(
+  opts: { spreadOption: BookingOption; consecutiveOption: BookingOption },
+  jobsMode: boolean
+): BookingOption {
+  if (jobsMode) return opts.spreadOption;
+  const { spreadOption, consecutiveOption } = opts;
+  if (consecutiveOption.requiredDays <= 1) {
+    if (spreadOption.isAvailable) return spreadOption;
+    if (consecutiveOption.isAvailable) return consecutiveOption;
+    return spreadOption;
+  }
+  if (consecutiveOption.isAvailable) return consecutiveOption;
+  if (spreadOption.requiredDays > 1 && spreadOption.isAvailable) return spreadOption;
+  return consecutiveOption;
+}
+
+/**
  * ثبت نهایی سفارش فروش و رزرو ظرفیت
  */
 export function createSalesBooking(
@@ -800,6 +824,43 @@ export function linkBookingToInstallationProject(
     convertedAt: new Date().toISOString(),
   };
 
+  saveStoredBookings(bookings);
+  markSalesBookingForSync(bookingId, 'upsert');
+  return true;
+}
+
+/** رزرو فروشی که این پروژه از آن ساخته شده (اگر باشد) */
+export function findBookingForProject(projectId: string, bookings?: SalesProjectBooking[]): SalesProjectBooking | undefined {
+  return (bookings || getStoredBookings()).find((b) => b.convertedToProjectId === projectId);
+}
+
+/** کاری که هنوز شروع نشده و از رزرو فروش آمده، می‌تواند به رزروها برگردد */
+export function canReturnProjectToBooking(
+  project: Pick<Project, 'id' | 'status' | 'startedAt' | 'workSessions'>,
+  bookings?: SalesProjectBooking[]
+): boolean {
+  if (project.status !== 'SCHEDULED' && project.status !== 'MEASUREMENT_PENDING') return false;
+  if (project.startedAt || (project.workSessions || []).length > 0) return false;
+  return Boolean(findBookingForProject(project.id, bookings));
+}
+
+/**
+ * برگرداندن رزرو به سینی «منتظر تخصیص»: پیوند با پروژه‌ی نصب برداشته می‌شود.
+ * ظرفیت فروش همان روزها هم‌چنان برای این رزرو نگه داشته می‌شود.
+ */
+export function unlinkBookingFromProject(bookingId: string): boolean {
+  const bookings = getStoredBookings();
+  const index = bookings.findIndex((b) => b.id === bookingId);
+  if (index === -1) return false;
+  const {
+    convertedToProjectId: _p,
+    scheduledInstallationDate: _d,
+    assignedInstallationTeamId: _t,
+    convertedByName: _n,
+    convertedAt: _a,
+    ...rest
+  } = bookings[index];
+  bookings[index] = rest;
   saveStoredBookings(bookings);
   markSalesBookingForSync(bookingId, 'upsert');
   return true;

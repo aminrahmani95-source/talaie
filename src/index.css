@@ -6,6 +6,9 @@
   --font-sans: 'TalaeiDigits', 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-body: 'TalaeiDigits', 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'TalaeiDigits', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  /* وزن‌های خیلی سنگین (۸۰۰ و ۹۰۰) کل صفحه را فریاد می‌کردند؛ سنگین‌ترین وزن حالا Bold است */
+  --font-weight-extrabold: 700;
+  --font-weight-black: 700;
 }
 
 /* ==========================================================================
@@ -587,26 +590,20 @@ html:not(.dark) .app-bg::before {
 .hover\:bg-brand-hover:hover {
   background-image: linear-gradient(180deg, #EBCD90, #C49C55);
 }
+/* دکمه‌ی طلایی در تم روشن: یک رنگ یکدست */
 html:not(.dark) .bg-brand {
-  background-image: linear-gradient(180deg, #C9A45C, #A47F3A);
+  background-image: none;
 }
 /* کارت‌ها در تم تیره: یک درخشش خیلی کم از بالا */
 html.dark .bg-surface {
   background-image: linear-gradient(180deg, rgb(255 255 255 / 0.028), rgb(255 255 255 / 0) 60%);
 }
+/* نام برند: یک رنگ طلایی یکدست (متن گرادیانی و درخشش برداشته شد) */
 .gold-text {
-  background: linear-gradient(90deg, #F6E7C2, #C9A45C);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-html:not(.dark) .gold-text {
-  background: linear-gradient(90deg, #6E5419, #B08D47);
-  -webkit-background-clip: text;
-  background-clip: text;
+  color: var(--color-brand-ink);
 }
 .glow-brand {
-  box-shadow: 0 8px 24px -10px rgb(201 164 92 / 0.55);
+  box-shadow: none;
 }
 
 /* ==========================================================================

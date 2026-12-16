@@ -254,7 +254,7 @@ export const WarehouseDesk: React.FC<Props> = ({
             <ArrowDownToLine className="w-4 h-4" />
             <span>پیگیری ورود کالا و گیت انبار ({toPersianDigits(incomingGoodsProjects.length)})</span>
             {pendingReceiptCount > 0 && (
-              <span className="text-[11px] px-1.5 py-0.2 rounded-full bg-amber-500 text-on-brand font-mono font-bold animate-pulse">
+              <span className="text-[11px] px-1.5 py-0.2 rounded-full bg-amber-500 text-on-brand font-mono font-bold">
                 {pendingReceiptCount}
               </span>
             )}
@@ -300,9 +300,9 @@ export const WarehouseDesk: React.FC<Props> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {(
                 [
-                  { key: 'PENDING' as const, label: 'منتظر ورود', count: pendingReceiptCount, on: 'bg-amber-500 text-black' },
-                  { key: 'RECEIVED' as const, label: 'در انبار', count: receivedCount, on: 'bg-emerald-600 text-white' },
-                  { key: 'ALL' as const, label: 'همه', count: incomingGoodsProjects.length, on: 'bg-brand text-on-brand' },
+                  { key: 'PENDING' as const, label: 'منتظر ورود', count: pendingReceiptCount, on: 'bg-ink text-canvas' },
+                  { key: 'RECEIVED' as const, label: 'در انبار', count: receivedCount, on: 'bg-ink text-canvas' },
+                  { key: 'ALL' as const, label: 'همه', count: incomingGoodsProjects.length, on: 'bg-ink text-canvas' },
                 ]
               ).map((f) => (
                 <button
@@ -407,7 +407,7 @@ export const WarehouseDesk: React.FC<Props> = ({
                       t.isBlocking
                         ? 'border-rose-500/60 ring-1 ring-rose-500/30'
                         : isDirectReferral
-                        ? 'border-purple-500/60 ring-1 ring-purple-500/30'
+                        ? 'border-line-strong ring-1 ring-brand'
                         : 'border-line'
                     }`}
                   >
@@ -430,7 +430,7 @@ export const WarehouseDesk: React.FC<Props> = ({
                             </span>
                           )}
                           {isDirectReferral && (
-                            <span className="text-[11px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 px-2 py-0.5 rounded">
+                            <span className="text-[11px] font-bold bg-raised text-ink-2 border border-line-strong px-2 py-0.5 rounded">
                               ارجاع به انبار
                             </span>
                           )}
@@ -444,8 +444,8 @@ export const WarehouseDesk: React.FC<Props> = ({
 
                       {/* Referral note if any */}
                       {t.referralNote && (
-                        <div className="p-2.5 rounded-lg bg-purple-500/10 border border-purple-500/30 text-xs text-purple-200">
-                          <p className="font-bold text-[12px] text-purple-300 mb-0.5">
+                        <div className="p-2.5 rounded-lg bg-sunken border border-line-strong text-xs text-ink-2">
+                          <p className="font-bold text-[12px] text-ink-2 mb-0.5">
                             دستور مدیر فنی به انبار:
                           </p>
                           <p>{t.referralNote}</p>
@@ -470,7 +470,7 @@ export const WarehouseDesk: React.FC<Props> = ({
                         setEstimatedDate('');
                         setTicketError('');
                       }}
-                      className="w-full py-2.5 rounded-xl font-black text-xs bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition cursor-pointer"
+                      className="w-full py-2.5 rounded-xl font-black text-xs bg-raised hover:bg-hover text-ink flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition cursor-pointer border border-line-strong"
                     >
                       <Truck className="w-4 h-4" />
                       <span>رسیدگی و تعیین وضعیت ارسال قطعه</span>
@@ -486,10 +486,10 @@ export const WarehouseDesk: React.FC<Props> = ({
       {/* ===================== MODAL: TICKET RESOLUTION ===================== */}
       {selectedTicket && (
         <Portal><div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="bg-surface border border-purple-500/40 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-surface border border-line-strong rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-line pb-3">
               <h3 className="font-black text-base text-ink flex items-center gap-2">
-                <Truck className="w-5 h-5 text-purple-400" />
+                <Truck className="w-5 h-5 text-ink-3" />
                 <span>تعیین تکلیف و تامین قطعه سر پروژه</span>
               </h3>
               <button
@@ -528,7 +528,7 @@ export const WarehouseDesk: React.FC<Props> = ({
                 onClick={() => setActionType('DISPATCHED_COURIER')}
                 className={`p-2.5 rounded-xl text-xs font-bold border transition text-center cursor-pointer ${
                   actionType === 'DISPATCHED_COURIER'
-                    ? 'bg-purple-500/20 border-purple-500 text-purple-300'
+                    ? 'bg-raised border-line-strong text-ink-2'
                     : 'bg-canvas border-line text-ink-2'
                 }`}
               >
@@ -628,7 +628,7 @@ export const WarehouseDesk: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isSubmittingTicket}
-                  className="px-5 py-2 rounded-xl text-xs font-black bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-1.5 shadow-md"
+                  className="px-5 py-2 rounded-xl text-xs font-black bg-raised hover:bg-hover text-ink flex items-center gap-1.5 shadow-md border border-line-strong"
                 >
                   {isSubmittingTicket ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

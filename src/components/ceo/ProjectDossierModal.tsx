@@ -145,9 +145,9 @@ export const ProjectDossierModal: React.FC<Props> = ({
                 }`}
               >
                 {isQcApprovedAndCompleted
-                  ? 'تایید نهایی QC ✅'
+                  ? 'تایید نهایی QC'
                   : project.status === 'STUCK'
-                  ? 'متوقف در کارگاه ⚠️'
+                  ? 'متوقف در کارگاه'
                   : project.status === 'IN_PROGRESS'
                   ? 'در حال نصب'
                   : project.status === 'COMPLETED'
@@ -493,7 +493,7 @@ export const ProjectDossierModal: React.FC<Props> = ({
                                   : 'bg-rose-500 text-white'
                               }`}
                             >
-                              {isResolved ? 'رفع توقف شده ✅' : 'متوقف فعال ⚠️'}
+                              {isResolved ? 'رفع توقف شده' : 'متوقف فعال'}
                             </span>
                             <span className="font-mono text-ink-3">
                               {formatJalaliDateTime(stuck.stuckAt)}
@@ -652,8 +652,7 @@ export const ProjectDossierModal: React.FC<Props> = ({
                       {project.customerSignature ? (
                         <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          امضا ثبت و تایید شده ✅
-                        </span>
+                          امضا ثبت و تایید شده                        </span>
                       ) : project.unavailabilityReason ? (
                         <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                           عدم حضور کارفرما: {project.unavailabilityReason}
@@ -808,7 +807,7 @@ export const ProjectDossierModal: React.FC<Props> = ({
               {project.teamTransfers && project.teamTransfers.length > 0 && (
                 <div className="space-y-3 pt-4 border-t border-line">
                   <h3 className="text-sm font-black text-ink flex items-center gap-2">
-                    <ArrowRightLeft className="w-4 h-4 text-purple-400" />
+                    <ArrowRightLeft className="w-4 h-4 text-ink-3" />
                     سوابق جابه‌جایی یا ارجاع اکیپ
                   </h3>
                   <div className="space-y-2">

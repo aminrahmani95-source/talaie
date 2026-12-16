@@ -32,7 +32,7 @@ export const Sidebar: React.FC<Props> = ({ activeTab, onSelectTab, userRole, cur
       >
         <img src={LOGO_GOLD} alt="" className="w-10 h-10 object-contain shrink-0" />
         <span className="min-w-0">
-          <span className="block text-[17px] font-black gold-text leading-7">گالری طلایی</span>
+          <span className="block text-[17px] font-semibold gold-text leading-7">گالری طلایی</span>
           <span className="block text-[11.5px] text-ink-3">عملیات و کنترل کیفیت</span>
         </span>
       </button>
@@ -40,7 +40,7 @@ export const Sidebar: React.FC<Props> = ({ activeTab, onSelectTab, userRole, cur
       <nav className="space-y-5 overflow-y-auto no-scrollbar grow -mx-1 px-1">
         {sections.map((section) => (
           <div key={section.title} className="space-y-1">
-            <div className="px-3 pb-1 text-[11.5px] font-bold text-ink-3 tracking-wide">{section.title}</div>
+            <div className="px-3 pb-1 text-xs font-medium text-ink-3">{section.title}</div>
             {section.items.map((item) => {
               const Icon = item.icon;
               const isSelected = activeTab === item.id;
@@ -52,17 +52,17 @@ export const Sidebar: React.FC<Props> = ({ activeTab, onSelectTab, userRole, cur
                   aria-current={isSelected ? 'page' : undefined}
                   className={`relative w-full flex items-center justify-between gap-2 px-3 h-11 rounded-xl text-[14px] transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                     isSelected
-                      ? 'bg-gradient-to-l from-brand/25 to-brand/[0.04] text-brand-soft font-bold shadow-[inset_-3px_0_0_var(--color-brand)]'
+                      ? 'bg-raised text-ink font-medium shadow-[inset_-2px_0_0_var(--color-brand)]'
                       : 'text-ink-2 font-medium hover:text-ink hover:bg-raised'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <Icon className={`w-[19px] h-[19px] shrink-0 ${isSelected ? 'text-brand-ink' : 'text-ink-3'}`} />
+                    <Icon className={`w-[18px] h-[18px] shrink-0 ${isSelected ? 'text-ink' : 'text-ink-3'}`} />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge !== undefined && item.badgeTone && (
                     <span
-                      className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11.5px] font-black flex items-center justify-center tabular-nums ${BADGE_TONE_CLASS[item.badgeTone]}`}
+                      className={`min-w-[20px] h-5 px-1.5 rounded-full text-xs font-semibold flex items-center justify-center tabular-nums ${BADGE_TONE_CLASS[item.badgeTone]}`}
                     >
                       {formatBadge(item.badge)}
                     </span>

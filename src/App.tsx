@@ -23,7 +23,7 @@ import { StorageService } from './utils/storage';
 import { TEST_USERS, DEFAULT_TEAMS, DEFAULT_TEAM_MEMBERS } from './utils/testUsers';
 import { SupabaseSyncService, isValidUUID } from './utils/supabase';
 import { startSalesBookingSync } from './utils/salesBookingSync';
-import { setSalesCapacityConfig } from './utils/salesCapacity';
+import { setSalesCapacityConfig, findBookingForProject, canReturnProjectToBooking, unlinkBookingFromProject } from './utils/salesCapacity';
 import { getUserRoleLabel } from './utils/roleLabels';
 import { buildWarehouseReferralTicket } from './utils/ticketFactory';
 import { defaultTeamName, nextTeamCode } from './utils/teamNaming';
@@ -1441,6 +1441,27 @@ export const App: React.FC = () => {
       }
     );
     if (ok) showToast('success', successMessage);
+    return ok;
+  };
+
+  // کاری که از رزرو فروش آمده و هنوز شروع نشده: از تقویم نصب برداشته می‌شود و رزروش دوباره منتظر تخصیص می‌ماند
+  const handleReturnToBooking = async (project: Project) => {
+    const booking = findBookingForProject(project.id);
+    if (!booking || !canReturnProjectToBooking(project)) {
+      showToast('error', 'فقط کاری که از رزرو فروش آمده و هنوز شروع نشده به رزروها برمی‌گردد.');
+      return;
+    }
+    const ok = await handleManagerPatch(
+      project.id,
+      {
+        status: 'CANCELLED',
+        returnedToBookingId: booking.id,
+        returnedToBookingAt: new Date().toISOString(),
+        _auditReason: 'برگشت به رزروهای فروش',
+      },
+      `«${booking.customerName}» به رزروها برگشت و دوباره منتظر تخصیص اکیپ است.`
+    );
+    if (ok) unlinkBookingFromProject(booking.id);
   };
 
   const handleManagerDelete = async (
@@ -3202,6 +3223,7 @@ export const App: React.FC = () => {
                     onOpenPreInspection={isWarehouse ? undefined : (p) => setPreInspectionProject(p)}
                     onProposeScheduleChange={isCeo || isCoordinator || isWarehouse ? undefined : handleProposeScheduleChange}
                     onReviewScheduleChange={isCeo || isCoordinator || isWarehouse ? undefined : handleReviewScheduleChange}
+                    onReturnToBooking={isQcManager || isCoordinator ? handleReturnToBooking : undefined}
                   />
                 )}
 

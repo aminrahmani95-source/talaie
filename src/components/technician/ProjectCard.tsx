@@ -24,6 +24,7 @@ import {
   Flame,
   Users,
   RefreshCw,
+  ChevronDown,
 } from 'lucide-react';
 import { toPersianDigits, localDateKey, getDayInfoFromDateKey } from '../../utils/jalali';
 import { ActiveJobTimer } from '../ActiveJobTimer';
@@ -108,6 +109,8 @@ export const ProjectCard: React.FC<Props> = ({
     );
   }, [tickets, project.id]);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  // سرپرست سر کار: کارهای کم‌تکرار (متریال، ایراد، ابزار، …) پشت یک دکمه
+  const [moreOpen, setMoreOpen] = useState(false);
   const [isNavigateOpen, setIsNavigateOpen] = useState(false);
   const [isPreInstallModalOpen, setIsPreInstallModalOpen] = useState(false);
   const [resolvingDefectId, setResolvingDefectId] = useState<string | null>(null);
@@ -214,7 +217,7 @@ export const ProjectCard: React.FC<Props> = ({
             </span>
           )}
           {project.isForceMajeure && (
-            <span className="flex items-center gap-1 text-[12px] bg-rose-600/20 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded font-black animate-pulse">
+            <span className="flex items-center gap-1 text-[12px] bg-rose-600/20 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded font-black">
               <Flame className="w-3.5 h-3.5 text-rose-400" />
               <span>فورس‌ماژور</span>
             </span>
@@ -232,7 +235,7 @@ export const ProjectCard: React.FC<Props> = ({
             </span>
           )}
           {(isTransitioning || syncState?.state === 'SYNCING' || syncState?.state === 'WAITING') && (
-            <span className="text-[12px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded font-bold animate-pulse">
+            <span className="text-[12px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded font-bold">
               در صف ارسال به سرور
             </span>
           )}
@@ -335,21 +338,21 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Active Warehouse & Courier Referral Section */}
       {activeTicket && (
-        <div className="bg-[#191426] border border-purple-500/40 rounded-xl p-3 text-xs space-y-1.5 text-purple-200">
+        <div className="bg-raised border border-line-strong rounded-xl p-3 text-xs space-y-1.5 text-ink-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 font-bold text-purple-300">
-              <Package className="w-4 h-4 text-purple-400 shrink-0" />
+            <span className="flex items-center gap-1.5 font-bold text-ink-2">
+              <Package className="w-4 h-4 text-ink-3 shrink-0" />
               <span>وضعیت ارجاع و تامین از انبار:</span>
             </span>
-            <span className="text-[11px] bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded border border-purple-500/30 font-bold">
-              {activeTicket.resolutionNote?.includes('پیک') ? 'ارسال با پیک 🚚' : 'در دست اقدام انبار ⏳'}
+            <span className="text-[11px] bg-raised text-ink-2 px-2 py-0.5 rounded border border-line-strong font-bold">
+              {activeTicket.resolutionNote?.includes('پیک') ? 'ارسال با پیک' : 'در دست اقدام انبار'}
             </span>
           </div>
-          <p className="text-[12px] text-purple-200/90 leading-relaxed">
+          <p className="text-[12px] text-ink-2 leading-relaxed">
             {activeTicket.referralNote || activeTicket.description}
           </p>
           {activeTicket.resolutionNote && (
-            <p className="text-[12px] font-mono bg-purple-950/60 p-2 rounded border border-purple-500/30 text-brand-soft">
+            <p className="text-[12px] font-mono bg-sunken p-2 rounded border border-line-strong text-brand-soft">
               پاسخ انبار: {activeTicket.resolutionNote}
             </p>
           )}
@@ -379,7 +382,7 @@ export const ProjectCard: React.FC<Props> = ({
             </p>
             {project.interTeamHandover.requiredParts && (
               <p>
-                <strong className="text-purple-400">قطعات مورد نیاز: </strong>
+                <strong className="text-ink-3">قطعات مورد نیاز: </strong>
                 {project.interTeamHandover.requiredParts}
               </p>
             )}
@@ -584,13 +587,13 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* Team Transfer Manager Override Strip (Phase P2.2 Hardening) */}
       {latestTransfer && latestTransfer.isManagerOverride && (
-        <div className="bg-purple-500/10 border border-purple-500/30 rounded-xl p-3 text-xs text-purple-200 space-y-1.5 animate-in fade-in duration-150">
+        <div className="bg-sunken border border-line-strong rounded-xl p-3 text-xs text-ink-2 space-y-1.5 animate-in fade-in duration-150">
           <div className="flex items-center justify-between font-bold">
             <span className="flex items-center gap-1.5">
-              <ArrowRightLeft className="w-4 h-4 text-purple-400 shrink-0" />
+              <ArrowRightLeft className="w-4 h-4 text-ink-3 shrink-0" />
               <span>انتقال به اکیپ با تایید استثنایی مدیر QC</span>
             </span>
-            <span className="text-[12px] bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded font-bold">
+            <span className="text-[12px] bg-raised text-ink-2 px-2 py-0.5 rounded font-bold">
               رفع انسداد مدیریتی
             </span>
           </div>
@@ -602,23 +605,23 @@ export const ProjectCard: React.FC<Props> = ({
 
       {/* متریالی که انبار اخیراً فرستاده (فقط اطلاع؛ تایید دریافت لازم نیست) */}
       {pendingMaterialDispatches.length > 0 && (
-        <div className="bg-purple-500/10 border border-purple-500/30 rounded-xl p-3 text-xs text-purple-200 space-y-2 animate-in fade-in duration-150">
+        <div className="bg-sunken border border-line-strong rounded-xl p-3 text-xs text-ink-2 space-y-2 animate-in fade-in duration-150">
           <div className="flex items-center justify-between font-bold">
             <span className="flex items-center gap-1.5">
-              <Package className="w-4 h-4 text-purple-400 shrink-0" />
+              <Package className="w-4 h-4 text-ink-3 shrink-0" />
               <span>متریال برای این پروژه ارسال شد</span>
             </span>
-            <span className="text-[12px] bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded font-bold">
+            <span className="text-[12px] bg-raised text-ink-2 px-2 py-0.5 rounded font-bold">
               ارسال با پیک
             </span>
           </div>
           {pendingMaterialDispatches.map(({ dispatch }) => (
             <div
               key={dispatch.id}
-              className="bg-sunken p-2.5 rounded border border-purple-500/30 space-y-1.5"
+              className="bg-sunken p-2.5 rounded border border-line-strong space-y-1.5"
             >
               <div className="flex items-center justify-between">
-                <span className="font-bold text-purple-300">
+                <span className="font-bold text-ink-2">
                   پیک / راننده: {dispatch.courierInfo}
                 </span>
                 {dispatch.trackingCode && (
@@ -809,7 +812,7 @@ export const ProjectCard: React.FC<Props> = ({
           </button>
         )}
 
-        {(project.proposalImages?.length ?? 0) > 0 && (
+        {(project.proposalImages?.length ?? 0) > 0 && !isInProgress && (
           <button
             type="button"
             onClick={() => onViewProposal(project)}
@@ -821,15 +824,28 @@ export const ProjectCard: React.FC<Props> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => onOpenToolChecklist(project)}
-          aria-label="چک‌لیست ابزار مورد نیاز"
-          className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-        >
-          <Wrench className="w-4 h-4 text-brand-ink mb-0.5" />
-          <span className="text-xs font-bold">ابزار</span>
-        </button>
+        {!isInProgress && (
+          <button
+            type="button"
+            onClick={() => onOpenToolChecklist(project)}
+            aria-label="چک‌لیست ابزار مورد نیاز"
+            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <Wrench className="w-4 h-4 text-ink-3 mb-0.5" />
+            <span className="text-xs font-bold">ابزار</span>
+          </button>
+        )}
+
+        {isInProgress && canOperate && onReportStuck && (
+          <button
+            type="button"
+            onClick={() => onReportStuck(project)}
+            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-rose-500/40 text-rose-700 dark:text-[#EE8C7E] transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <AlertOctagon className="w-4 h-4 mb-0.5" />
+            <span className="text-xs font-bold">اعلام توقف</span>
+          </button>
+        )}
       </div>
 
       {/* ONE BIG OBVIOUS PRIMARY ACTION BUTTON (Unmissable in sunlight) */}
@@ -863,7 +879,7 @@ export const ProjectCard: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => onOpenTicketModal(project)}
-                  className="py-2.5 px-2 bg-surface hover:bg-raised rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-amber-700 dark:text-amber-300 border border-amber-500/40"
+                  className="py-2.5 px-2 bg-surface hover:bg-raised rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong"
                 >
                   <AlertTriangle className="w-4 h-4" aria-hidden="true" />
                   <span>ثبت ایراد</span>
@@ -872,7 +888,7 @@ export const ProjectCard: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => onOpenMaterialModal(project)}
-                    className="py-2.5 px-2 bg-surface hover:bg-raised rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-purple-700 dark:text-purple-300 border border-purple-500/40"
+                    className="py-2.5 px-2 bg-surface hover:bg-raised rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong"
                   >
                     <Package className="w-4 h-4" aria-hidden="true" />
                     <span>درخواست متریال / کسری</span>
@@ -930,7 +946,7 @@ export const ProjectCard: React.FC<Props> = ({
                   type="button"
                   disabled={isTransitioning}
                   onClick={() => setIsPreInstallModalOpen(true)}
-                  className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover disabled:opacity-50 text-on-brand rounded-xl text-sm font-black shadow-lg shadow-brand/20 transition flex items-center justify-center gap-2.5 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
+                  className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover disabled:opacity-50 text-on-brand rounded-xl text-sm font-black transition flex items-center justify-center gap-2.5 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
                 >
                   {isTransitioning ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
@@ -946,37 +962,46 @@ export const ProjectCard: React.FC<Props> = ({
 
             {isInProgress && (
               <div className="space-y-2.5">
-                {/* Fast Action Toolbar during Installation: سه راه جدا برای سه مشکل متفاوت */}
-                <div className={`grid gap-2 ${onOpenMaterialModal && onReportStuck ? 'grid-cols-3' : 'grid-cols-2'}`}>
-                  {onOpenMaterialModal && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenMaterialModal(project)}
-                      className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-purple-700 dark:text-purple-300 border border-purple-500/40"
-                    >
-                      <Package className="w-4 h-4" />
-                      <span>درخواست متریال</span>
+                {/* کارهای کم‌تکرار پشت یک دکمه؛ دکمه‌ها بزرگ می‌مانند */}
+                <button
+                  type="button"
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen((v) => !v)}
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-line-strong bg-raised hover:bg-hover text-ink text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  کارهای دیگر: متریال، ایراد، ابزار
+                  <ChevronDown className={`w-4 h-4 text-ink-3 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {moreOpen && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {onOpenMaterialModal && (
+                      <button type="button" onClick={() => onOpenMaterialModal(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong">
+                        <Package className="w-4 h-4 text-ink-3" />
+                        <span>درخواست متریال</span>
+                      </button>
+                    )}
+                    <button type="button" onClick={() => onOpenTicketModal(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong">
+                      <AlertTriangle className="w-4 h-4 text-ink-3" />
+                      <span>ثبت ایراد</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onOpenTicketModal(project)}
-                    className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-amber-700 dark:text-amber-300 border border-amber-500/40"
-                  >
-                    <AlertTriangle className="w-4 h-4" />
-                    <span>ثبت ایراد</span>
-                  </button>
-                  {onReportStuck && (
-                    <button
-                      type="button"
-                      onClick={() => onReportStuck(project)}
-                      className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-rose-700 dark:text-rose-300 border border-rose-500/40"
-                    >
-                      <AlertOctagon className="w-4 h-4" />
-                      <span>اعلام توقف</span>
+                    <button type="button" onClick={() => onOpenToolChecklist(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong">
+                      <Wrench className="w-4 h-4 text-ink-3" />
+                      <span>ابزار</span>
                     </button>
-                  )}
-                </div>
+                    {(project.proposalImages?.length ?? 0) > 0 && (
+                      <button type="button" onClick={() => onViewProposal(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong">
+                        <FileText className="w-4 h-4 text-ink-3" />
+                        <span>پروپوزال</span>
+                      </button>
+                    )}
+                    {!isBeforeEndDate && onOpenDailyLogModal && (
+                      <button type="button" onClick={() => onOpenDailyLogModal(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong col-span-2">
+                        <Moon className="w-4 h-4 text-ink-3" />
+                        <span>کار امروز تمام نشد؟ ثبت پیشرفت و ادامه در روز بعد</span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {isBeforeEndDate ? (
                   <div className="space-y-2">
@@ -1002,22 +1027,11 @@ export const ProjectCard: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onOpenCompletionModal(project)}
-                      className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-sm font-black shadow-lg shadow-brand/20 transition flex items-center justify-center gap-2.5 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
+                      className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-sm font-black transition flex items-center justify-center gap-2.5 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
                     >
                       <CheckCircle2 className="w-5 h-5 text-on-brand" />
                       <span>ثبت اتمام کار و ارسال به QC</span>
                     </button>
-                    {/* a one-day job that runs over had no way to log today's work and continue tomorrow */}
-                    {onOpenDailyLogModal && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenDailyLogModal(project)}
-                        className="w-full py-2.5 px-4 text-ink-2 hover:text-ink hover:bg-raised rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
-                      >
-                        <Moon className="w-4 h-4" aria-hidden="true" />
-                        <span>کار امروز تمام نشد؟ ثبت پیشرفت و ادامه در روز بعد</span>
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
@@ -1104,7 +1118,7 @@ export const ProjectCard: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => onOpenMaterialModal(project)}
-                  className="text-xs text-purple-700 dark:text-purple-300 font-bold hover:underline cursor-pointer min-h-[40px] px-2 flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="text-xs text-ink font-bold hover:underline cursor-pointer min-h-[40px] px-2 flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <Package className="w-3.5 h-3.5" />
                   <span>درخواست متریال</span>

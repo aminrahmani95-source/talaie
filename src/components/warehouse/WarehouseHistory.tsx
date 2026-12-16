@@ -42,9 +42,9 @@ const KIND_STYLE: Record<WarehouseEventKind, { icon: React.ReactNode; cls: strin
   RECEIPT: { icon: <ArrowDownToLine className="w-3.5 h-3.5" />, cls: 'bg-sky-500/15 text-sky-800 dark:text-sky-200 border-sky-500/40' },
   PARTIAL_RECEIPT: { icon: <AlertTriangle className="w-3.5 h-3.5" />, cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/40' },
   PACKED: { icon: <Package className="w-3.5 h-3.5" />, cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-500/40' },
-  HANDED_OVER: { icon: <Truck className="w-3.5 h-3.5" />, cls: 'bg-violet-500/15 text-violet-800 dark:text-violet-200 border-violet-500/40' },
+  HANDED_OVER: { icon: <Truck className="w-3.5 h-3.5" />, cls: 'bg-sunken text-ink border-line-strong' },
   MATERIAL_DISPATCH: { icon: <Send className="w-3.5 h-3.5" />, cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/40' },
-  TICKET_SUPPLY: { icon: <Send className="w-3.5 h-3.5" />, cls: 'bg-purple-500/15 text-purple-800 dark:text-purple-200 border-purple-500/40' },
+  TICKET_SUPPLY: { icon: <Send className="w-3.5 h-3.5" />, cls: 'bg-sunken text-ink border-line-strong' },
 };
 
 const PAGE = 40;
@@ -229,7 +229,7 @@ export const WarehouseHistory: React.FC<{
           label="تحویل بار به اکیپ"
           value={summary.byKind.HANDED_OVER}
           detail={formatProductCounts(summary.handedOver)}
-          tone="text-violet-600 dark:text-violet-300"
+          tone="text-ink"
         />
         <SummaryTile
           label="ورود کالا"

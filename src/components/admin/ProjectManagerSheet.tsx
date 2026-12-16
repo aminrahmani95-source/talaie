@@ -101,7 +101,7 @@ export interface ProjectManagerSheetProps {
   onClose: () => void;
   onEditInfo: (project: Project) => void;
   /** Applies a manager patch. `_auditReason` (if any) is recorded in the history and never stored on the project. */
-  onApplyPatch: (projectId: string, patch: Record<string, unknown>, successMessage: string) => Promise<void>;
+  onApplyPatch: (projectId: string, patch: Record<string, unknown>, successMessage: string) => Promise<unknown>;
   onDeleteProject?: (projectId: string, options: { reason: string; deleteTicketsAndFiles: boolean }) => Promise<void>;
   onOpenCertificate: (project: Project) => void;
   onViewProposal: (project: Project) => void;

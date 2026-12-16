@@ -29,9 +29,9 @@ import { SalesInstallDays } from './SalesInstallDays';
 import { isAwaitingSalesSignoff, type SalesSignoffInput } from '../../utils/salesSignoff';
 import { isProjectForSalesRep } from '../../utils/projectDetail';
 import type { SalesFeedbackInput } from '../../utils/salesFeedback';
-import { StatTile } from '../ui/StatTile';
+import { FigureLine } from '../ui/FigureLine';
+import { DashboardTitle } from '../ui/DashboardTitle';
 import { TabBar } from '../ui/TabBar';
-import { getDisplayName } from '../../utils/technicianName';
 import { ProductCountsInput } from './ProductCountsInput';
 import { ProposalUploader } from './ProposalUploader';
 import { type ProductCounts, formatProductCounts, capacityUnits, bookingProductCounts } from '../../utils/productCounts';
@@ -40,6 +40,7 @@ import {
   getThreeMonthCapacities,
   getDailyCapacity,
   calculateBookingOptions,
+  pickBookingOption,
   createSalesBooking,
   updateSalesBooking,
   deleteSalesBooking,
@@ -543,55 +544,37 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
 
   return (
     <div className="@container space-y-5 dir-rtl text-right font-sans pb-16" dir="rtl">
-      {/* سربرگ: سلام (کارشناس فروش) یا عنوان، عددهای کلیدی و زبانه‌ها */}
-      <header className="flex items-end justify-between gap-3 flex-wrap">
-        <div className="min-w-0">
-          <p className="text-[12.5px] text-ink-3 tabular-nums">
-            {jobsMode
-              ? `سقف روزانه ${capacity.maxJobsPerDay} نصب`
-              : `ظرفیت روزانه ${capacity.dailyTotal} لت`}
-          </p>
-          <h1 className="text-[26px] sm:text-[32px] leading-tight font-black gold-text tracking-tight mt-1 pb-0.5">
-            {currentUser.role === 'SALES_REP' ? `سلام، ${getDisplayName(currentUser.name)}` : 'فروش و ظرفیت نصب'}
-          </h1>
-        </div>
-      </header>
+      {/* سربرگ: نام صفحه، تاریخ و ظرفیت روزانه؛ زیرش عددها در یک خط */}
+      <DashboardTitle
+        title="فروش و ظرفیت نصب"
+        meta={jobsMode ? `سقف روزانه ${capacity.maxJobsPerDay} نصب` : `ظرفیت روزانه ${capacity.dailyTotal} لت`}
+      />
 
-      <div className="grid grid-cols-2 @min-[700px]:grid-cols-4 gap-3">
-        <StatTile
-          label={currentUser.role === 'SALES_REP' ? 'رزروهای من' : 'رزروهای باز'}
-          value={salesKpi.myOpen}
-          hint="هنوز به برنامه‌ی نصب نرفته"
-          tone="info"
-          muted={salesKpi.myOpen === 0}
-          onClick={() => setActiveTab('all-bookings')}
-        />
-        <StatTile
-          label="منتقل‌شده به نصب"
-          value={salesKpi.myConverted}
-          hint="از رزروهای ثبت‌شده"
-          tone="ok"
-          muted={salesKpi.myConverted === 0}
-        />
-        <StatTile
-          label="ظرفیت آزاد ۷ روز آینده"
-          value={`${salesKpi.free7} ${unit}`}
-          hint={`از ${salesKpi.total7} ${unit}`}
-          tone="brand"
-          onClick={() => setActiveTab('calendar')}
-        />
-        <StatTile
-          label="روزهای پر"
-          value={salesKpi.fullDays}
-          hint="در ۳۰ روز آینده"
-          tone="danger"
-          muted={salesKpi.fullDays === 0}
-          onClick={() => {
-            setActiveTab('calendar');
-            setCalendarFilter('FULL');
-          }}
-        />
-      </div>
+      <FigureLine
+        ariaLabel="عددهای فروش"
+        className="-mt-1"
+        items={[
+          {
+            key: 'open',
+            value: salesKpi.myOpen,
+            label: currentUser.role === 'SALES_REP' ? 'رزرو من منتظر برنامه' : 'رزرو منتظر برنامه',
+            muted: salesKpi.myOpen === 0,
+            onClick: () => setActiveTab('all-bookings'),
+          },
+          { key: 'converted', value: salesKpi.myConverted, label: 'منتقل‌شده به نصب', muted: salesKpi.myConverted === 0 },
+          { key: 'free', value: `${salesKpi.free7} از ${salesKpi.total7} ${unit}`, label: 'آزاد در ۷ روز آینده', onClick: () => setActiveTab('calendar') },
+          {
+            key: 'full',
+            value: salesKpi.fullDays,
+            label: 'روز پر در ۳۰ روز آینده',
+            muted: salesKpi.fullDays === 0,
+            onClick: () => {
+              setActiveTab('calendar');
+              setCalendarFilter('FULL');
+            },
+          },
+        ]}
+      />
 
       <TabBar<TabType>
         ariaLabel="بخش‌های فروش"
@@ -641,7 +624,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
               </div>
               <div className="flex justify-between items-center text-ink">
                 <span className="text-ink-2">نوع سیستم:</span>
-                <span>{justBooked.isSmart ? '⚡ هوشمند و موتوردار' : '🎛️ دستی و مکانیکی'}</span>
+                <span>{justBooked.isSmart ? 'هوشمند و موتوردار' : 'دستی و مکانیکی'}</span>
               </div>
               <div className="flex justify-between items-center text-ink">
                 <span className="text-ink-2">تاریخ نصب:</span>
@@ -852,11 +835,11 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                                 : 'bg-raised border border-line-strong text-ink'
                             }`}
                           >
-                            {b.isSmart ? '⚡ هوشمند/موتوردار' : '🎛️ دستی/مکانیکی'}
+                            {b.isSmart ? 'هوشمند/موتوردار' : 'دستی/مکانیکی'}
                           </span>
                           {b.salesSignoffRequired && (
                             <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-brand/15 border border-brand/30 text-brand-ink">
-                              🏛️ امضا با شما
+                              امضا با شما
                             </span>
                           )}
                         </div>
@@ -870,7 +853,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                           {formatProductCounts(bookingProductCounts(b)) || `${b.lathsCount} لت`}
                         </span>
                         {(b.proposalImages?.length ?? 0) > 0 && (
-                          <span className="block text-[11px] text-ink-3 mt-1">📎 پروپوزال دارد</span>
+                          <span className="block text-[11px] text-ink-3 mt-1">پروپوزال دارد</span>
                         )}
                       </div>
                     </div>
@@ -1354,7 +1337,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                         }`}
                       >
                         <Zap className="w-3.5 h-3.5" />
-                        <span>⚡ هوشمند/موتوردار</span>
+                        <span>هوشمند/موتوردار</span>
                       </button>
                       <button
                         type="button"
@@ -1365,7 +1348,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                             : 'text-ink-2 hover:text-ink'
                         }`}
                       >
-                        <span>🎛️ دستی/مکانیکی</span>
+                        <span>دستی/مکانیکی</span>
                       </button>
                     </div>
                   </div>
@@ -1443,7 +1426,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                               {item.lathsCount} لت
                             </span>
                             <span className="text-[11px] text-ink-2 bg-raised px-1.5 py-0.2 rounded">
-                              {item.isSmart ? '⚡ هوشمند' : '🎛️ دستی'}
+                              {item.isSmart ? 'هوشمند' : 'دستی'}
                             </span>
                           </div>
                           <div className="text-[12px] text-ink-2 flex items-center gap-3">
@@ -1605,7 +1588,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                         editIsSmart ? 'bg-blue-600 text-white shadow-xs' : 'text-ink-2 hover:text-white'
                       }`}
                     >
-                      ⚡ هوشمند/موتوردار
+                      هوشمند/موتوردار
                     </button>
                     <button
                       type="button"
@@ -1614,7 +1597,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                         !editIsSmart ? 'bg-hover text-ink shadow-xs' : 'text-ink-2 hover:text-ink'
                       }`}
                     >
-                      🎛️ دستی/مکانیکی
+                      دستی/مکانیکی
                     </button>
                   </div>
                 </div>
@@ -1805,19 +1788,6 @@ const JobDaysInput: React.FC<{ value: number; onChange: (n: number) => void }> =
   </div>
 );
 
-/**
- * روش رزرو به‌صورت خودکار: اگر در یک روز (پخش) جا بشود همان، وگرنه چند روز پشت‌سرهم.
- * کارشناس فروش نه نام اکیپ می‌بیند و نه اکیپ انتخاب می‌کند.
- */
-function pickBookingOption(
-  opts: { spreadOption: BookingOption; consecutiveOption: BookingOption },
-  jobsMode: boolean
-): BookingOption {
-  if (jobsMode) return opts.spreadOption;
-  if (opts.spreadOption.isAvailable) return opts.spreadOption;
-  if (opts.consecutiveOption.isAvailable) return opts.consecutiveOption;
-  return opts.spreadOption;
-}
 
 /** وضعیت رزرو برای فروش: قابل رزرو یا پر، و روزهای کار؛ بدون هیچ اطلاعاتی از اکیپ‌ها */
 const BookingStatusCard: React.FC<{ option: BookingOption; jobsMode: boolean }> = ({ option, jobsMode }) => {

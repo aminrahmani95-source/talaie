@@ -11,9 +11,9 @@ import {
   SalesProjectBooking,
 } from '../../types';
 import { ManagerTab } from '../navigation/BottomNav';
-import { CheckCircle2, Users, ChevronLeft, Package, Phone, Plus, CalendarClock, Clock, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, Package, Phone, Plus, CalendarClock, ShieldCheck } from 'lucide-react';
 import { backupAgeDays, getLastBackup } from '../../utils/backup';
-import { toPersianDigits, getTodayPersianString, formatJalali } from '../../utils/jalali';
+import { toPersianDigits, getTodayPersianString, formatJalali, getDayInfoFromDateKey } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
 import { isProjectMultiDay, isProjectScheduledOnDate } from '../../utils/multiDay';
 import { getHandoverEvidence } from '../../utils/qcWorkflow';
@@ -33,21 +33,21 @@ import { missingBeforeDispatch, qcWaitingDays, stuckSla } from '../../utils/next
 import { STUCK_CATEGORY_LABELS, stuckIncidentsOf } from '../../utils/projectsReport';
 import { useToday } from '../../hooks/useToday';
 import { calculateActivityProgress } from '../../utils/planProgress';
-import { StatTile } from '../ui/StatTile';
-import { Section } from '../ui/Section';
+import { FigureLine, type FigureItem } from '../ui/FigureLine';
 import { matchesFilter, openTicketsByProject, projectFlags, type ProjectFilter } from '../project/projectFilters';
 
-// رنگ فقط برای برچسب نوع کار؛ دکمه‌ها یکدست‌اند تا صفحه آرام بماند و فوریت از ترتیب و برچسب خوانده شود
+// صفحه آرام است: رنگ فقط در خط باریک کنار هر کار («لت») و نقطه‌ی وضعیت. فقط اولین (فوری‌ترین) کار دکمه‌ی طلایی دارد.
 const BTN_PRIMARY = 'bg-brand hover:bg-brand-hover text-on-brand';
 const BTN_SECONDARY = 'bg-raised hover:bg-hover text-ink border border-line-strong';
-const ACTION_META: Record<ActionKind, { label: string; chip: string; color: string; button: string }> = {
-  STUCK: { label: 'توقف کار', chip: 'bg-rose-500/12 text-rose-700 dark:text-[#FF8A7F]', color: '#FF6B5E', button: BTN_PRIMARY },
-  TICKET: { label: 'تیکت باز', chip: 'bg-amber-500/15 text-amber-800 dark:text-[#F2B544]', color: '#F2B544', button: BTN_SECONDARY },
-  QC: { label: 'منتظر QC', chip: 'bg-brand/15 text-brand-ink', color: '#C9A45C', button: BTN_PRIMARY },
-  OVERDUE: { label: 'عقب‌افتاده', chip: 'bg-rose-500/12 text-rose-700 dark:text-[#FF8A7F]', color: '#FF6B5E', button: BTN_SECONDARY },
-  INCOMING: { label: 'منتظر برنامه', chip: 'bg-sky-500/12 text-sky-700 dark:text-[#6CB4FF]', color: '#6CB4FF', button: BTN_SECONDARY },
-  BOOKING: { label: 'رزرو فروش', chip: 'bg-sky-500/12 text-sky-700 dark:text-[#6CB4FF]', color: '#6CB4FF', button: BTN_SECONDARY },
+const ACTION_META: Record<ActionKind, { label: string; color: string }> = {
+  STUCK: { label: 'توقف کار', color: '#E0705F' },
+  TICKET: { label: 'تیکت باز', color: '#D9A441' },
+  QC: { label: 'منتظر QC', color: '#C9A45C' },
+  OVERDUE: { label: 'عقب‌افتاده', color: '#E0705F' },
+  INCOMING: { label: 'منتظر برنامه', color: '#7FA8D6' },
+  BOOKING: { label: 'رزرو فروش', color: '#7FA8D6' },
 };
+const BAD_TEXT = 'text-rose-700 dark:text-[#EE8C7E]';
 type Filter = 'ALL' | ActionGroup;
 
 const GROUP_META: Record<ActionGroup, { label: string; chipLabel: string }> = {
@@ -57,15 +57,16 @@ const GROUP_META: Record<ActionGroup, { label: string; chipLabel: string }> = {
 };
 const GROUP_ORDER: ActionGroup[] = ['ISSUES', 'QC', 'PLAN'];
 
+// وضعیت اکیپ: نقطه‌ی رنگی کوچک؛ متن خودش رنگ نمی‌گیرد. فقط کار در جریان (زنده) نبض دارد.
 const TEAM_STATUS = {
-  ON_MISSION: { label: 'در حال نصب', dot: 'bg-amber-500 animate-pulse', text: 'text-amber-600 dark:text-[#F2B544]', color: '#F2B544' },
-  EN_ROUTE: { label: 'در مسیر', dot: 'bg-sky-500 animate-pulse', text: 'text-sky-600 dark:text-[#6CB4FF]', color: '#6CB4FF' },
-  STANDBY: { label: 'برنامه دارد', dot: 'bg-blue-500', text: 'text-blue-600 dark:text-[#6CB4FF]', color: '#6CB4FF' },
-  AVAILABLE: { label: 'آزاد', dot: 'bg-emerald-500', text: 'text-emerald-600 dark:text-[#4FD69C]', color: '#4FD69C' },
-  STUCK: { label: 'متوقف', dot: 'bg-rose-500', text: 'text-rose-600 dark:text-[#FF6B5E]', color: '#FF6B5E' },
+  ON_MISSION: { label: 'در حال نصب', dot: 'bg-[#D9A441] animate-pulse' },
+  EN_ROUTE: { label: 'در مسیر', dot: 'bg-[#7FA8D6] animate-pulse' },
+  STANDBY: { label: 'برنامه دارد', dot: 'bg-[#7FA8D6]' },
+  AVAILABLE: { label: 'آزاد', dot: 'bg-[#6FC29A]' },
+  STUCK: { label: 'متوقف', dot: 'bg-[#E0705F]' },
 } as const;
 
-/** درصد انجام اقلام پروژه (برای حلقه‌ی پیشرفت اکیپ) */
+/** درصد انجام اقلام پروژه */
 function projectPercent(p: Project): number | null {
   try {
     const prog = calculateActivityProgress(p);
@@ -255,7 +256,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
   );
 
   // ---------------------------------------------------------------- یک ردیف صف
-  const renderRow = (item: ActionItem) => {
+  const renderRow = (item: ActionItem, index: number) => {
     const p = item.project;
     const meta = ACTION_META[item.kind];
     const b = item.booking;
@@ -282,7 +283,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
       if (sla) {
         timing = {
           text: sla.text,
-          tone: sla.overdue ? 'text-rose-600 dark:text-rose-300' : sla.hoursLeft < 24 ? 'text-amber-700 dark:text-amber-300' : 'text-ink-3',
+          tone: sla.overdue ? BAD_TEXT : 'text-ink-2',
         };
       }
       primary = { label: 'رفع توقف', onClick: () => (onOpenIssue ? onOpenIssue('stuck', p.id) : onNavigateTab('stuck')) };
@@ -294,7 +295,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
           {item.tickets.length > 1 && <span className="text-ink-3"> · {toPersianDigits(item.tickets.length - 1)} تیکت دیگر</span>}
         </>
       );
-      if (first?.isBlocking) timing = { text: 'مسدودکننده‌ی کار', tone: 'text-rose-600 dark:text-rose-300' };
+      if (first?.isBlocking) timing = { text: 'مسدودکننده‌ی کار', tone: BAD_TEXT };
       primary = {
         label: 'رسیدگی',
         onClick: () => (onOpenIssue ? onOpenIssue('tickets', first?.projectId) : onNavigateTab('tickets')),
@@ -305,7 +306,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
       detail = (
         <>
           {p.assignedTeamName || 'اکیپ نامشخص'} ·{' '}
-          <span className={ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}>
+          <span>
             {ok ? (ev.pendingSalesSignoff ? 'عکس ثبت شده · امضا با فروش' : 'عکس و امضا ثبت شده') : [!ev.hasPhotos && 'بدون عکس', !ev.hasAcceptance && 'بدون امضا'].filter(Boolean).join(' و ')}
           </span>
         </>
@@ -314,7 +315,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
       if (days !== null) {
         timing = {
           text: days === 0 ? 'امروز تمام شد' : `${toPersianDigits(days)} روز منتظر QC`,
-          tone: days >= 3 ? 'text-rose-600 dark:text-rose-300' : days >= 1 ? 'text-amber-700 dark:text-amber-300' : 'text-ink-3',
+          tone: days >= 3 ? BAD_TEXT : 'text-ink-2',
         };
       }
       primary = { label: 'بررسی QC', onClick: () => (onOpenQcProject ? onOpenQcProject(p) : onNavigateTab('qc')) };
@@ -324,7 +325,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
           {p.assignedTeamName || 'بدون اکیپ'} · {formatProductCounts(projectProductCounts(p)) || '—'}
         </>
       );
-      timing = { text: `تاریخ ${formatJalali(p.scheduledDate)} گذشته و کار شروع نشده`, tone: 'text-rose-600 dark:text-rose-300' };
+      timing = { text: `تاریخ ${formatJalali(p.scheduledDate)} گذشته و کار شروع نشده`, tone: BAD_TEXT };
       primary = { label: 'برنامه‌ریزی دوباره', onClick: () => (onEditProject ? onEditProject(p) : onOpenProject(p)) };
     } else if (item.kind === 'BOOKING' && b) {
       detail = (
@@ -337,7 +338,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
       if (b.jalaliDate || b.requestedDate) {
         timing = {
           text: `درخواست برای ${b.jalaliDate ? toPersianDigits(b.jalaliDate) : formatJalali(b.requestedDate)}`,
-          tone: 'text-ink-3',
+          tone: 'text-ink-2',
         };
       }
       primary = { label: 'تخصیص در تقویم', onClick: () => (onOpenBooking ? onOpenBooking(b.id) : onNavigateTab('planner')) };
@@ -350,48 +351,53 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
           {p.salesRepName ? ` · ${p.salesRepName}` : ''}
         </>
       );
-      if (missing.length) timing = { text: `مانده: ${missing.join('، ')}`, tone: 'text-amber-700 dark:text-amber-300' };
+      if (missing.length) timing = { text: `مانده: ${missing.join('، ')}`, tone: 'text-ink-2' };
       primary = onlyWarehouse
         ? { label: 'پرونده', onClick: () => onOpenProject(p) }
         : { label: 'تخصیص اکیپ و تاریخ', onClick: () => (onEditProject ? onEditProject(p) : onOpenProject(p)) };
     }
 
+    const kindLabel = item.kind === 'TICKET' && item.tickets[0]?.isBlocking ? 'تیکت مسدودکننده' : meta.label;
     const body = (
       <>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className={`px-2 py-0.5 rounded-md text-[11px] font-black ${meta.chip}`}>
-            {item.kind === 'TICKET' && item.tickets[0]?.isBlocking ? 'تیکت مسدودکننده' : meta.label}
-          </span>
-          {isWarehouse && (
-            <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 flex items-center gap-1">
-              <Package className="w-3 h-3" aria-hidden="true" />
-              در دست انبار
-            </span>
-          )}
-          <span className="text-[14.5px] font-bold text-ink truncate">{title}</span>
-          {code && <span className="font-mono text-[12px] text-ink-3">{code}</span>}
+        <div className="flex items-baseline gap-2 min-w-0">
+          <span className="text-[15px] font-medium text-ink truncate">{title}</span>
+          {code && <span className="font-mono text-xs text-ink-3 shrink-0">{code}</span>}
         </div>
-        {detail && <p className="text-xs text-ink-2 mt-1 line-clamp-2">{detail}</p>}
-        {timing && (
-          <p className={`text-[12px] font-bold mt-1 flex items-center gap-1 ${timing.tone}`}>
-            <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            {timing.text}
-          </p>
-        )}
+        <p className="mt-1 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap text-[13px] text-ink-2">
+          <span className="w-2 h-2 rounded-full shrink-0" style={{ background: meta.color }} aria-hidden="true" />
+          <span>{kindLabel}</span>
+          {timing && (
+            <>
+              <span className="text-ink-3" aria-hidden="true">·</span>
+              <span className={timing.tone}>{timing.text}</span>
+            </>
+          )}
+          {isWarehouse && (
+            <>
+              <span className="text-ink-3" aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <Package className="w-3.5 h-3.5 text-ink-3" aria-hidden="true" />
+                در دست انبار
+              </span>
+            </>
+          )}
+        </p>
+        {detail && <p className="text-[13px] text-ink-3 mt-1 line-clamp-2 leading-6">{detail}</p>}
       </>
     );
 
     return (
-      <div
+      <li
         key={item.key}
         style={{ '--k': meta.color } as React.CSSProperties}
-        className="relative rounded-2xl bg-sunken/60 border border-line px-4 py-3.5 flex flex-col @min-[560px]:flex-row @min-[560px]:items-center gap-2.5 @min-[560px]:gap-3.5 before:absolute before:right-[-1px] before:top-3.5 before:bottom-3.5 before:w-[3px] before:rounded-full before:bg-[var(--k)] before:shadow-[0_0_12px_var(--k)]"
+        className="relative py-4 ps-4 flex flex-col @min-[560px]:flex-row @min-[560px]:items-center gap-3 @min-[560px]:gap-4 before:absolute before:start-0 before:top-4 before:bottom-4 before:w-[3px] before:rounded-full before:bg-[var(--k)]"
       >
         {p ? (
           <button
             type="button"
             onClick={() => onOpenProject(p)}
-            className="min-w-0 grow text-right cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="min-w-0 grow text-start cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             aria-label={`پرونده‌ی ${code} ${title}`}
           >
             {body}
@@ -400,125 +406,110 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
           <div className="min-w-0 grow">{body}</div>
         )}
 
-        <div className="flex items-center gap-2 shrink-0 self-end @min-[560px]:self-auto">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={primary.onClick}
+            className={`h-10 px-4 rounded-lg font-medium text-sm transition-colors flex items-center gap-1 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              index === 0 ? BTN_PRIMARY : BTN_SECONDARY
+            }`}
+          >
+            {primary.label}
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+          </button>
           {phone && (
             <a
               href={`tel:${phone}`}
               aria-label={`تماس با ${p?.customerName || b?.customerName || 'کارفرما'}`}
-              className="w-10 h-10 rounded-lg border border-line text-ink-2 hover:text-ink hover:bg-raised flex items-center justify-center"
+              className="w-10 h-10 rounded-lg border border-line text-ink-2 hover:text-ink hover:bg-raised transition-colors flex items-center justify-center"
             >
               <Phone className="w-4 h-4" />
             </a>
           )}
-          <button
-            type="button"
-            onClick={primary.onClick}
-            className={`px-3.5 rounded-lg font-bold text-xs transition flex items-center gap-1 cursor-pointer active:scale-95 min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${meta.button}`}
-          >
-            {primary.label}
-            <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
         </div>
-      </div>
+      </li>
     );
   };
 
   const freeTeams = liveTeams.filter((t) => t.status === 'AVAILABLE').length;
-  const firstName = getDisplayName(currentUser.name) || '';
+  const dayInfo = getDayInfoFromDateKey(todayKey);
+  const dateTitle = dayInfo
+    ? `${dayInfo.persianDayName} ${toPersianDigits(dayInfo.persianDayNum)} ${dayInfo.persianMonthName}`
+    : todayPersian;
+
+  // عددهای امروز در یک خط؛ هر عدد فهرست همان پروژه‌ها را باز می‌کند. رنگ فقط برای «متوقف» وقتی صفر نیست.
+  const figures: FigureItem[] = [
+    { key: 'today', value: toPersianDigits(kpi.today), label: 'کار امروز', muted: kpi.today === 0, onClick: onOpenProjectsFilter ? () => onOpenProjectsFilter('TODAY') : undefined },
+    {
+      key: 'stuck',
+      value: toPersianDigits(kpi.stuck),
+      label: kpi.overdueStuck ? `متوقف (${toPersianDigits(kpi.overdueStuck)} از مهلت گذشته)` : 'متوقف',
+      bad: kpi.stuck > 0,
+      muted: kpi.stuck === 0,
+      onClick: onOpenProjectsFilter ? () => onOpenProjectsFilter('STUCK') : undefined,
+    },
+    {
+      key: 'tickets',
+      value: toPersianDigits(kpi.tickets),
+      label: kpi.blocking ? `تیکت (${toPersianDigits(kpi.blocking)} مسدودکننده)` : 'تیکت',
+      bad: kpi.blocking > 0,
+      muted: kpi.tickets === 0,
+      onClick: onOpenProjectsFilter ? () => onOpenProjectsFilter('TICKETS') : undefined,
+    },
+    { key: 'qc', value: toPersianDigits(kpi.qc), label: 'منتظر QC', muted: kpi.qc === 0, onClick: onOpenProjectsFilter ? () => onOpenProjectsFilter('QC') : undefined },
+    { key: 'free', value: `${toPersianDigits(freeTeams)} از ${toPersianDigits(liveTeams.length)}`, label: 'اکیپ آزاد', onClick: () => onNavigateTab('planner') },
+  ];
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
-      {/* سربرگ */}
+      {/* سربرگ: نام صفحه و تاریخ */}
       <header className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[12.5px] text-ink-3 tabular-nums">
-            {todayPersian} · {roleLabel}
+          <h1 className="text-2xl sm:text-[28px] leading-snug font-semibold text-ink">پیشخوان</h1>
+          <p className="text-sm text-ink-3 mt-1">
+            {dateTitle} · {roleLabel}
           </p>
-          <h1 className="text-[26px] sm:text-[34px] leading-tight font-black gold-text tracking-tight mt-1 pb-1">
-            {firstName ? `سلام، ${firstName}` : 'پیشخوان'}
-          </h1>
         </div>
         {onNewProject && (
           <button
             type="button"
             onClick={() => onNewProject()}
-            className="shrink-0 px-4 sm:px-5 rounded-xl bg-brand hover:bg-brand-hover text-on-brand font-black text-[13px] sm:text-sm transition flex items-center gap-1.5 glow-brand cursor-pointer min-h-[44px] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="shrink-0 h-10 px-4 rounded-lg bg-raised hover:bg-hover text-ink border border-line-strong font-medium text-sm transition-colors flex items-center gap-1.5 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
+            <Plus className="w-4 h-4" />
             پروژه جدید
           </button>
         )}
       </header>
 
-      {/* عددهای امروز: هر کاشی فهرست همان پروژه‌ها را باز می‌کند */}
-      <div className="grid grid-cols-2 @min-[700px]:grid-cols-3 @min-[900px]:grid-cols-5 gap-3">
-        <StatTile
-          label="کار امروز"
-          value={toPersianDigits(kpi.today)}
-          hint={kpi.working ? `${toPersianDigits(kpi.working)} اکیپ سر کار` : 'هنوز کاری شروع نشده'}
-          tone="info"
-          muted={kpi.today === 0}
-          onClick={onOpenProjectsFilter ? () => onOpenProjectsFilter('TODAY') : undefined}
-        />
-        <StatTile
-          label="متوقف"
-          value={toPersianDigits(kpi.stuck)}
-          hint={kpi.overdueStuck ? `${toPersianDigits(kpi.overdueStuck)} از مهلت گذشته` : kpi.stuck ? 'در مهلت 72 ساعت' : 'هیچ کاری متوقف نیست'}
-          tone="danger"
-          muted={kpi.stuck === 0}
-          onClick={onOpenProjectsFilter ? () => onOpenProjectsFilter('STUCK') : undefined}
-        />
-        <StatTile
-          label="تیکت باز"
-          value={toPersianDigits(kpi.tickets)}
-          hint={kpi.blocking ? `${toPersianDigits(kpi.blocking)} مسدودکننده` : kpi.tickets ? 'هیچ‌کدام مسدودکننده نیست' : 'تیکت بازی نیست'}
-          tone="warn"
-          muted={kpi.tickets === 0}
-          onClick={onOpenProjectsFilter ? () => onOpenProjectsFilter('TICKETS') : undefined}
-        />
-        <StatTile
-          label="منتظر QC"
-          value={toPersianDigits(kpi.qc)}
-          hint={kpi.qc ? (kpi.oldestQc ? `قدیمی‌ترین ${toPersianDigits(kpi.oldestQc)} روز` : 'امروز تمام شده‌اند') : 'چیزی منتظر نیست'}
-          tone="brand"
-          muted={kpi.qc === 0}
-          onClick={onOpenProjectsFilter ? () => onOpenProjectsFilter('QC') : undefined}
-        />
-        <StatTile
-          label="اکیپ آزاد امروز"
-          value={`${toPersianDigits(freeTeams)} از ${toPersianDigits(liveTeams.length)}`}
-          hint={groupCounts.PLAN ? `${toPersianDigits(groupCounts.PLAN)} کار منتظر برنامه` : 'همه‌ی کارها برنامه دارند'}
-          tone="ok"
-          className="col-span-2 @min-[700px]:col-span-1"
-          onClick={() => onNavigateTab('planner')}
-        />
-      </div>
+      {/* عددهای امروز در یک خط */}
+      <FigureLine items={figures} ariaLabel="عددهای امروز" className="-mt-1" />
 
       {pendingScheduleRequests > 0 && onOpenScheduleRequests && (
         <button
           type="button"
           onClick={onOpenScheduleRequests}
-          className="w-full rounded-xl bg-surface border border-line p-3 flex items-center justify-between gap-3 text-right cursor-pointer hover:bg-hover min-h-[48px]"
+          className="w-full rounded-xl bg-surface border border-line px-4 py-3 flex items-center justify-between gap-3 text-start cursor-pointer hover:bg-hover transition-colors min-h-[48px]"
         >
-          <span className="flex items-center gap-2 text-sm font-bold text-ink">
-            <CalendarClock className="w-4 h-4 text-sky-500" aria-hidden="true" />
+          <span className="flex items-center gap-2 text-sm font-medium text-ink">
+            <CalendarClock className="w-4 h-4 text-ink-3" aria-hidden="true" />
             {toPersianDigits(pendingScheduleRequests)} درخواست تغییر برنامه منتظر بررسی
           </span>
-          <span className="text-xs font-bold text-brand-ink flex items-center gap-1 shrink-0">
+          <span className="text-sm text-ink-2 flex items-center gap-1 shrink-0">
             تقویم
-            <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </span>
         </button>
       )}
 
       <div className="grid grid-cols-1 @min-[900px]:grid-cols-3 gap-4 items-start">
         {/* ================= صف اقدام ================= */}
-        <section className="@min-[900px]:col-span-2 rounded-[20px] border border-line bg-surface" aria-label="کارهای فوری">
-          <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
-            <h2 className="text-[17px] font-black text-ink">کارهای فوری</h2>
-            <span className="text-[12.5px] text-ink-3">به ترتیب فوریت</span>
+        <section className="@min-[900px]:col-span-2 rounded-2xl border border-line bg-surface" aria-label="کارهای فوری">
+          <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-1">
+            <h2 className="text-lg font-semibold text-ink">کارهای فوری</h2>
+            <span className="text-[13px] text-ink-3">به ترتیب فوریت</span>
           </div>
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar px-5 pb-3.5 pt-1">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar px-5 pb-2 pt-2">
             {(
               [
                 { key: 'ALL', label: 'همه', count: actionQueue.length },
@@ -532,7 +523,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
                 type="button"
                 aria-pressed={filter === c.key}
                 onClick={() => setFilter(c.key)}
-                className={`shrink-0 h-8 px-3.5 rounded-full text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer transition border ${
+                className={`shrink-0 h-8 px-3 rounded-lg text-[13px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors border ${
                   filter === c.key ? 'bg-ink text-canvas border-ink' : 'bg-raised/60 border-line text-ink-2 hover:text-ink'
                 }`}
               >
@@ -542,89 +533,78 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
             ))}
           </div>
 
-          <div className="px-3 pb-3 space-y-2.5">
+          <div className="px-5 pb-3">
             {visibleQueue.length === 0 ? (
-              <div className="flex items-center gap-3 p-4 rounded-2xl border border-dashed border-line">
-                <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" />
-                <p className="text-sm font-bold text-ink">
-                  {actionQueue.length === 0 ? 'همه‌چیز روی روال است؛ کار فوری‌ای نیست.' : 'در این دسته موردی نیست.'}
+              <div className="flex items-center gap-3 py-5">
+                <CheckCircle2 className="w-5 h-5 text-ink-3 shrink-0" />
+                <p className="text-sm text-ink-2">
+                  {actionQueue.length === 0 ? 'کار فوری‌ای نیست' : 'در این دسته موردی نیست'}
                 </p>
               </div>
             ) : (
-              visibleQueue.map(renderRow)
+              <ul className="divide-y divide-line">{visibleQueue.map(renderRow)}</ul>
             )}
 
-          {laterBookings.length > 0 && (filter === 'ALL' || filter === 'PLAN') && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('planner')}
-              className="w-full rounded-2xl border border-dashed border-line p-3 flex items-center justify-between gap-3 text-right cursor-pointer hover:bg-hover min-h-[48px]"
-            >
-              <span className="text-xs font-bold text-ink-2">
-                {toPersianDigits(laterBookings.length)} رزرو فروش برای روزهای بعد در تقویم منتظر تخصیص است
-              </span>
-              <ChevronLeft className="w-4 h-4 text-ink-3 shrink-0" aria-hidden="true" />
-            </button>
-          )}
+            {laterBookings.length > 0 && (filter === 'ALL' || filter === 'PLAN') && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('planner')}
+                className="w-full mt-1 rounded-xl border border-line px-4 py-3 flex items-center justify-between gap-3 text-start cursor-pointer hover:bg-hover transition-colors min-h-[48px]"
+              >
+                <span className="text-[13px] text-ink-2">
+                  {toPersianDigits(laterBookings.length)} رزرو فروش برای روزهای بعد در تقویم منتظر تخصیص است
+                </span>
+                <ChevronLeft className="w-4 h-4 text-ink-3 shrink-0" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </section>
 
         {/* ================= ستون کناری: امروز و فردا، انبار ================= */}
         <aside className="space-y-4">
-          <Section
-            flush
-            title="اکیپ‌ها امروز و فردا"
-            icon={<Users className="w-4 h-4" />}
-            actions={
+          <section className="rounded-2xl border border-line bg-surface" aria-label="اکیپ‌ها امروز و فردا">
+            <header className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
+              <h2 className="text-lg font-semibold text-ink">اکیپ‌ها امروز و فردا</h2>
               <button
                 type="button"
                 onClick={() => onNavigateTab('planner')}
-                className="text-xs font-bold text-brand-ink hover:underline flex items-center gap-1 cursor-pointer min-h-[32px] px-1"
+                className="text-[13px] text-ink-2 hover:text-ink transition-colors flex items-center gap-1 cursor-pointer min-h-[32px] px-1"
               >
                 تقویم
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-4 h-4" />
               </button>
-            }
-          >
+            </header>
             <div className="pb-2">
               {liveTeams.map(({ team, teamName, activeProject, todayCount, tomorrow, status }) => {
                 const st = TEAM_STATUS[status];
-                const pct = activeProject ? projectPercent(activeProject) : null;
-                const ring = status === 'AVAILABLE' ? 100 : pct ?? 0;
+                const pct = activeProject && status === 'ON_MISSION' ? projectPercent(activeProject) : null;
                 return (
-                  <div key={team.id} className="px-5 py-3 flex items-start gap-3">
-                    <span
-                      aria-hidden="true"
-                      className="relative mt-0.5 w-11 h-11 rounded-full shrink-0 grid place-items-center"
-                      style={{ background: `conic-gradient(${st.color} ${ring * 3.6}deg, var(--color-line) 0)` }}
-                    >
-                      <span className="absolute inset-[4px] rounded-full bg-surface" />
-                      <span className="relative text-[10.5px] font-black tabular-nums" style={{ color: st.color }}>
-                        {status === 'AVAILABLE' ? '✓' : pct !== null ? `${toPersianDigits(pct)}%` : '–'}
-                      </span>
-                    </span>
-                    <div className="min-w-0 grow space-y-1">
+                  <div key={team.id} className="px-5 py-3 space-y-1 border-t border-line first:border-t-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-ink truncate">{teamName}</span>
-                      <span className={`text-[11.5px] font-black shrink-0 ${st.text}`}>{st.label}</span>
+                      <span className="text-[15px] font-medium text-ink truncate">{teamName}</span>
+                      <span className="text-[13px] text-ink-2 shrink-0 inline-flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full ${st.dot}`} aria-hidden="true" />
+                        {st.label}
+                        {pct ? <span className="tabular-nums text-ink-3">{`· ${toPersianDigits(pct)}٪`}</span> : null}
+                      </span>
                     </div>
                     {activeProject ? (
                       <button
                         type="button"
                         onClick={() => onOpenProject(activeProject)}
-                        className="w-full text-right text-xs text-ink-2 rounded-md hover:bg-raised px-1 -mx-1 py-0.5 cursor-pointer"
+                        className="w-full text-start text-[13px] text-ink-2 rounded-md hover:bg-raised transition-colors px-1 -mx-1 py-0.5 cursor-pointer"
                       >
                         <span className="font-mono text-ink-3">{activeProject.code}</span> · {activeProject.title}
-                        {isProjectMultiDay(activeProject) && <span className="text-teal-600 dark:text-teal-400"> · چندروزه</span>}
+                        {isProjectMultiDay(activeProject) && <span className="text-ink-3"> · چندروزه</span>}
                         {todayCount > 1 && <span className="text-ink-3"> · +{toPersianDigits(todayCount - 1)} کار دیگر</span>}
                         {getWarehouseStage(activeProject) !== 'NONE' && (
-                          <WarehouseStageBadge project={activeProject} size="xs" withPrefix className="mr-1.5 align-middle" />
+                          <WarehouseStageBadge project={activeProject} size="xs" withPrefix className="ms-1.5 align-middle" />
                         )}
                       </button>
                     ) : (
-                      <p className="text-xs text-ink-3">امروز کاری ندارد.</p>
+                      <p className="text-[13px] text-ink-3">امروز کاری ندارد</p>
                     )}
-                    <p className="text-[12px] text-ink-3">
+                    <p className="text-xs text-ink-3">
                       فردا:{' '}
                       {tomorrow.length === 0 ? (
                         'کاری ندارد'
@@ -634,16 +614,15 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
                           {tomorrow.some((t) => {
                             const s = getWarehouseStage(t);
                             return s === 'AWAITING' || s === 'PARTIAL';
-                          }) && <span className="text-rose-600 dark:text-rose-300 font-bold"> · کالا نرسیده</span>}
+                          }) && <span className={BAD_TEXT}> · کالا نرسیده</span>}
                         </>
                       )}
                     </p>
-                    </div>
                   </div>
                 );
               })}
             </div>
-          </Section>
+          </section>
 
           {backupReminder && (
             <button
@@ -656,28 +635,28 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
                 }
                 onNavigateTab('settings');
               }}
-              className="w-full rounded-[18px] border border-dashed border-brand/40 bg-brand/[0.05] p-3.5 flex items-center gap-3 text-right cursor-pointer hover:bg-brand/10 min-h-[48px]"
+              className="w-full rounded-2xl border border-line bg-surface px-4 py-3 flex items-center gap-3 text-start cursor-pointer hover:bg-hover transition-colors min-h-[48px]"
             >
-              <ShieldCheck className="w-5 h-5 text-brand-ink shrink-0" aria-hidden="true" />
+              <ShieldCheck className="w-5 h-5 text-ink-3 shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-black text-ink">پشتیبان اطلاعات</span>
-                <span className="block text-xs text-ink-2">{backupReminder}</span>
+                <span className="block text-sm font-medium text-ink">پشتیبان اطلاعات</span>
+                <span className="block text-[13px] text-ink-2">{backupReminder}</span>
               </span>
               <ChevronLeft className="w-4 h-4 text-ink-3 shrink-0" aria-hidden="true" />
             </button>
           )}
 
           {warehouseAlerts.length > 0 && (
-            <section className="rounded-[20px] bg-surface border border-line p-4 space-y-2">
+            <section className="rounded-2xl bg-surface border border-line p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-sm font-black text-ink">
-                  <Package className="w-4 h-4 text-amber-500" aria-hidden="true" />
+                <h2 className="flex items-center gap-2 text-[15px] font-medium text-ink">
+                  <Package className="w-4 h-4 text-ink-3" aria-hidden="true" />
                   {toPersianDigits(warehouseAlerts.length)} هشدار انبار
                 </h2>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('materials')}
-                  className="text-xs font-bold text-brand-ink hover:underline flex items-center gap-1 cursor-pointer min-h-[40px] px-1"
+                  className="text-[13px] text-ink-2 hover:text-ink transition-colors flex items-center gap-1 cursor-pointer min-h-[40px] px-1"
                 >
                   انبار
                   <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -689,21 +668,19 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
                     <button
                       type="button"
                       onClick={() => onOpenProject(p)}
-                      className="w-full text-right text-xs rounded-lg px-2 py-1.5 hover:bg-raised cursor-pointer min-h-[40px] space-y-0.5"
+                      className="w-full text-start text-[13px] rounded-lg px-2 py-1.5 hover:bg-raised transition-colors cursor-pointer min-h-[40px] space-y-0.5"
                     >
                       <span className="flex items-center gap-2">
                         <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${alert.level === 'urgent' ? 'bg-rose-500' : 'bg-amber-500'}`}
+                          className={`w-2 h-2 rounded-full shrink-0 ${alert.level === 'urgent' ? 'bg-[#E0705F]' : 'bg-[#D9A441]'}`}
                           aria-hidden="true"
                         />
                         <span className="font-mono text-ink-3 shrink-0">{p.code}</span>
-                        <span className="font-bold text-ink truncate">{p.title}</span>
-                        {p.scheduledDate && <span className="text-ink-3 shrink-0 mr-auto">{formatJalali(p.scheduledDate)}</span>}
+                        <span className="font-medium text-ink truncate">{p.title}</span>
+                        {p.scheduledDate && <span className="text-ink-3 shrink-0 ms-auto">{formatJalali(p.scheduledDate)}</span>}
                       </span>
                       <span
-                        className={`block pr-4 ${
-                          alert.level === 'urgent' ? 'text-rose-600 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'
-                        }`}
+                        className={`block ps-4 ${alert.level === 'urgent' ? BAD_TEXT : 'text-ink-2'}`}
                       >
                         {alert.text}
                       </span>

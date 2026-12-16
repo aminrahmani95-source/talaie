@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Project, StuckIncident, StuckCategory } from '../../types';
-import { X, Send } from 'lucide-react';
+import { X, Send, Wrench, Scissors, AlertTriangle, Ruler, Building2, Zap, OctagonAlert, type LucideIcon } from 'lucide-react';
 import { getDisplayName } from '../../utils/technicianName';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { PhotoSourceButtons } from '../ui/PhotoSourceButtons';
@@ -15,14 +15,14 @@ interface Props {
   onSubmit: (incident: StuckIncident, handoverPayload?: any) => void;
 }
 
-const CATEGORIES: { key: StuckCategory; label: string; icon: string }[] = [
-  { key: 'HARDWARE_SHORTAGE', label: 'کسری یراق، پایه سقفی/دیواری یا براکت', icon: '🔩' },
-  { key: 'FABRIC_SHORTAGE', label: 'کسری پارچه پرده یا شید', icon: '✂️' },
-  { key: 'FABRIC_DEFECT', label: 'پارگی، زدگی یا عیب بافت پارچه', icon: '⚠️' },
-  { key: 'MEASUREMENT_MISMATCH', label: 'مغایرت متراژ پنجره با ابعاد دوخته‌شده', icon: '📐' },
-  { key: 'DRYWALL_SUBSTRUCTURE_ISSUE', label: 'نقص زیرسازی کناف، عدم قوطی‌کشی یا سستی سقف', icon: '🏗️' },
-  { key: 'POWER_FAILURE', label: 'عدم سیم‌کشی برق کناف یا قطعی تغذیه موتور', icon: '⚡' },
-  { key: 'OTHER', label: 'سایر موانع فنی حاد پیش‌بینی‌نشده', icon: '🛑' },
+const CATEGORIES: { key: StuckCategory; label: string; icon: LucideIcon }[] = [
+  { key: 'HARDWARE_SHORTAGE', label: 'کسری یراق، پایه سقفی/دیواری یا براکت', icon: Wrench },
+  { key: 'FABRIC_SHORTAGE', label: 'کسری پارچه پرده یا شید', icon: Scissors },
+  { key: 'FABRIC_DEFECT', label: 'پارگی، زدگی یا عیب بافت پارچه', icon: AlertTriangle },
+  { key: 'MEASUREMENT_MISMATCH', label: 'مغایرت متراژ پنجره با ابعاد دوخته‌شده', icon: Ruler },
+  { key: 'DRYWALL_SUBSTRUCTURE_ISSUE', label: 'نقص زیرسازی کناف، عدم قوطی‌کشی یا سستی سقف', icon: Building2 },
+  { key: 'POWER_FAILURE', label: 'عدم سیم‌کشی برق کناف یا قطعی تغذیه موتور', icon: Zap },
+  { key: 'OTHER', label: 'سایر موانع فنی حاد پیش‌بینی‌نشده', icon: OctagonAlert },
 ];
 
 export const ReportStuckModal: React.FC<Props> = ({
@@ -201,7 +201,7 @@ export const ReportStuckModal: React.FC<Props> = ({
                       : 'bg-sunken border-line text-ink-2 hover:border-line-strong hover:text-ink'
                   }`}
                 >
-                  <span className="text-base shrink-0">{cat.icon}</span>
+                  <cat.icon className="w-[18px] h-[18px] shrink-0 text-ink-3" aria-hidden="true" />
                   <span className="leading-snug">{cat.label}</span>
                 </button>
               );

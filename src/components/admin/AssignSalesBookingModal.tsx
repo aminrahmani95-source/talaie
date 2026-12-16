@@ -161,7 +161,7 @@ export const AssignSalesBookingModal: React.FC<Props> = ({
               {booking.proposalImages && booking.proposalImages.length > 0 ? (
                 <div className="space-y-1.5">
                   <div className="text-[12px] text-ink-2 flex items-center justify-between">
-                    <span>📎 پروپوزال فروشنده</span>
+                    <span>پروپوزال فروشنده</span>
                     <span className="text-emerald-600 dark:text-emerald-300 font-bold">به فرم مأموریت منتقل می‌شود</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
