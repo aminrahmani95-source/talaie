@@ -16,13 +16,13 @@ interface Props {
 }
 
 const CATEGORIES: { key: StuckCategory; label: string; icon: LucideIcon }[] = [
-  { key: 'HARDWARE_SHORTAGE', label: 'کسری یراق، پایه سقفی/دیواری یا براکت', icon: Wrench },
-  { key: 'FABRIC_SHORTAGE', label: 'کسری پارچه پرده یا شید', icon: Scissors },
-  { key: 'FABRIC_DEFECT', label: 'پارگی، زدگی یا عیب بافت پارچه', icon: AlertTriangle },
-  { key: 'MEASUREMENT_MISMATCH', label: 'مغایرت متراژ پنجره با ابعاد دوخته‌شده', icon: Ruler },
-  { key: 'DRYWALL_SUBSTRUCTURE_ISSUE', label: 'نقص زیرسازی کناف، عدم قوطی‌کشی یا سستی سقف', icon: Building2 },
-  { key: 'POWER_FAILURE', label: 'عدم سیم‌کشی برق کناف یا قطعی تغذیه موتور', icon: Zap },
-  { key: 'OTHER', label: 'سایر موانع فنی حاد پیش‌بینی‌نشده', icon: OctagonAlert },
+  { key: 'HARDWARE_SHORTAGE', label: 'کسری یراق و پایه', icon: Wrench },
+  { key: 'FABRIC_SHORTAGE', label: 'کسری پارچه', icon: Scissors },
+  { key: 'FABRIC_DEFECT', label: 'عیب یا آسیب پارچه', icon: AlertTriangle },
+  { key: 'MEASUREMENT_MISMATCH', label: 'مغایرت ابعاد', icon: Ruler },
+  { key: 'DRYWALL_SUBSTRUCTURE_ISSUE', label: 'مشکل کناف و زیرسازی', icon: Building2 },
+  { key: 'POWER_FAILURE', label: 'مشکل برق و موتور', icon: Zap },
+  { key: 'OTHER', label: 'سایر موارد', icon: OctagonAlert },
 ];
 
 export const ReportStuckModal: React.FC<Props> = ({

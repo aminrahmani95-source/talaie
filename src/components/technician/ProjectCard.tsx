@@ -785,17 +785,17 @@ export const ProjectCard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Action Row: فقط کارهایی که برای این پروژه واقعاً ممکن است (بدون کاشی خاموش «بدون تلفن») */}
-      <div className="flex gap-2 text-xs">
+      {/* ردیف دسترسی سریع: تماس، مسیریابی، پروپوزال و ابزار — همیشه روی کارت اصلی */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         {project.customerPhone && (
           <a
             href={`tel:${project.customerPhone}`}
             aria-label={`تماس تلفنی با مشتری ${project.customerName || ''}`}
-            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             title={`تماس با ${project.customerPhone}`}
           >
-            <Phone className="w-4 h-4 text-brand-ink mb-0.5" />
-            <span className="text-xs font-bold">تماس</span>
+            <Phone className="w-4 h-4 text-brand-ink shrink-0" />
+            <span className="font-semibold">تماس</span>
           </a>
         )}
 
@@ -804,49 +804,80 @@ export const ProjectCard: React.FC<Props> = ({
             type="button"
             onClick={() => setIsNavigateOpen(true)}
             aria-label={`مسیریابی آدرس ${project.address}`}
-            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             title="مسیریابی با نشان / بلد"
           >
-            <Navigation className="w-4 h-4 text-brand-ink mb-0.5" />
-            <span className="text-xs font-bold">مسیریابی</span>
+            <Navigation className="w-4 h-4 text-brand-ink shrink-0" />
+            <span className="font-semibold">مسیریابی</span>
           </button>
         )}
 
-        {(project.proposalImages?.length ?? 0) > 0 && !isInProgress && (
+        {(project.proposalImages?.length ?? 0) > 0 && (
           <button
             type="button"
             onClick={() => onViewProposal(project)}
             aria-label="مشاهده پروپوزال و نقشه"
-            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-brand/15 hover:bg-brand/25 border border-brand/40 text-brand-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
-            <FileText className="w-4 h-4 text-brand-ink mb-0.5" />
-            <span className="text-xs font-bold">پروپوزال</span>
+            <FileText className="w-4 h-4 shrink-0" />
+            <span className="font-semibold">پروپوزال</span>
           </button>
         )}
 
-        {!isInProgress && (
-          <button
-            type="button"
-            onClick={() => onOpenToolChecklist(project)}
-            aria-label="چک‌لیست ابزار مورد نیاز"
-            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-          >
-            <Wrench className="w-4 h-4 text-ink-3 mb-0.5" />
-            <span className="text-xs font-bold">ابزار</span>
-          </button>
-        )}
-
-        {isInProgress && canOperate && onReportStuck && (
-          <button
-            type="button"
-            onClick={() => onReportStuck(project)}
-            className="flex-1 flex flex-col items-center justify-center p-2 rounded-xl bg-raised hover:bg-hover border border-rose-500/40 text-rose-700 dark:text-[#EE8C7E] transition min-h-[48px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-          >
-            <AlertOctagon className="w-4 h-4 mb-0.5" />
-            <span className="text-xs font-bold">اعلام توقف</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => onOpenToolChecklist(project)}
+          aria-label="چک‌لیست ابزار مورد نیاز"
+          className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        >
+          <Wrench className="w-4 h-4 text-ink-3 shrink-0" />
+          <span className="font-semibold">ابزار</span>
+        </button>
       </div>
+
+      {/* ردیف اقدام‌های کارگاهی: ثبت ایراد، درخواست متریال و اعلام توقف — همیشه مستقیم روی کارت */}
+      {!isCompleted && (canOperate || !(isScheduled || isPaused || isEnRoute || isInProgress)) && (
+        <div
+          className={`grid gap-2 text-xs ${
+            isInProgress && canOperate && onReportStuck && onOpenMaterialModal
+              ? 'grid-cols-3'
+              : onOpenMaterialModal || (isInProgress && canOperate && onReportStuck)
+              ? 'grid-cols-2'
+              : 'grid-cols-1'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => onOpenTicketModal(project)}
+            className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-sunken hover:bg-raised border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+            <span className="font-semibold">ثبت ایراد</span>
+          </button>
+
+          {onOpenMaterialModal && (
+            <button
+              type="button"
+              onClick={() => onOpenMaterialModal(project)}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-sunken hover:bg-raised border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <Package className="w-4 h-4 text-ink-2 shrink-0" />
+              <span className="font-semibold">متریال</span>
+            </button>
+          )}
+
+          {isInProgress && canOperate && onReportStuck && (
+            <button
+              type="button"
+              onClick={() => onReportStuck(project)}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/40 text-rose-700 dark:text-[#EE8C7E] transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <AlertOctagon className="w-4 h-4 shrink-0" />
+              <span className="font-semibold">اعلام توقف</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ONE BIG OBVIOUS PRIMARY ACTION BUTTON (Unmissable in sunlight) */}
       <div className="pt-1">
@@ -961,54 +992,13 @@ export const ProjectCard: React.FC<Props> = ({
             )}
 
             {isInProgress && (
-              <div className="space-y-2.5">
-                {/* کارهای کم‌تکرار پشت یک دکمه؛ دکمه‌ها بزرگ می‌مانند */}
-                <button
-                  type="button"
-                  aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen((v) => !v)}
-                  className="w-full min-h-[44px] px-3 rounded-xl border border-line-strong bg-raised hover:bg-hover text-ink text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  کارهای دیگر: متریال، ایراد، ابزار
-                  <ChevronDown className={`w-4 h-4 text-ink-3 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
-                </button>
-                {moreOpen && (
-                  <div className="grid grid-cols-2 gap-2">
-                    {onOpenMaterialModal && (
-                      <button type="button" onClick={() => onOpenMaterialModal(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong">
-                        <Package className="w-4 h-4 text-ink-3" />
-                        <span>درخواست متریال</span>
-                      </button>
-                    )}
-                    <button type="button" onClick={() => onOpenTicketModal(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong">
-                      <AlertTriangle className="w-4 h-4 text-ink-3" />
-                      <span>ثبت ایراد</span>
-                    </button>
-                    <button type="button" onClick={() => onOpenToolChecklist(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong">
-                      <Wrench className="w-4 h-4 text-ink-3" />
-                      <span>ابزار</span>
-                    </button>
-                    {(project.proposalImages?.length ?? 0) > 0 && (
-                      <button type="button" onClick={() => onViewProposal(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong">
-                        <FileText className="w-4 h-4 text-ink-3" />
-                        <span>پروپوزال</span>
-                      </button>
-                    )}
-                    {!isBeforeEndDate && onOpenDailyLogModal && (
-                      <button type="button" onClick={() => onOpenDailyLogModal(project)} className="py-2.5 px-2 bg-sunken hover:bg-raised rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand text-ink border border-line-strong col-span-2">
-                        <Moon className="w-4 h-4 text-ink-3" />
-                        <span>کار امروز تمام نشد؟ ثبت پیشرفت و ادامه در روز بعد</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
+              <div className="space-y-2">
                 {isBeforeEndDate ? (
-                  <div className="space-y-2">
+                  <>
                     <button
                       type="button"
                       onClick={() => onOpenDailyLogModal?.(project)}
-                      className="w-full py-2.5 px-4 bg-surface hover:bg-raised text-brand-ink border border-brand rounded-xl text-xs sm:text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 active:scale-[0.99] min-h-[44px] cursor-pointer"
+                      className="w-full py-2.5 px-4 bg-surface hover:bg-raised text-brand-ink border border-brand rounded-xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-2 active:scale-[0.99] min-h-[46px] cursor-pointer"
                     >
                       <Moon className="w-4 h-4 text-brand-ink" />
                       <span>{`پایان شیفت امروز (ثبت پیشرفت و ادامه در ${nextWorkDayText})`}</span>
@@ -1016,23 +1006,33 @@ export const ProjectCard: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onOpenCompletionModal(project)}
-                      className="w-full py-3 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-xs sm:text-sm font-black shadow-xs transition flex items-center justify-center gap-2 active:scale-[0.99] min-h-[46px] cursor-pointer border border-brand"
+                      className="w-full py-3 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-2 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
                     >
                       <CheckCircle2 className="w-4 h-4 text-on-brand" />
                       <span>نصب کل پروژه امروز تمام شد؟ ثبت اتمام کامل و ارسال به QC</span>
                     </button>
-                  </div>
+                  </>
                 ) : (
-                  <div className="space-y-2">
+                  <>
                     <button
                       type="button"
                       onClick={() => onOpenCompletionModal(project)}
-                      className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-sm font-black transition flex items-center justify-center gap-2.5 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
+                      className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-2 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
                     >
                       <CheckCircle2 className="w-5 h-5 text-on-brand" />
                       <span>ثبت اتمام کار و ارسال به QC</span>
                     </button>
-                  </div>
+                    {onOpenDailyLogModal && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDailyLogModal(project)}
+                        className="w-full py-2.5 px-3 bg-sunken hover:bg-raised text-ink-2 hover:text-ink border border-line rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-1.5 min-h-[42px] cursor-pointer"
+                      >
+                        <Moon className="w-4 h-4 text-ink-3" />
+                        <span>کار امروز تمام نشد؟ ثبت پیشرفت و ادامه در روز بعد</span>
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -1089,45 +1089,6 @@ export const ProjectCard: React.FC<Props> = ({
           </div>
         )}
       </div>
-
-      {/* Secondary Actions: وقتی کار در جریان است همه‌ی این‌ها بالاتر روی کارت هستند */}
-      {!isInProgress && (canOperate || !(isScheduled || isPaused || isEnRoute)) && (
-        <div className="pt-1 flex items-center justify-between border-t border-line text-xs">
-          <button
-            type="button"
-            onClick={() => setIsMenuOpen((prev) => !prev)}
-            aria-expanded={isMenuOpen}
-            className="flex items-center gap-1 text-ink-2 hover:text-ink py-1.5 px-2 rounded transition cursor-pointer min-h-[40px]"
-          >
-            <MoreVertical className="w-3.5 h-3.5" />
-            <span>اقدامات بیشتر</span>
-          </button>
-
-          {isMenuOpen && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onOpenTicketModal(project)}
-                className="text-xs text-amber-700 dark:text-amber-300 font-bold hover:underline cursor-pointer min-h-[40px] px-2 flex items-center gap-1"
-              >
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span>ثبت ایراد</span>
-              </button>
-
-              {onOpenMaterialModal && (
-                <button
-                  type="button"
-                  onClick={() => onOpenMaterialModal(project)}
-                  className="text-xs text-ink font-bold hover:underline cursor-pointer min-h-[40px] px-2 flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                >
-                  <Package className="w-3.5 h-3.5" />
-                  <span>درخواست متریال</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
 
       <NavigateSheet
         isOpen={isNavigateOpen}
