@@ -173,7 +173,7 @@ export const Header: React.FC<Props> = ({
                   role={currentUser.role}
                   size="sm"
                 />
-                <span className="hidden sm:inline-block text-xs font-bold text-ink max-w-[120px] truncate">
+                <span className={`${hasSidebar ? 'hidden sm:inline-block lg:hidden' : 'hidden sm:inline-block'} text-xs font-semibold text-ink max-w-[120px] truncate`}>
                   {getDisplayName(currentUser.name)}
                 </span>
               </button>

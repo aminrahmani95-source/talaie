@@ -96,9 +96,12 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
   }, [rows]);
 
   const teams = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const p of projects) if (p.assignedTeamId) m.set(p.assignedTeamId, p.assignedTeamName || 'اکیپ');
-    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'fa'));
+    const names = new Set<string>();
+    for (const p of projects) {
+      const n = p.assignedTeamName?.trim();
+      if (n) names.add(n);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b, 'fa'));
   }, [projects]);
 
   const q = query.trim().toLowerCase();
@@ -109,7 +112,7 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
     return rows
       .filter(({ p, f }) => searching || inTab(tab, p, f))
       .filter(({ p, f }) => searching || !narrow || matchesFilter(p, f, narrow))
-      .filter(({ p }) => team === 'ALL' || (team === 'NONE' ? !p.assignedTeamId : p.assignedTeamId === team))
+      .filter(({ p }) => team === 'ALL' || (team === 'NONE' ? !p.assignedTeamName?.trim() : p.assignedTeamName?.trim() === team))
       .filter(({ p }) => {
         if (!q) return true;
         const hay = [p.code, p.title, p.customerName, p.address, p.customerPhone, p.assignedTeamName, p.salesRepName]
@@ -177,11 +180,11 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
             aria-label="فیلتر اکیپ"
             value={team}
             onChange={(e) => setTeam(e.target.value)}
-            className="h-11 @min-[860px]:w-44 px-3 rounded-xl border border-line bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand shrink-0"
+            className="h-11 @min-[860px]:w-48 px-3 py-0 leading-normal rounded-xl border border-line bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand shrink-0"
           >
             <option value="ALL">همه‌ی اکیپ‌ها</option>
-            {teams.map(([id, n]) => (
-              <option key={id} value={id}>
+            {teams.map((n) => (
+              <option key={n} value={n}>
                 {n}
               </option>
             ))}
@@ -221,11 +224,11 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
             <table className="w-full text-[13px]">
               <thead>
                 <tr className="text-ink-3 text-xs border-b border-line">
-                  <th scope="col" className="text-start font-medium px-4 py-2.5">پروژه</th>
-                  <th scope="col" className="text-start font-medium px-3 py-2.5">کارفرما</th>
-                  <th scope="col" className="text-start font-medium px-3 py-2.5">تاریخ نصب</th>
-                  <th scope="col" className="text-start font-medium px-3 py-2.5">اکیپ</th>
-                  <th scope="col" className="text-start font-medium px-4 py-2.5">وضعیت</th>
+                  <th scope="col" className="text-start font-medium px-4 py-2.5 w-[31%]">پروژه</th>
+                  <th scope="col" className="text-start font-medium px-3 py-2.5 w-[19%]">کارفرما</th>
+                  <th scope="col" className="text-start font-medium px-3 py-2.5 w-[13%]">تاریخ نصب</th>
+                  <th scope="col" className="text-start font-medium px-3 py-2.5 w-[22%]">اکیپ</th>
+                  <th scope="col" className="text-start font-medium px-4 py-2.5 w-[15%]">وضعیت</th>
                 </tr>
               </thead>
               <tbody>

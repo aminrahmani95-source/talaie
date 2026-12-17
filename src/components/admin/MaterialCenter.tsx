@@ -964,7 +964,7 @@ export const MaterialCenter: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenDispatchModal(req)}
-                        className="flex-1 min-h-[42px] rounded-md bg-brand hover:bg-brand-hover text-on-brand text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98]"
+                        className="h-10 px-4 rounded-xl bg-brand hover:bg-brand-hover text-on-brand text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-[0.98]"
                       >
                         <Truck className="w-4 h-4" />
                         <span>ثبت ارسال</span>

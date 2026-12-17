@@ -24,23 +24,21 @@ export const FigureLine: React.FC<{ items: FigureItem[]; ariaLabel?: string; cla
   ariaLabel = 'عددهای اصلی',
   className = '',
 }) => (
-  <nav aria-label={ariaLabel} className={`flex flex-wrap items-center gap-y-1 text-[15px] text-ink-2 ${className}`}>
-    {items.map((f, i) => (
-      <React.Fragment key={f.key}>
-        {i > 0 && <span className="w-1 h-1 rounded-full bg-ink-3/60 mx-1.5 shrink-0" aria-hidden="true" />}
-        <button
-          type="button"
-          onClick={f.onClick}
-          disabled={!f.onClick}
-          aria-pressed={f.selected === undefined ? undefined : f.selected}
-          className={`min-h-[32px] px-1.5 rounded-md inline-flex items-baseline gap-1 transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-            f.selected ? 'bg-raised ring-1 ring-line-strong text-ink' : 'hover:bg-raised disabled:hover:bg-transparent'
-          } ${f.bad ? BAD_TEXT : f.muted ? 'text-ink-3' : ''}`}
-        >
-          <span className={`font-semibold tabular-nums ${f.bad || f.muted ? '' : 'text-ink'}`}>{f.value}</span>
-          <span>{f.label}</span>
-        </button>
-      </React.Fragment>
+  <nav aria-label={ariaLabel} className={`flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[15px] text-ink-2 ${className}`}>
+    {items.map((f) => (
+      <button
+        key={f.key}
+        type="button"
+        onClick={f.onClick}
+        disabled={!f.onClick}
+        aria-pressed={f.selected === undefined ? undefined : f.selected}
+        className={`min-h-[34px] px-2.5 rounded-xl inline-flex items-baseline gap-1.5 transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+          f.selected ? 'bg-raised ring-1 ring-line-strong text-ink' : 'bg-surface/60 border border-line/70 hover:bg-raised disabled:hover:bg-surface/60'
+        } ${f.bad ? BAD_TEXT : f.muted ? 'text-ink-3' : ''}`}
+      >
+        <span className={`font-semibold tabular-nums ${f.bad || f.muted ? '' : 'text-ink'}`}>{f.value}</span>
+        <span className="text-[13.5px]">{f.label}</span>
+      </button>
     ))}
   </nav>
 );

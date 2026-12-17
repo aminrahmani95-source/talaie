@@ -380,7 +380,7 @@ export const MonthPlanner: React.FC<Props> = ({
               type="button"
               disabled={startIndex === 0}
               onClick={() => setStartIndex((i) => Math.max(0, i - pageStep))}
-              className="w-10 h-10 rounded-lg border border-line flex items-center justify-center text-ink-2 hover:text-ink hover:bg-raised disabled:opacity-30 transition-colors cursor-pointer"
+              className="size-10 rounded-xl border border-line-strong bg-surface flex items-center justify-center text-ink hover:bg-raised disabled:opacity-30 transition-colors cursor-pointer"
               title="روزهای قبلی"
               aria-label="روزهای قبلی"
             >
@@ -390,7 +390,7 @@ export const MonthPlanner: React.FC<Props> = ({
               type="button"
               disabled={startIndex + pageSize >= days.length}
               onClick={() => setStartIndex((i) => Math.min(days.length - pageSize, i + pageStep))}
-              className="w-10 h-10 rounded-lg border border-line flex items-center justify-center text-ink-2 hover:text-ink hover:bg-raised disabled:opacity-30 transition-colors cursor-pointer"
+              className="size-10 rounded-xl border border-line-strong bg-surface flex items-center justify-center text-ink hover:bg-raised disabled:opacity-30 transition-colors cursor-pointer"
               title="روزهای بعدی"
               aria-label="روزهای بعدی"
             >

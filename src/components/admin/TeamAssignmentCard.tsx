@@ -47,9 +47,9 @@ export const TeamAssignmentCard: React.FC<{
   };
 
   return (
-    <div className="bg-surface rounded-3xl p-6 border border-line shadow-xs space-y-4">
+    <div className="bg-surface rounded-2xl p-5 sm:p-6 border border-line space-y-4">
       <div className="space-y-1">
-        <h3 className="font-extrabold text-sm text-ink flex items-center gap-2">
+        <h3 className="font-semibold text-base text-ink flex items-center gap-2">
           <UserCog className="w-5 h-5 text-brand-ink" aria-hidden="true" />
           اکیپ‌ها و مسئول برنامه‌ریزی
         </h3>
@@ -114,13 +114,13 @@ export const TeamAssignmentCard: React.FC<{
                   </button>
                 </div>
 
-                <label className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-bold text-ink-2">برنامه‌ریزی و QC با:</span>
+                <label className="flex flex-wrap items-center gap-2.5 text-xs pt-0.5">
+                  <span className="font-semibold text-ink-2 shrink-0">برنامه‌ریزی و QC با:</span>
                   <select
                     value={selectedValue}
                     disabled={busy}
                     onChange={(e) => run(t.id, decodeTeamAssignmentOption(e.target.value))}
-                    className="min-h-[40px] flex-1 min-w-[14rem] rounded-md border border-line bg-canvas px-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand"
+                    className="h-10 w-full sm:w-auto sm:min-w-[18rem] sm:max-w-md rounded-xl border border-line-strong bg-canvas px-3 py-0 leading-normal text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand"
                   >
                     <option value="QC_ONLY">فقط مدیران QC</option>
                     <option value="BOTH_ALL">هر دو (مدیران QC و همه هماهنگ‌کننده‌ها)</option>
