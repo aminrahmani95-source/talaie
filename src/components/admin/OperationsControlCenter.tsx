@@ -15,6 +15,7 @@ import { CheckCircle2, ChevronLeft, Package, Phone, Plus, CalendarClock, ShieldC
 import { backupAgeDays, getLastBackup } from '../../utils/backup';
 import { toPersianDigits, formatJalali } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
+import { getUserRoleLabel } from '../../utils/roleLabels';
 import { isProjectMultiDay, isProjectScheduledOnDate } from '../../utils/multiDay';
 import { getHandoverEvidence } from '../../utils/qcWorkflow';
 import {
@@ -134,8 +135,7 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
   const [filter, setFilter] = useState<Filter>('ALL');
   const todayKey = useToday();
   const tomorrowKey = addDaysToKey(todayKey, 1);
-  const roleLabel =
-    currentUser.role === 'QC_MANAGER' ? 'مدیر فنی و QC' : currentUser.role === 'CEO' ? 'مدیرعامل' : 'هماهنگی عملیات';
+  const roleLabel = getUserRoleLabel(currentUser.role);
   // یادآوری پشتیبان: فقط مدیر QC (تنها کسی که پشتیبان کامل از سرور می‌گیرد)، اگر هیچ‌وقت یا بیش از 7 روز پیش
   const backupReminder = useMemo(() => {
     if (currentUser.role !== 'QC_MANAGER') return '';

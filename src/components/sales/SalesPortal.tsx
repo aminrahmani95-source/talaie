@@ -325,7 +325,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
   // دریافت ظرفیت‌های 3 ماهه
   const threeMonthCapacities = useMemo(() => {
     return getThreeMonthCapacities(90);
-  }, [bookings]);
+  }, [bookings, capacity]);
 
   // لیدربورد زنده (منحصراً برای کارشناسان رسمی فروش؛ مدیران سامانه و QC مستثنی هستند)
   const leaderboard = useMemo(() => {
@@ -505,7 +505,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
         isNearFull,
       };
     });
-  }, [upcomingDays, bookings, lathsCount]);
+  }, [upcomingDays, bookings, lathsCount, capacity, jobsMode]);
 
   const filteredUpcomingDays = useMemo(() => {
     if (dateFilter === 'AVAILABLE') {

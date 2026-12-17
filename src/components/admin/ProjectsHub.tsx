@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { BarChart3, FileCheck2, FileText, List, Plus } from 'lucide-react';
 import type { InstallationTeam, MaterialRequest, Project, ProjectAuditRecord, Ticket, User } from '../../types';
 import { ProjectsReport } from './ProjectsReport';
+import { ExecutiveAnalytics } from './ExecutiveAnalytics';
 import { CeoMasterRegistry } from '../ceo/CeoMasterRegistry';
-import { computeSlaMetrics } from '../../utils/sla';
 import { toPersianDigits } from '../../utils/jalali';
 import { canUserStartContinuationPhase } from '../../utils/workPhases';
 import { ProjectsBoard } from '../project/ProjectsBoard';
@@ -55,23 +55,6 @@ export const ProjectsHub: React.FC<{
 }) => {
   const [tab, setTab] = useState<HubTab>('list');
 
-  const kpis = useMemo(() => {
-    const sla = computeSlaMetrics(tickets);
-    const rated = projects.filter((p) => p.customerSatisfaction && p.customerSatisfaction > 0);
-    const avg = rated.length ? Number((rated.reduce((s, p) => s + (p.customerSatisfaction || 0), 0) / rated.length).toFixed(1)) : 0;
-    return [
-      { label: 'کل پروژه‌های ثبت‌شده', value: toPersianDigits(projects.length) },
-      { label: 'تأیید نهایی QC', value: toPersianDigits(projects.filter((p) => p.qcStatus === 'APPROVED').length), tone: 'text-emerald-600 dark:text-emerald-300' },
-      { label: 'رضایت مشتری', value: avg > 0 ? `${toPersianDigits(avg)} از 5` : '—' },
-      { label: 'تیکت‌های حل‌شده در مهلت', value: `${toPersianDigits(sla.onTimeRate)}٪`, tone: 'text-emerald-600 dark:text-emerald-300' },
-      { label: 'تیکت‌های عقب‌افتاده', value: toPersianDigits(sla.openOverdue), tone: sla.openOverdue ? 'text-rose-600 dark:text-rose-300' : undefined },
-      {
-        label: 'متریال تحویل‌شده به کارگاه',
-        value: toPersianDigits(materialRequests.filter((r) => r.status === 'DISPATCHED' || r.status === 'DELIVERED_CONFIRMED').length),
-      },
-    ];
-  }, [projects, tickets, materialRequests]);
-
   return (
     <div className="space-y-4">
       <DashboardTitle
@@ -110,7 +93,12 @@ export const ProjectsHub: React.FC<{
       ) : tab === 'letters' && renderTicketsLetters ? (
         renderTicketsLetters()
       ) : tab === 'report' || !canSeeRegistry ? (
-        <>
+        <div className="space-y-6">
+          <ExecutiveAnalytics
+            projects={projects}
+            tickets={tickets}
+            materialRequests={materialRequests}
+          />
           <ProjectsReport
             projects={projects}
             onOpenProject={onOpenProject}
@@ -121,18 +109,7 @@ export const ProjectsHub: React.FC<{
             }
             onStartContinuationPhase={onStartContinuationPhase}
           />
-          <section className="bg-surface rounded-xl border border-line p-3 sm:p-4">
-            <h3 className="text-sm font-black text-ink mb-3">شاخص‌های کلی (همه‌ی زمان‌ها)</h3>
-            <div className="grid grid-cols-2 @min-[700px]:grid-cols-3 gap-2">
-              {kpis.map((k) => (
-                <div key={k.label} className="p-3 rounded-lg bg-sunken border border-line">
-                  <div className={`text-xl font-black tabular-nums ${k.tone || 'text-ink'}`}>{k.value}</div>
-                  <div className="text-[12px] text-ink-2 mt-1">{k.label}</div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </>
+        </div>
       ) : (
         <CeoMasterRegistry
           currentUser={currentUser}
