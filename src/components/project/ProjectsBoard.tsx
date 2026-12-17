@@ -13,10 +13,11 @@ import {
   type ProjectFlags,
 } from './projectFilters';
 
-/** چهار زبانه‌ی ساده به‌جای نُه فیلتر */
-type Tab = 'ACTION' | 'CURRENT' | 'DONE' | 'ALL';
+/** پنج زبانه‌ی روشن: نیاز به اقدام، منتظر QC، جاری، تمام‌شده، همه */
+type Tab = 'ACTION' | 'QC' | 'CURRENT' | 'DONE' | 'ALL';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'ACTION', label: 'نیاز به اقدام' },
+  { id: 'QC', label: 'منتظر QC' },
   { id: 'CURRENT', label: 'جاری' },
   { id: 'DONE', label: 'تمام‌شده' },
   { id: 'ALL', label: 'همه' },
@@ -25,9 +26,10 @@ const TABS: { id: Tab; label: string }[] = [
 /** فیلترهای قدیمی (از پیشخوان و اعلان‌ها) → زبانه + یک فیلتر باریک‌تر که می‌شود برداشت */
 function fromInitial(f?: ProjectFilter): { tab: Tab; narrow: ProjectFilter | null } {
   switch (f) {
+    case 'QC':
+      return { tab: 'QC', narrow: null };
     case 'STUCK':
     case 'TICKETS':
-    case 'QC':
       return { tab: 'ACTION', narrow: f };
     case 'TODAY':
     case 'ACTIVE':
@@ -44,7 +46,15 @@ function fromInitial(f?: ProjectFilter): { tab: Tab; narrow: ProjectFilter | nul
 
 const isCurrent = (p: Project) => p.status !== 'COMPLETED' && p.status !== 'CANCELLED';
 const inTab = (t: Tab, p: Project, f: ProjectFlags) =>
-  t === 'ACTION' ? matchesFilter(p, f, 'ACTION') : t === 'CURRENT' ? isCurrent(p) : t === 'DONE' ? p.status === 'COMPLETED' : true;
+  t === 'ACTION'
+    ? matchesFilter(p, f, 'ACTION')
+    : t === 'QC'
+    ? f.awaitingQc || f.qcRejected
+    : t === 'CURRENT'
+    ? isCurrent(p)
+    : t === 'DONE'
+    ? p.status === 'COMPLETED'
+    : true;
 
 /** یک وضعیت، فقط مهم‌ترین چیزی که این پروژه لازم دارد؛ رنگ فقط در نقطه (و قرمز برای مشکل) */
 const BAD = 'text-rose-700 dark:text-[#EE8C7E]';
@@ -90,7 +100,7 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
   const rows = useMemo(() => projects.map((p) => ({ p, f: projectFlags(p, ticketMap, todayKey) })), [projects, ticketMap, todayKey]);
 
   const counts = useMemo(() => {
-    const c = { ACTION: 0, CURRENT: 0, DONE: 0, ALL: 0 } as Record<Tab, number>;
+    const c = { ACTION: 0, QC: 0, CURRENT: 0, DONE: 0, ALL: 0 } as Record<Tab, number>;
     for (const { p, f } of rows) for (const t of TABS) if (inTab(t.id, p, f)) c[t.id]++;
     return c;
   }, [rows]);
@@ -149,7 +159,7 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
           />
         </label>
         {!searching && (
-          <div role="tablist" aria-label="دسته‌ی پروژه‌ها" className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-sunken border border-line @min-[860px]:w-[460px] shrink-0">
+          <div role="tablist" aria-label="دسته‌ی پروژه‌ها" className="flex items-center gap-1 p-1 rounded-xl bg-sunken border border-line overflow-x-auto no-scrollbar shrink-0">
             {TABS.map((t) => {
               const sel = tab === t.id;
               return (
@@ -162,12 +172,22 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
                     setTab(t.id);
                     setNarrow(null);
                   }}
-                  className={`h-9 rounded-lg text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-9 px-3 rounded-lg text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     sel ? 'bg-ink text-canvas' : 'text-ink-2 hover:text-ink'
                   }`}
                 >
                   {t.label}
-                  <span className={`ms-1 tabular-nums text-xs ${sel ? 'opacity-70' : t.id === 'ACTION' && counts.ACTION > 0 ? BAD : 'text-ink-3'}`}>
+                  <span
+                    className={`ms-1 tabular-nums text-xs ${
+                      sel
+                        ? 'opacity-75'
+                        : t.id === 'ACTION' && counts.ACTION > 0
+                        ? BAD
+                        : t.id === 'QC' && counts.QC > 0
+                        ? 'text-brand-ink font-semibold'
+                        : 'text-ink-3'
+                    }`}
+                  >
                     {toPersianDigits(counts[t.id])}
                   </span>
                 </button>
