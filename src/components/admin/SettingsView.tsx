@@ -21,6 +21,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { TabBar } from '../ui/TabBar';
+import { DashboardTitle } from '../ui/DashboardTitle';
 import { ClientErrorsPanel } from './ClientErrorsPanel';
 import { StorageService } from '../../utils/storage';
 import { SupabaseSyncService, RealtimeConnectionStatus } from '../../utils/supabase';
@@ -220,11 +221,12 @@ export const SettingsView: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-4 max-w-4xl pb-10">
-      <div>
-        <h1 className="text-xl sm:text-[24px] leading-tight font-black text-ink">تنظیمات</h1>
-        <p className="text-[12.5px] text-ink-3 mt-0.5">اکیپ‌ها و ظرفیت، کارگاه و ابزار، سرور و پشتیبان، ظاهر برنامه</p>
-      </div>
+    <div className="space-y-5 max-w-4xl pb-10">
+      <DashboardTitle
+        title="تنظیمات"
+        showDate={false}
+        meta="اکیپ‌ها و ظرفیت، کارگاه و ابزار، سرور و پشتیبان، ظاهر برنامه"
+      />
       <TabBar<SettingsSection>
         ariaLabel="بخش‌های تنظیمات"
         value={section}

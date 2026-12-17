@@ -272,9 +272,9 @@ export const TechnicianDashboard: React.FC<Props> = ({
 
       {/* Horizontal Day Tabs */}
       <div>
-        <div className="text-[15px] font-black text-ink mb-2.5 px-1 flex items-center justify-between">
+        <div className="text-[15px] font-semibold text-ink mb-2.5 px-1 flex items-center justify-between">
           <span className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-brand-ink" />
+            <Calendar className="w-4 h-4 text-ink-3" />
             <span>برنامه‌ی روزهای آینده</span>
           </span>
         </div>
@@ -298,9 +298,9 @@ export const TechnicianDashboard: React.FC<Props> = ({
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => setSelectedDateKey(day.dateKey)}
-                className={`flex-shrink-0 flex flex-col items-center justify-center min-w-[74px] min-h-[76px] py-2 px-2.5 rounded-2xl border transition text-center active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                className={`flex-shrink-0 flex flex-col items-center justify-center min-w-[74px] min-h-[76px] py-2 px-2.5 rounded-2xl border transition-colors text-center active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                   isSelected
-                    ? 'bg-gradient-to-b from-brand/25 to-brand/5 text-brand-soft border-brand/60 font-bold'
+                    ? 'bg-raised text-ink border-brand ring-1 ring-brand/30 font-semibold'
                     : 'bg-surface text-ink-2 border-line hover:border-line-strong hover:text-ink'
                 }`}
               >
@@ -332,10 +332,10 @@ export const TechnicianDashboard: React.FC<Props> = ({
       {/* Selected Day Scheduled Jobs */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
-          <div className="text-[15px] font-black text-ink flex items-center gap-2">
-            <Activity className="w-4 h-4 text-brand-ink" />
+          <div className="text-[15px] font-semibold text-ink flex items-center gap-2">
+            <Activity className="w-4 h-4 text-ink-3" />
             مأموریت‌های {selectedDayInfo?.persianDayName} {selectedDayInfo?.persianDayNum ? toPersianDigits(selectedDayInfo.persianDayNum) : ''}{' '}
-            {selectedDayInfo?.persianMonthName}:
+            {selectedDayInfo?.persianMonthName}
           </div>
           {filteredScheduledProjects.length > 0 && (
             <span className="text-xs text-ink-2 font-medium tabular-nums">
@@ -345,7 +345,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
         </div>
 
         {filteredScheduledProjects.length === 0 ? (
-          <div className="rounded-2xl px-4 py-5 text-center border border-dashed border-line text-xs text-ink-2">
+          <div className="bg-surface rounded-2xl px-5 py-8 text-center border border-dashed border-line text-sm text-ink-2">
             {openProjects.length > 0 && selectedDateKey === todayKey
               ? 'کار امروز شما در بخش بالا نمایش داده شده است.'
               : 'برای این روز مأموریتی ثبت نشده است.'}

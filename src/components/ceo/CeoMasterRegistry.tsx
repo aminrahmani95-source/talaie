@@ -213,73 +213,67 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
 
       {/* Project Cards Grid */}
       {filteredProjects.length === 0 ? (
-        <div className="bg-surface rounded-2xl p-12 text-center border border-line text-xs text-ink-2 space-y-2">
-          <FileCheck2 className="w-8 h-8 text-ink-3 mx-auto opacity-50" />
-          <h4 className="font-bold text-ink">موردی برای نمایش یافت نشد</h4>
+        <div className="bg-surface rounded-2xl p-12 text-center border border-dashed border-line text-sm text-ink-2 space-y-2">
+          <FileCheck2 className="w-8 h-8 text-ink-3 mx-auto" />
+          <h4 className="font-semibold text-ink">پروژه‌ای با این فیلتر یافت نشد</h4>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3 cv-auto">
           {filteredProjects.map((p) => {
             const isApproved = p.status === 'COMPLETED' && p.qcStatus === 'APPROVED';
             const isStuck = p.status === 'STUCK';
             const isInProgress = p.status === 'IN_PROGRESS';
             const stuckIncident = p.stuckIncident || (p.stuckIncidents && p.stuckIncidents[p.stuckIncidents.length - 1]);
+            const statusDot = isApproved
+              ? 'bg-[#6FC29A]'
+              : isStuck
+              ? 'bg-[#E0705F]'
+              : isInProgress
+              ? 'bg-[#D9A441]'
+              : 'bg-[#7FA8D6]';
 
             return (
               <div
                 key={p.id}
-                className={`bg-surface rounded-2xl p-5 border transition space-y-4 ${
-                  isApproved
-                    ? 'border-emerald-500/40 ring-1 ring-emerald-500/20'
-                    : isStuck
-                    ? 'border-rose-500/50'
-                    : isInProgress
-                    ? 'border-brand/50'
-                    : 'border-line'
-                }`}
+                className="bg-surface rounded-2xl p-5 border border-line hover:border-line-strong transition-colors space-y-4"
               >
                 {/* Header Row */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-line pb-3.5">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-black bg-canvas text-brand-ink border border-line-strong px-2.5 py-0.5 rounded">
+                      <span className="font-mono text-xs font-semibold bg-raised text-ink-2 border border-line px-2 py-0.5 rounded-lg">
                         {p.code}
                       </span>
                       {getProjectTotalPhases(p) > 1 && (
-                        <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-brand-soft text-brand-ink border border-brand/30">
+                        <span className="text-xs font-medium px-2 py-0.5 rounded-lg bg-brand/15 text-brand-ink border border-brand/30">
                           مرحله {toPersianDigits(getProjectPhaseNumber(p))} از {toPersianDigits(getProjectTotalPhases(p))}
                         </span>
                       )}
                       {p.isForceMajeure && (
-                        <span className="flex items-center gap-1 text-[12px] bg-rose-500/20 text-rose-300 font-bold px-2 py-0.5 rounded border border-rose-500/30">
+                        <span className="flex items-center gap-1 text-xs bg-rose-500/15 text-rose-300 font-semibold px-2 py-0.5 rounded-lg border border-rose-500/30">
                           <Flame className="w-3 h-3 text-rose-400" />
                           فورس‌ماژور
                         </span>
                       )}
-                      <span className="text-xs text-ink-2 font-bold">
-                        تاریخ: {formatJalali(p.scheduledDate)}
+                      <span className="text-xs text-ink-3 tabular-nums">
+                        {formatJalali(p.scheduledDate)}
                       </span>
                       {p.assignedTeamName && (
-                        <span className="text-xs text-brand-ink font-bold">
-                          • {p.assignedTeamName}
+                        <span className="text-xs text-ink-2">
+                          · {p.assignedTeamName}
                         </span>
                       )}
                     </div>
-                    <h3 className="text-base font-black text-ink mt-1">{p.title}</h3>
+                    <h3 className="text-base font-semibold text-ink mt-1.5">{p.title}</h3>
                   </div>
 
                   {/* Actions & QC Badge */}
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end flex-wrap">
-                    <span className={`text-xs font-bold px-3 py-1 rounded-full border ${
-                      isApproved
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                        : isStuck
-                        ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                        : isInProgress
-                        ? 'bg-brand/15 text-brand-ink border-brand/30'
-                        : 'bg-raised text-ink-2 border-line-strong'
+                    <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg bg-raised border border-line ${
+                      isStuck ? 'text-rose-700 dark:text-[#EE8C7E]' : 'text-ink-2'
                     }`}>
-                      {isApproved ? 'تایید نهایی QC' :
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot}`} aria-hidden="true" />
+                      {isApproved ? 'تأیید نهایی QC' :
                        isStuck ? 'متوقف در کارگاه' :
                        isInProgress ? 'در حال نصب' : 'زمان‌بندی‌شده'}
                     </span>
@@ -289,10 +283,10 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => onStartContinuationPhase(p)}
-                        className="px-3.5 py-1.5 bg-brand-soft hover:bg-brand text-brand-ink hover:text-on-brand border border-brand/30 rounded-xl text-xs font-black flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+                        className="h-9 px-3 bg-raised hover:bg-hover text-ink border border-line-strong rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer"
                       >
-                        <CalendarPlus className="w-3.5 h-3.5" />
-                        <span>ادامه در برنامه روزانه</span>
+                        <CalendarPlus className="w-3.5 h-3.5 text-brand-ink" />
+                        <span>ادامه کار</span>
                       </button>
                     )}
 
@@ -301,10 +295,10 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
                       type="button"
                       onClick={() => setDossierProject(p)}
                       aria-label={`مشاهده مدارک، گزارش‌ها و تاریخچه پروژه ${p.title}`}
-                      className="px-3.5 py-1.5 bg-raised hover:bg-hover text-ink hover:text-brand-ink border border-line-strong hover:border-brand/40 rounded-xl text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-xs"
+                      className="h-9 px-3 bg-raised hover:bg-hover text-ink border border-line-strong rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer"
                     >
-                      <FileText className="w-3.5 h-3.5 text-brand-ink" />
-                      <span>مدارک و پرونده 360°</span>
+                      <FileText className="w-3.5 h-3.5 text-ink-3" />
+                      <span>پرونده و مدارک</span>
                     </button>
 
                     {/* Print Button (Gated strictly to QC approved + completed projects) */}
@@ -312,7 +306,7 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
                       type="button"
                       onClick={() => handlePrintCertificate(p)}
                       aria-label={`چاپ شناسنامه رسمی پروژه ${p.title}`}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition shadow-sm active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                      className={`h-9 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                         isApproved
                           ? 'bg-brand hover:bg-brand-hover text-on-brand'
                           : 'bg-raised hover:bg-hover text-ink-2 hover:text-ink border border-line-strong'

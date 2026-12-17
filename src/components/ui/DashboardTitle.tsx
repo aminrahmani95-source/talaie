@@ -17,20 +17,26 @@ export const DashboardTitle: React.FC<{
   title: React.ReactNode;
   /** بعد از تاریخ می‌آید، مثل نقش یا ظرفیت روزانه */
   meta?: React.ReactNode;
+  /** نمایش تاریخ امروز در زیرعنوان (پیش‌فرض: بله) */
+  showDate?: boolean;
   action?: React.ReactNode;
   className?: string;
-}> = ({ title, meta, action, className = '' }) => {
+}> = ({ title, meta, showDate = true, action, className = '' }) => {
   const date = useTodayTitle();
+  const hasSubtitle = (showDate && date) || meta;
   return (
-    <header className={`flex items-end justify-between gap-3 ${className}`}>
+    <header className={`flex flex-wrap items-end justify-between gap-3 ${className}`}>
       <div className="min-w-0">
-        <h1 className="text-2xl sm:text-[28px] leading-snug font-semibold text-ink truncate">{title}</h1>
-        <p className="text-sm text-ink-3 mt-1">
-          {date}
-          {meta ? <> · {meta}</> : null}
-        </p>
+        <h1 className="text-2xl sm:text-[26px] leading-snug font-semibold text-ink text-balance">{title}</h1>
+        {hasSubtitle && (
+          <p className="text-sm text-ink-3 mt-1 text-pretty">
+            {showDate && date ? date : null}
+            {showDate && date && meta ? <> · </> : null}
+            {meta}
+          </p>
+        )}
       </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      {action ? <div className="flex items-center gap-2 shrink-0 flex-wrap">{action}</div> : null}
     </header>
   );
 };

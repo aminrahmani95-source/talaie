@@ -10,6 +10,7 @@ import { ProjectsBoard } from '../project/ProjectsBoard';
 import type { ProjectFilter } from '../project/projectFilters';
 import { TabBar } from '../ui/TabBar';
 import { Button } from '../ui/Button';
+import { DashboardTitle } from '../ui/DashboardTitle';
 
 type HubTab = 'list' | 'letters' | 'report' | 'registry';
 
@@ -73,17 +74,18 @@ export const ProjectsHub: React.FC<{
 
   return (
     <div className="space-y-4">
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-[28px] leading-snug font-semibold text-ink">پروژه‌ها</h1>
-          <p className="text-sm text-ink-3 mt-1">{toPersianDigits(projects.length)} پروژه</p>
-        </div>
-        {onNewProject && (
-          <Button size="sm" icon={<Plus className="w-4 h-4" />} onClick={() => onNewProject()} className="shrink-0">
-            پروژه جدید
-          </Button>
-        )}
-      </div>
+      <DashboardTitle
+        title="پروژه‌ها"
+        showDate={false}
+        meta={`${toPersianDigits(projects.length)} پروژه`}
+        action={
+          onNewProject ? (
+            <Button size="sm" icon={<Plus className="w-4 h-4" />} onClick={() => onNewProject()} className="shrink-0">
+              پروژه جدید
+            </Button>
+          ) : undefined
+        }
+      />
       <TabBar<HubTab>
         ariaLabel="پروژه‌ها و گزارش"
         value={tab}

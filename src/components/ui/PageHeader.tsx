@@ -26,11 +26,11 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           </div>
         )}
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-[24px] leading-tight font-black text-ink truncate tracking-tight">
+          <h1 className="text-2xl sm:text-[26px] leading-snug font-semibold text-ink text-balance">
             {title}
           </h1>
           {subtitle && (
-            <p className="text-xs text-ink-2 truncate mt-0.5">
+            <p className="text-sm text-ink-3 mt-1 text-pretty">
               {subtitle}
             </p>
           )}

@@ -13,7 +13,7 @@ import {
 import { ManagerTab } from '../navigation/BottomNav';
 import { CheckCircle2, ChevronLeft, Package, Phone, Plus, CalendarClock, ShieldCheck } from 'lucide-react';
 import { backupAgeDays, getLastBackup } from '../../utils/backup';
-import { toPersianDigits, getTodayPersianString, formatJalali, getDayInfoFromDateKey } from '../../utils/jalali';
+import { toPersianDigits, formatJalali } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
 import { isProjectMultiDay, isProjectScheduledOnDate } from '../../utils/multiDay';
 import { getHandoverEvidence } from '../../utils/qcWorkflow';
@@ -34,6 +34,7 @@ import { STUCK_CATEGORY_LABELS, stuckIncidentsOf } from '../../utils/projectsRep
 import { useToday } from '../../hooks/useToday';
 import { calculateActivityProgress } from '../../utils/planProgress';
 import { FigureLine, type FigureItem } from '../ui/FigureLine';
+import { DashboardTitle } from '../ui/DashboardTitle';
 import { matchesFilter, openTicketsByProject, projectFlags, type ProjectFilter } from '../project/projectFilters';
 
 // صفحه آرام است: رنگ فقط در خط باریک کنار هر کار («لت») و نقطه‌ی وضعیت. فقط اولین (فوری‌ترین) کار دکمه‌ی طلایی دارد.
@@ -133,7 +134,6 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
   const [filter, setFilter] = useState<Filter>('ALL');
   const todayKey = useToday();
   const tomorrowKey = addDaysToKey(todayKey, 1);
-  const todayPersian = useMemo(() => getTodayPersianString(), [todayKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const roleLabel =
     currentUser.role === 'QC_MANAGER' ? 'مدیر فنی و QC' : currentUser.role === 'CEO' ? 'مدیرعامل' : 'هماهنگی عملیات';
   // یادآوری پشتیبان: فقط مدیر QC (تنها کسی که پشتیبان کامل از سرور می‌گیرد)، اگر هیچ‌وقت یا بیش از 7 روز پیش
@@ -432,10 +432,6 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
   };
 
   const freeTeams = liveTeams.filter((t) => t.status === 'AVAILABLE').length;
-  const dayInfo = getDayInfoFromDateKey(todayKey);
-  const dateTitle = dayInfo
-    ? `${dayInfo.persianDayName} ${toPersianDigits(dayInfo.persianDayNum)} ${dayInfo.persianMonthName}`
-    : todayPersian;
 
   // عددهای امروز در یک خط؛ هر عدد فهرست همان پروژه‌ها را باز می‌کند. رنگ فقط برای «متوقف» وقتی صفر نیست.
   const figures: FigureItem[] = [
@@ -461,26 +457,24 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
   ];
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-200">
+    <div className="space-y-5">
       {/* سربرگ: نام صفحه و تاریخ */}
-      <header className="flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl sm:text-[28px] leading-snug font-semibold text-ink">پیشخوان</h1>
-          <p className="text-sm text-ink-3 mt-1">
-            {dateTitle} · {roleLabel}
-          </p>
-        </div>
-        {onNewProject && (
-          <button
-            type="button"
-            onClick={() => onNewProject()}
-            className="shrink-0 h-10 px-4 rounded-lg bg-raised hover:bg-hover text-ink border border-line-strong font-medium text-sm transition-colors flex items-center gap-1.5 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-          >
-            <Plus className="w-4 h-4" />
-            پروژه جدید
-          </button>
-        )}
-      </header>
+      <DashboardTitle
+        title="پیشخوان"
+        meta={roleLabel}
+        action={
+          onNewProject ? (
+            <button
+              type="button"
+              onClick={() => onNewProject()}
+              className="shrink-0 h-10 px-4 rounded-xl bg-raised hover:bg-hover text-ink border border-line-strong font-medium text-sm transition-colors flex items-center gap-1.5 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <Plus className="w-4 h-4" />
+              پروژه جدید
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* عددهای امروز در یک خط */}
       <FigureLine items={figures} ariaLabel="عددهای امروز" className="-mt-1" />
@@ -535,14 +529,33 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
 
           <div className="px-5 pb-3">
             {visibleQueue.length === 0 ? (
-              <div className="flex items-center gap-3 py-5">
-                <CheckCircle2 className="w-5 h-5 text-ink-3 shrink-0" />
-                <p className="text-sm text-ink-2">
-                  {actionQueue.length === 0 ? 'کار فوری‌ای نیست' : 'در این دسته موردی نیست'}
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3 py-6">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-ink-3 shrink-0" />
+                  <p className="text-sm text-ink-2">
+                    {actionQueue.length === 0 ? 'همه‌چیز مرتب است؛ کار فوری‌ای در صف نیست.' : 'در این دسته موردی نیست.'}
+                  </p>
+                </div>
+                {filter !== 'ALL' ? (
+                  <button
+                    type="button"
+                    onClick={() => setFilter('ALL')}
+                    className="h-9 px-3 rounded-xl border border-line bg-raised hover:bg-hover text-xs font-medium text-ink transition-colors cursor-pointer"
+                  >
+                    نمایش همه
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('planner')}
+                    className="h-9 px-3 rounded-xl border border-line bg-raised hover:bg-hover text-xs font-medium text-ink transition-colors cursor-pointer"
+                  >
+                    مشاهده تقویم
+                  </button>
+                )}
               </div>
             ) : (
-              <ul className="divide-y divide-line">{visibleQueue.map(renderRow)}</ul>
+              <ul className="divide-y divide-line cv-auto">{visibleQueue.map(renderRow)}</ul>
             )}
 
             {laterBookings.length > 0 && (filter === 'ALL' || filter === 'PLAN') && (

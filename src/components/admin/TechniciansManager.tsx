@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { toPersianDigits, toEnglishDigits } from '../../utils/jalali';
 import { SupabaseSyncService } from '../../utils/supabase';
-import { PageHeader } from '../ui/PageHeader';
+import { DashboardTitle } from '../ui/DashboardTitle';
 import { Button } from '../ui/Button';
 import { OverflowMenu } from '../ui/OverflowMenu';
 import { Avatar } from '../ui/Avatar';
@@ -439,18 +439,21 @@ export const TechniciansManager: React.FC<Props> = ({
   return (
     <div className="space-y-5 pb-10">
       {/* Page Header */}
-      <PageHeader
+      <DashboardTitle
         title="پرسنل و اکیپ‌ها"
-        subtitle={readOnly ? 'فقط مشاهده — تغییر پرسنل و اکیپ‌ها با مدیر QC است' : undefined}
-        actions={
-          readOnly ? undefined : <Button
-            variant="primary"
-            size="sm"
-            onClick={handleOpenAdd}
-            icon={<UserPlus className="w-4 h-4" />}
-          >
-            عضو جدید
-          </Button>
+        showDate={false}
+        meta={readOnly ? 'فقط مشاهده — تغییر پرسنل و اکیپ‌ها با مدیر QC است' : `${toPersianDigits(users.length)} عضو · ${toPersianDigits(effectiveTeams.length)} اکیپ`}
+        action={
+          readOnly ? undefined : (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleOpenAdd}
+              icon={<UserPlus className="w-4 h-4" />}
+            >
+              عضو جدید
+            </Button>
+          )
         }
       />
 

@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { getUpcomingDays, toPersianDigits, localDateKey, formatJalali } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
-import { PageHeader } from '../ui/PageHeader';
+import { DashboardTitle } from '../ui/DashboardTitle';
 import { OverflowMenu } from '../ui/OverflowMenu';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -354,12 +354,13 @@ export const MonthPlanner: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-200">
+    <div className="space-y-5">
       {/* سربرگ: یک خط — سه حالت نمایش، جابه‌جایی روزها، منوی ⋯ و یک دکمه‌ی اصلی */}
-      <PageHeader
+      <DashboardTitle
         title="تقویم نصب"
-        subtitle={rangeLabel}
-        actions={
+        showDate={false}
+        meta={rangeLabel}
+        action={
           <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl
               options={[
@@ -583,7 +584,7 @@ export const MonthPlanner: React.FC<Props> = ({
             {/* سرستون روزهای خط سیر */}
             <div className="grid grid-cols-6 border-b border-line bg-canvas text-xs font-semibold">
               <div className="p-3 text-ink-2 flex items-center justify-center border-l border-line">
-                اکیپ‌های 2 گانه نصب
+                اکیپ‌های نصب
               </div>
               {displayedDays.map((d) => (
                 <div

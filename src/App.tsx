@@ -3257,6 +3257,7 @@ export const App: React.FC = () => {
                     lettersCount={collectReferralLetters(isCoordinator ? viewProjects : projects, isCoordinator ? viewTickets : tickets).length}
                     renderTicketsLetters={() => (
                       <TicketsLettersHub
+                        embedded
                         projects={isCoordinator ? viewProjects : projects}
                         tickets={isCoordinator ? viewTickets : tickets}
                         users={usersWithTeams}

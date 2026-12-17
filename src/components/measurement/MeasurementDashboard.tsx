@@ -149,64 +149,59 @@ export const MeasurementDashboard: React.FC<Props> = ({
 
       {/* Main List */}
       <div className="space-y-3">
-        <h3 className="text-base font-semibold text-ink flex items-center gap-2 px-1">
-          {viewTab === 'PENDING' ? (
-            <>
-              <Clock className="w-4 h-4 text-ink-3" />
-              <span>پروژه‌های نیازمند اندازه‌گیری و تایید بستر ({toPersianDigits(pendingVisits.length)})</span>
-            </>
-          ) : (
-            <>
-              <CheckCircle2 className="w-4 h-4 text-ink-3" />
-              <span>پروژه‌های اندازه‌گیری‌شده و دارای تاییدیه بستر ({toPersianDigits(completedVisits.length)})</span>
-            </>
-          )}
-        </h3>
-
         {(viewTab === 'PENDING' ? pendingVisits : completedVisits).length === 0 ? (
-          <div className="bg-surface rounded-2xl p-8 text-center border border-line text-xs text-ink-2">
-            {viewTab === 'PENDING'
-              ? 'تمامی پروژه‌ها اندازه‌گیری و تایید شده‌اند. موردی در صف انتظار نیست.'
-              : 'هنوز سابقه‌ای از متراژهای تاییدشده ثبت نشده است.'}
+          <div className="bg-surface rounded-2xl p-10 text-center border border-dashed border-line space-y-2">
+            {viewTab === 'PENDING' ? (
+              <CheckCircle2 className="w-8 h-8 text-ink-3 mx-auto" />
+            ) : (
+              <Clock className="w-8 h-8 text-ink-3 mx-auto" />
+            )}
+            <p className="text-sm text-ink-2">
+              {viewTab === 'PENDING'
+                ? 'تمامی پروژه‌ها اندازه‌گیری و تایید شده‌اند. موردی در صف انتظار نیست.'
+                : 'هنوز سابقه‌ای از متراژهای تاییدشده ثبت نشده است.'}
+            </p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3 cv-auto">
             {(viewTab === 'PENDING' ? pendingVisits : completedVisits).map((proj) => {
               const isSelected = selectedProjectId === proj.id;
 
               return (
                 <div
                   key={proj.id}
-                  className={`bg-surface rounded-2xl p-5 border transition space-y-4 ${
-                    isSelected ? 'border-brand ring-1 ring-brand/30' : 'border-line'
+                  className={`bg-surface rounded-2xl p-5 border transition-colors space-y-4 ${
+                    isSelected ? 'border-brand ring-1 ring-brand/30' : 'border-line hover:border-line-strong'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-black bg-canvas text-brand-ink border border-line-strong px-2 py-0.5 rounded">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-semibold bg-raised text-ink-2 border border-line px-2 py-0.5 rounded-lg">
                           {proj.code}
                         </span>
                         {proj.isForceMajeure && (
-                          <span className="text-[12px] bg-rose-500/20 text-rose-300 font-bold px-2 py-0.5 rounded border border-rose-500/30">
-                            فورس‌ماژور                          </span>
+                          <span className="text-xs bg-rose-500/15 text-rose-300 font-semibold px-2 py-0.5 rounded-lg border border-rose-500/30">
+                            فورس‌ماژور
+                          </span>
                         )}
-                        <h4 className="text-sm font-black text-ink">{proj.title}</h4>
+                        <h4 className="text-[15px] font-semibold text-ink">{proj.title}</h4>
                       </div>
-                      <p className="text-xs text-ink-2 mt-1 flex items-center gap-1.5">
-                        <span className="font-bold text-ink">{proj.customerName}</span>
-                        <span>•</span>
-                        <MapPin className="w-3.5 h-3.5 text-brand-ink" />
+                      <p className="text-xs text-ink-2 mt-1.5 flex items-center gap-1.5 flex-wrap">
+                        <span className="font-medium text-ink">{proj.customerName}</span>
+                        <span className="text-ink-3">·</span>
+                        <MapPin className="w-3.5 h-3.5 text-ink-3 shrink-0" />
                         <span>{proj.address}</span>
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                       {proj.customerPhone && (
                         <a
                           href={`tel:${proj.customerPhone}`}
-                          className="p-2 rounded-xl bg-raised text-brand-ink hover:bg-hover border border-line"
+                          className="size-10 rounded-xl bg-raised text-ink-2 hover:text-ink hover:bg-hover border border-line flex items-center justify-center transition-colors"
                           title="تماس"
+                          aria-label={`تماس با ${proj.customerName}`}
                         >
                           <Phone className="w-4 h-4" />
                         </a>
@@ -214,7 +209,7 @@ export const MeasurementDashboard: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setNavigateProject(proj)}
-                        className="p-2 rounded-xl bg-raised text-brand-ink hover:bg-hover border border-line cursor-pointer"
+                        className="size-10 rounded-xl bg-raised text-ink-2 hover:text-ink hover:bg-hover border border-line flex items-center justify-center transition-colors cursor-pointer"
                         title="مسیریابی"
                         aria-label="مسیریابی"
                       >
@@ -224,10 +219,10 @@ export const MeasurementDashboard: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => onViewProposal(proj)}
-                          className="px-3 py-1.5 rounded-xl bg-raised text-xs font-bold text-brand-ink hover:bg-hover border border-line flex items-center gap-1 cursor-pointer"
+                          className="h-10 px-3 rounded-xl bg-raised text-xs font-medium text-ink hover:bg-hover border border-line flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>پروپوزال فروش</span>
+                          <FileText className="w-3.5 h-3.5 text-ink-3" />
+                          <span>پروپوزال</span>
                         </button>
                       )}
                     </div>

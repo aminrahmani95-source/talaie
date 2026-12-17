@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Portal } from '../ui/Portal';
+import { DashboardTitle } from '../ui/DashboardTitle';
+import { TabBar } from '../ui/TabBar';
 import { formatProductCounts, projectProductCounts } from '../../utils/productCounts';
 import { Project, Ticket, User } from '../../types';
 import {
@@ -224,69 +226,43 @@ export const WarehouseDesk: React.FC<Props> = ({
   useEscapeKey(() => setSelectedTicket(null), Boolean(selectedTicket));
 
   return (
-    <div className={embedded ? 'space-y-4' : 'space-y-6'}>
-      {/* Top Banner */}
+    <div className={embedded ? 'space-y-4' : 'space-y-5'}>
+      {/* سربرگ یکپارچه انبار */}
       {!embedded && (
-      <div className="bg-surface rounded-2xl p-5 border border-line flex flex-col @min-[900px]:flex-row items-start @min-[900px]:items-center justify-between gap-4 shadow-sm">
-        <div>
-          <h2 className="text-lg sm:text-xl font-black text-ink flex items-center gap-2">
-            <span>میز کار انبار مرکزی و لجستیک گالری طلایی</span>
-            <span className="text-xs font-bold bg-brand/15 text-brand-ink border border-brand/30 px-2.5 py-0.5 rounded-full">
-              مسئول انبار: {getDisplayName(currentUser.name)}
-            </span>
-          </h2>
-          <p className="text-xs text-ink-2 mt-1.5 leading-relaxed">
-            مدیریت ورود فیزیکی کالا به انبار (مرجع انحصاری گیت تحویل فنی)، بسته‌بندی بارهای مأموریت‌های آتی و پاسخ فوری به تیکت‌های کسری کارگاه
-          </p>
-        </div>
-
-        {/* Tab Toggle Navigation */}
-        <div className="flex items-center gap-1.5 bg-canvas p-1.5 rounded-xl border border-line w-full lg:w-auto overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('GOODS_RECEIPT')}
-            className={`flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-black transition cursor-pointer whitespace-nowrap ${
-              activeTab === 'GOODS_RECEIPT'
-                ? 'bg-brand text-on-brand shadow-md'
-                : 'text-ink-2 hover:text-ink'
-            }`}
-          >
-            <ArrowDownToLine className="w-4 h-4" />
-            <span>پیگیری ورود کالا و گیت انبار ({toPersianDigits(incomingGoodsProjects.length)})</span>
-            {pendingReceiptCount > 0 && (
-              <span className="text-[11px] px-1.5 py-0.2 rounded-full bg-amber-500 text-on-brand font-mono font-bold">
-                {pendingReceiptCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('PACKING')}
-            className={`flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-black transition cursor-pointer whitespace-nowrap ${
-              activeTab === 'PACKING'
-                ? 'bg-brand text-on-brand shadow-md'
-                : 'text-ink-2 hover:text-ink'
-            }`}
-          >
-            <Package className="w-4 h-4" />
-            <span>بسته‌بندی بارهای فردا ({toPersianDigits(upcomingDispatchProjects.length)})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('TICKETS')}
-            className={`flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-black transition cursor-pointer whitespace-nowrap ${
-              activeTab === 'TICKETS'
-                ? 'bg-brand text-on-brand shadow-md'
-                : 'text-ink-2 hover:text-ink'
-            }`}
-          >
-            <AlertTriangle className="w-4 h-4" />
-            <span>تیکت‌های فوری کسری ({toPersianDigits(warehouseTickets.length)})</span>
-          </button>
-        </div>
-      </div>
+        <>
+          <DashboardTitle
+            title="انبار و لجستیک"
+            meta={`مسئول انبار: ${getDisplayName(currentUser.name)}`}
+          />
+          <TabBar<'GOODS_RECEIPT' | 'PACKING' | 'TICKETS'>
+            ariaLabel="بخش‌های انبار"
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              {
+                id: 'GOODS_RECEIPT',
+                label: 'ورود کالا',
+                icon: <ArrowDownToLine className="w-4 h-4" />,
+                count: pendingReceiptCount || undefined,
+                tone: 'brand',
+              },
+              {
+                id: 'PACKING',
+                label: 'بسته‌بندی بارها',
+                icon: <Package className="w-4 h-4" />,
+                count: upcomingDispatchProjects.length || undefined,
+                tone: 'neutral',
+              },
+              {
+                id: 'TICKETS',
+                label: 'تیکت‌های کسری',
+                icon: <AlertTriangle className="w-4 h-4" />,
+                count: warehouseTickets.length || undefined,
+                tone: 'danger',
+              },
+            ]}
+          />
+        </>
       )}
 
       {/* ===================== TAB 1: INCOMING GOODS & TECHNICAL HANDOVER GATE ===================== */}

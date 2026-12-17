@@ -174,10 +174,10 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
         )}
         {teams.length > 1 && (
           <select
-            aria-label="اکیپ"
+            aria-label="فیلتر اکیپ"
             value={team}
             onChange={(e) => setTeam(e.target.value)}
-            className="hidden @min-[860px]:block h-11 w-40 px-2 rounded-xl border border-line bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand shrink-0"
+            className="h-11 @min-[860px]:w-44 px-3 rounded-xl border border-line bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand shrink-0"
           >
             <option value="ALL">همه‌ی اکیپ‌ها</option>
             {teams.map(([id, n]) => (
@@ -217,7 +217,7 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
       ) : (
         <>
           {/* کامپیوتر: جدول با ستون‌های جدا */}
-          <div className="hidden @min-[720px]:block rounded-xl border border-line bg-surface overflow-hidden">
+          <div className="hidden @min-[720px]:block rounded-2xl border border-line bg-surface overflow-hidden cv-auto">
             <table className="w-full text-[13px]">
               <thead>
                 <tr className="text-ink-3 text-xs border-b border-line">
@@ -265,7 +265,7 @@ export const ProjectsBoard: React.FC<ProjectsBoardProps> = ({ projects, tickets,
           </div>
 
           {/* گوشی: فهرست ساده */}
-          <ul className="@min-[720px]:hidden rounded-xl border border-line bg-surface divide-y divide-line overflow-hidden">
+          <ul className="@min-[720px]:hidden rounded-2xl border border-line bg-surface divide-y divide-line overflow-hidden cv-auto">
             {list.map(({ p, f }) => {
               const b = badgeOf(p, f);
               const target: 'issues' | 'qc' | undefined = f.stuck || f.openTickets > 0 ? 'issues' : f.awaitingQc || f.qcRejected ? 'qc' : undefined;

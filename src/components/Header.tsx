@@ -90,7 +90,7 @@ export const Header: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onOpenFailedOperations}
-                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-rose-500/15 text-rose-300 border border-rose-500/40 rounded-lg text-xs font-bold transition-colors hover:bg-rose-500/25 cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-rose-500/15 text-rose-300 border border-rose-500/35 rounded-xl text-xs font-semibold transition-colors hover:bg-rose-500/25 cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                 title={`${failedQueueCount} عملیات ناموفق — کلیک جهت بررسی`}
                 aria-label={`${failedQueueCount} عملیات همگام‌سازی ناموفق`}
               >
@@ -99,7 +99,7 @@ export const Header: React.FC<Props> = ({
               </button>
             ) : isOfflineMode ? (
               <div
-                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-bold"
+                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold"
                 title="سامانه در حالت آفلاین کار می‌کند"
               >
                 <CloudOff className="w-3.5 h-3.5 text-amber-400" />
@@ -108,7 +108,7 @@ export const Header: React.FC<Props> = ({
             ) : isSyncing ? (
               <div
                 role="status"
-                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-raised text-ink-2 border border-line rounded-lg text-xs font-bold"
+                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-raised text-ink-2 border border-line rounded-xl text-xs font-medium"
                 title="در حال دریافت اطلاعات از سرور"
               >
                 <Cloud className="w-3.5 h-3.5 text-brand-ink animate-pulse" />
@@ -118,7 +118,7 @@ export const Header: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onOpenPendingOperations}
-                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-bold tabular-nums cursor-pointer hover:bg-amber-500/20 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold tabular-nums cursor-pointer hover:bg-amber-500/20 transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 title={`${pendingQueueCount} تغییر محلی در صف همگام‌سازی — کلیک جهت بررسی و ارسال`}
                 aria-label={`${pendingQueueCount} تغییر محلی در صف همگام‌سازی`}
               >
@@ -129,7 +129,7 @@ export const Header: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onOpenPendingOperations}
-                className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] text-ink-3 rounded-lg text-xs hover:bg-raised hover:text-ink-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] text-ink-3 rounded-xl text-xs hover:bg-raised hover:text-ink-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 title="سامانه همگام با سرور ابری است — کلیک جهت بررسی وضعیت همگام‌سازی و لاگ‌های صف"
                 aria-label="سامانه همگام با سرور ابری است"
               >

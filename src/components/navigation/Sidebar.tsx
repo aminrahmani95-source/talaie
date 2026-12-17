@@ -76,11 +76,11 @@ export const Sidebar: React.FC<Props> = ({ activeTab, onSelectTab, userRole, cur
 
       {currentUser && (
         <div className="mt-4 flex items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-2.5">
-          <span className="w-9 h-9 rounded-full bg-brand text-on-brand flex items-center justify-center text-[13px] font-black shrink-0">
+          <span className="size-9 rounded-full bg-brand/15 text-brand-ink border border-brand/30 flex items-center justify-center text-[13px] font-semibold shrink-0">
             {getDisplayName(currentUser.name).trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('‌')}
           </span>
           <span className="min-w-0">
-            <span className="block text-[13px] font-bold text-ink truncate">{getDisplayName(currentUser.name)}</span>
+            <span className="block text-[13px] font-semibold text-ink truncate">{getDisplayName(currentUser.name)}</span>
             <span className="block text-[11.5px] text-ink-3 truncate">{getUserRoleLabel(currentUser.role)}</span>
           </span>
         </div>

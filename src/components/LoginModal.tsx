@@ -79,7 +79,7 @@ export const LoginModal: React.FC<Props> = ({
   };
 
   const containerClasses = isStandalone
-    ? 'min-h-screen w-full flex items-center justify-center bg-canvas p-4 relative overflow-hidden'
+    ? 'min-h-dvh w-full flex items-center justify-center bg-canvas p-4 relative overflow-hidden'
     : 'fixed inset-0 z-50 flex justify-center items-start bg-black/80 backdrop-blur-xs p-4 overflow-y-auto';
 
   return (

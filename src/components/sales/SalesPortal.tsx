@@ -49,7 +49,7 @@ import {
   getSalesDayStatus,
   MAX_JOB_DAYS,
 } from '../../utils/salesCapacity';
-import { getUpcomingDays } from '../../utils/jalali';
+import { getUpcomingDays, toPersianDigits } from '../../utils/jalali';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 interface Props {
@@ -547,7 +547,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
       {/* سربرگ: نام صفحه، تاریخ و ظرفیت روزانه؛ زیرش عددها در یک خط */}
       <DashboardTitle
         title="فروش و ظرفیت نصب"
-        meta={jobsMode ? `سقف روزانه ${capacity.maxJobsPerDay} نصب` : `ظرفیت روزانه ${capacity.dailyTotal} لت`}
+        meta={jobsMode ? `سقف روزانه ${toPersianDigits(capacity.maxJobsPerDay)} نصب` : `ظرفیت روزانه ${toPersianDigits(capacity.dailyTotal)} لت`}
       />
 
       <FigureLine
@@ -556,16 +556,16 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
         items={[
           {
             key: 'open',
-            value: salesKpi.myOpen,
+            value: toPersianDigits(salesKpi.myOpen),
             label: currentUser.role === 'SALES_REP' ? 'رزرو من منتظر برنامه' : 'رزرو منتظر برنامه',
             muted: salesKpi.myOpen === 0,
             onClick: () => setActiveTab('all-bookings'),
           },
-          { key: 'converted', value: salesKpi.myConverted, label: 'منتقل‌شده به نصب', muted: salesKpi.myConverted === 0 },
-          { key: 'free', value: `${salesKpi.free7} از ${salesKpi.total7} ${unit}`, label: 'آزاد در ۷ روز آینده', onClick: () => setActiveTab('calendar') },
+          { key: 'converted', value: toPersianDigits(salesKpi.myConverted), label: 'منتقل‌شده به نصب', muted: salesKpi.myConverted === 0 },
+          { key: 'free', value: `${toPersianDigits(salesKpi.free7)} از ${toPersianDigits(salesKpi.total7)} ${unit}`, label: 'آزاد در ۷ روز آینده', onClick: () => setActiveTab('calendar') },
           {
             key: 'full',
-            value: salesKpi.fullDays,
+            value: toPersianDigits(salesKpi.fullDays),
             label: 'روز پر در ۳۰ روز آینده',
             muted: salesKpi.fullDays === 0,
             onClick: () => {

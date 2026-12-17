@@ -38,7 +38,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const isCurrentlyLoading = loading ?? isLoading;
     // Base styles: minimum 44px touch target, flex layout, focus ring
     const baseClasses =
-      'relative inline-flex items-center justify-center font-bold select-none transition-all duration-150 rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-canvas active:scale-[0.99] cursor-pointer tracking-tight';
+      'relative inline-flex items-center justify-center font-semibold select-none transition-colors duration-150 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 focus-visible:ring-offset-canvas active:scale-[0.99] cursor-pointer';
 
     // Touch-friendly sizes with min-h-[44px] accessibility standard
     const sizeClasses = {

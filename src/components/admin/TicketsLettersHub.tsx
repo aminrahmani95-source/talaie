@@ -5,6 +5,7 @@ import { collectReferralLetters } from '../../utils/referralLetters';
 import { ReferralLettersList } from '../common/ReferralLettersList';
 import { TicketCenter } from './TicketCenter';
 import { TabBar } from '../ui/TabBar';
+import { DashboardTitle } from '../ui/DashboardTitle';
 
 type View = 'letters' | 'tickets';
 
@@ -18,17 +19,26 @@ export const TicketsLettersHub: React.FC<{
   users: User[];
   currentUser: User | null;
   readOnly?: boolean;
+  /** وقتی داخل تب «پروژه‌ها» نمایش داده می‌شود، سربرگ تکراری نشان نمی‌دهد */
+  embedded?: boolean;
   onUpdateTicket: (t: Ticket) => void;
   onOpenProject: (p: Project) => void;
   onStartService?: (projectId: string) => void;
   onNavigateTab?: (tab: any) => void;
-}> = ({ projects, tickets, users, currentUser, readOnly, onUpdateTicket, onOpenProject, onStartService, onNavigateTab }) => {
+}> = ({ projects, tickets, users, currentUser, readOnly, embedded = false, onUpdateTicket, onOpenProject, onStartService, onNavigateTab }) => {
   const [view, setView] = useState<View>('letters');
   const letters = useMemo(() => collectReferralLetters(projects, tickets), [projects, tickets]);
   const openTickets = tickets.filter((t) => t.status === 'OPEN').length;
 
   return (
-    <div className="space-y-3">
+    <div className={embedded ? 'space-y-3' : 'space-y-5'}>
+      {!embedded && (
+        <DashboardTitle
+          title="تیکت‌ها و نامه‌ها"
+          showDate={false}
+          meta="نامه‌های ارجاع به کارفرما و پیگیری تیکت‌ها"
+        />
+      )}
       <TabBar<View>
         ariaLabel="تیکت‌ها و نامه‌ها"
         value={view}
