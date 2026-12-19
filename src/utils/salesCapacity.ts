@@ -852,7 +852,8 @@ export function canSendProjectToBooking(
   project: Pick<Project, 'status' | 'returnedToBookingId'>
 ): boolean {
   if (project.status === 'COMPLETED') return false;
-  if (project.returnedToBookingId) return false;
+  // فقط پروژه‌ای که هم لغو شده و هم قبلاً به رزرو منتقل شده دیگر نمایش داده نمی‌شود
+  if (project.status === 'CANCELLED' && project.returnedToBookingId) return false;
   return true;
 }
 

@@ -1071,7 +1071,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
         </div>
       )}
 
-      {!restricted && !readOnlyReason && onReturnToBooking && project.status !== 'COMPLETED' && !project.returnedToBookingId && (
+      {!restricted && !readOnlyReason && onReturnToBooking && project.status !== 'COMPLETED' && !(project.status === 'CANCELLED' && project.returnedToBookingId) && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 space-y-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2 font-bold text-sm text-amber-800 dark:text-amber-300">

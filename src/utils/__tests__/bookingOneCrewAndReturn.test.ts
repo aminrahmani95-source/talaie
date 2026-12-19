@@ -95,6 +95,7 @@ describe('returning a scheduled job to sales bookings', () => {
   it('canSendProjectToBooking allows manually created or CANCELLED projects, but blocks COMPLETED or already-returned ones', async () => {
     const mod = await import('../salesCapacity');
     expect(mod.canSendProjectToBooking({ status: 'SCHEDULED' })).toBe(true);
+    expect(mod.canSendProjectToBooking({ status: 'SCHEDULED', returnedToBookingId: 'book-stale' })).toBe(true);
     expect(mod.canSendProjectToBooking({ status: 'CANCELLED' })).toBe(true);
     expect(mod.canSendProjectToBooking({ status: 'PAUSED' })).toBe(true);
     expect(mod.canSendProjectToBooking({ status: 'CANCELLED', returnedToBookingId: 'book-1' })).toBe(false);
