@@ -1,11 +1,65 @@
 import React, { useState, useEffect } from 'react';
 import { Project, User, SystemSettings, ProjectStatus, MaterialRequest, Ticket } from '../../types';
 import { ProjectCard, type ProjectSyncBadgeState } from './ProjectCard';
-import { Calendar, Activity } from 'lucide-react';
+import { Calendar, Activity, Layers, AlertTriangle, CheckCircle2, PauseCircle, AlertOctagon, X } from 'lucide-react';
 import { FigureLine } from '../ui/FigureLine';
 import { DashboardTitle } from '../ui/DashboardTitle';
-import { getUpcomingDays, toPersianDigits } from '../../utils/jalali';
-import { isProjectScheduledOnDate } from '../../utils/multiDay';
+import { getUpcomingDays, toPersianDigits, localDateKey, getDayInfoFromDateKey } from '../../utils/jalali';
+import {
+  isProjectScheduledOnDate,
+  isProjectMultiDay,
+  getProjectScheduleDays,
+  getCalendarDayDiff,
+  scheduleDayLabel,
+} from '../../utils/multiDay';
+
+/**
+ * Returns the YYYY-MM-DD date of the forgotten open session/start/schedule
+ * if a project is still EN_ROUTE or IN_PROGRESS from a previous calendar day.
+ */
+export function getStaleOpenProjectDate(project: Project, todayKey: string): string | null {
+  if (!todayKey) return null;
+  if (project.status !== 'IN_PROGRESS' && project.status !== 'EN_ROUTE') return null;
+
+  const sessions = project.workSessions || [];
+  const openSession = [...sessions].reverse().find((s) => !s.endedAt && s.date);
+  if (openSession?.date) {
+    const normalized = openSession.date.replace(/\//g, '-').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(normalized) && normalized < todayKey) {
+      return normalized;
+    }
+    if (normalized >= todayKey) return null;
+  }
+
+  if (project.startedAt) {
+    const startedDate = localDateKey(new Date(project.startedAt));
+    if (startedDate && startedDate < todayKey) {
+      return startedDate;
+    }
+    if (startedDate >= todayKey) return null;
+  }
+
+  if (project.scheduledDate) {
+    const lastDay =
+      project.endDate && project.endDate > project.scheduledDate
+        ? project.endDate
+        : project.scheduledDate;
+    const normalized = lastDay.replace(/\//g, '-').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(normalized) && normalized < todayKey) {
+      return normalized;
+    }
+  }
+
+  return null;
+}
+
+function formatStaleDateLabel(dateKey: string): string {
+  const info = getDayInfoFromDateKey(dateKey);
+  if (info) {
+    return `${info.persianDayName} ${toPersianDigits(info.persianDayNum)} ${info.persianMonthName}`;
+  }
+  return toPersianDigits(scheduleDayLabel(dateKey));
+}
 
 interface Props {
   currentUser: User;
@@ -85,6 +139,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
 
   const [selectedDateKey, setSelectedDateKey] = useState<string>(defaultDayKey);
   const [viewScope, setViewScope] = useState<'MY_JOBS' | 'ALL_DAY_JOBS'>('MY_JOBS');
+  const [staleModalProject, setStaleModalProject] = useState<Project | null>(null);
 
   useEffect(() => {
     const updateDays = () => {
@@ -115,56 +170,130 @@ export const TechnicianDashboard: React.FC<Props> = ({
     };
   }, [settings.visibilityWindowDays, projects, currentUser.id, currentUser.teamId]);
 
-  // PRIORITY JOBS: In-Flight, Stuck, Paused, or QC Rejected that need immediate attention
-  const openProjects = activeProjects.filter((p) => {
+  // TODAY KEY
+  const todayKey = visibleDays.find((d) => d.isToday)?.dateKey || localDateKey();
+
+  // Helper: unresolved defects / QC rejected
+  const hasUrgentIssue = (p: Project) =>
+    p.status === 'STUCK' ||
+    p.qcStatus === 'REJECTED' ||
+    Boolean(p.qcDefects && p.qcDefects.some((d) => d.status !== 'RESOLVED' && d.status !== 'VERIFIED'));
+
+  // 1) کارهای فوری / فعال امروز (در مسیر، در حال نصب، متوقف، رد QC، ایراد باز)
+  const activeTodayProjects = activeProjects.filter((p) => {
     if (!isProjectAssignedToMe(p)) return false;
     const isEnRouteOrInProgress = p.status === 'EN_ROUTE' || p.status === 'IN_PROGRESS';
-    const isStuck = p.status === 'STUCK';
-    const isPaused = p.status === 'PAUSED';
-    const isQcRejected = p.qcStatus === 'REJECTED';
-    const hasUnresolvedDefects = Boolean(
-      p.qcDefects && p.qcDefects.some((d) => d.status !== 'RESOLVED' && d.status !== 'VERIFIED')
-    );
-    return isEnRouteOrInProgress || isStuck || isPaused || isQcRejected || hasUnresolvedDefects;
+    return isEnRouteOrInProgress || hasUrgentIssue(p);
   });
 
-  // فقط وقتی چیزی واقعاً گیر دارد (توقف، رد QC، ایراد باز) بخش بالا قرمز و چشمک‌زن می‌شود؛
-  // کار عادی در جریان نباید مثل هشدار به نظر برسد.
-  const needsAttention = openProjects.some(
-    (p) =>
-      p.status === 'STUCK' ||
-      p.qcStatus === 'REJECTED' ||
-      Boolean(p.qcDefects && p.qcDefects.some((d) => d.status !== 'RESOLVED' && d.status !== 'VERIFIED'))
-  );
+  // 2) ادامه کارهای چندروزه (نیمه‌کاره / PAUSED)
+  const pausedMultiDayProjects = activeProjects.filter((p) => {
+    if (!isProjectAssignedToMe(p)) return false;
+    if (hasUrgentIssue(p)) return false;
+    return p.status === 'PAUSED';
+  });
 
-  // OPEN PROJECT IDS for deduplication so no job ever appears twice!
-  const openProjectIds = new Set(openProjects.map((p) => p.id));
+  const openProjectIds = new Set([
+    ...activeTodayProjects.map((p) => p.id),
+    ...pausedMultiDayProjects.map((p) => p.id),
+  ]);
+
+  // 3) کارهای عقب‌افتاده (شروع‌نشده از روزهای قبل تا ۱۴ روز گذشته — بدون قفل کردن کار جدید امروز)
+  const overdueScheduledProjects = activeProjects.filter((p) => {
+    if (!isProjectAssignedToMe(p)) return false;
+    if (openProjectIds.has(p.id)) return false;
+    if (p.status !== 'SCHEDULED') return false;
+    const days = getProjectScheduleDays(p);
+    const lastDay = days.length > 0 ? days[days.length - 1] : p.scheduledDate;
+    if (!lastDay) return false;
+    const normalized = lastDay.replace(/\//g, '-').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return false;
+    const diff = getCalendarDayDiff(normalized, todayKey);
+    return diff > 0 && diff <= 14;
+  });
+
+  const topListedIds = new Set([
+    ...openProjectIds,
+    ...overdueScheduledProjects.map((p) => p.id),
+  ]);
+
+  // کارهای باز فراموش‌شده از روزهای قبل (برای قفل الزامی پیش از شروع پروژه جدید)
+  const staleOpenEntries = activeTodayProjects
+    .map((p) => ({ project: p, staleDate: getStaleOpenProjectDate(p, todayKey) }))
+    .filter((entry): entry is { project: Project; staleDate: string } => Boolean(entry.staleDate));
+  const primaryStaleJob = staleOpenEntries[0]?.project;
+  const staleDateByProjectId = new Map(staleOpenEntries.map((e) => [e.project.id, e.staleDate]));
+
+  // فقط وقتی چیزی واقعاً گیر دارد (توقف، رد QC، ایراد باز) بخش بالا قرمز می‌شود؛
+  const needsAttention = activeTodayProjects.some(hasUrgentIssue);
+
   // a job this crew is already driving to / working on (used to warn before starting another one)
   const busyProjects = activeProjects.filter(
     (p) => isProjectAssignedToMe(p) && (p.status === 'IN_PROGRESS' || p.status === 'EN_ROUTE')
   );
 
   // TODAY'S JOBS (for greeting summary)
-  const todayKey = visibleDays.find((d) => d.isToday)?.dateKey;
   const todayProjectsCount = todayKey
     ? activeProjects.filter(
         (p) => isProjectScheduledOnDate(p, todayKey) && isProjectAssignedToMe(p)
       ).length
     : 0;
 
-  // SCHEDULED JOBS for selected date (strictly excluding open projects already displayed above)
+  // SCHEDULED JOBS for selected date (strictly excluding projects already displayed in top sections)
   const filteredScheduledProjects = activeProjects.filter((p) => {
     if (!isProjectScheduledOnDate(p, selectedDateKey)) return false;
-    // DEDUPLICATION: if already shown in priority open projects, skip here!
-    if (openProjectIds.has(p.id)) return false;
+    if (topListedIds.has(p.id)) return false;
     if (isLead && viewScope === 'ALL_DAY_JOBS') return true;
     return isProjectAssignedToMe(p);
   });
 
+  const openProjectsCount = activeTodayProjects.length + pausedMultiDayProjects.length;
   const selectedDayInfo = visibleDays.find((d) => d.dateKey === selectedDateKey);
   const weekCount = activeProjects.filter(
     (p) => isProjectAssignedToMe(p) && visibleDays.some((d) => isProjectScheduledOnDate(p, d.dateKey))
   ).length;
+
+  const staleModalDate = staleModalProject ? staleDateByProjectId.get(staleModalProject.id) : null;
+
+  const renderProjectCard = (
+    proj: Project,
+    options: {
+      key: string;
+      viewDateKey?: string;
+      isOverdue?: boolean;
+      staleDateLabel?: string;
+    }
+  ) => (
+    <ProjectCard
+      key={options.key}
+      project={proj}
+      currentUser={currentUser}
+      onViewProposal={onViewProposal}
+      onOpenToolChecklist={onOpenToolChecklist}
+      onOpenTicketModal={onOpenTicketModal}
+      onOpenCompletionModal={onOpenCompletionModal}
+      onOpenDailyLogModal={onOpenDailyLogModal}
+      onUpdateStatus={onUpdateStatus}
+      onSavePreInstallPhotosAndStart={onSavePreInstallPhotosAndStart}
+      onOpenCertificate={onOpenCertificate}
+      onReportStuck={onReportStuck}
+      onConfirmTransfer={onConfirmTransfer}
+      materialRequests={materialRequests}
+      onOpenMaterialModal={onOpenMaterialModal}
+      onResolveDefect={onResolveDefect}
+      tickets={tickets}
+      users={users}
+      isTransitioning={inFlightTransitions?.has(proj.id)}
+      syncState={projectSyncStates?.get(proj.id)}
+      onRetrySync={onRetryProjectSync}
+      busyWith={busyProjects.find((b) => b.id !== proj.id)}
+      viewDateKey={options.viewDateKey}
+      isOverdue={options.isOverdue}
+      staleDateLabel={options.staleDateLabel}
+      staleBlockingJob={primaryStaleJob}
+      onBlockedByStaleJob={(staleJob) => setStaleModalProject(staleJob)}
+    />
+  );
 
   return (
     <div className="space-y-4 max-w-xl mx-auto pb-12">
@@ -205,17 +334,17 @@ export const TechnicianDashboard: React.FC<Props> = ({
           { key: 'today', value: toPersianDigits(todayProjectsCount), label: 'مأموریت امروز', muted: todayProjectsCount === 0 },
           {
             key: 'open',
-            value: toPersianDigits(openProjects.length),
+            value: toPersianDigits(openProjectsCount),
             label: needsAttention ? 'نیاز به پیگیری' : 'کار در جریان',
             bad: needsAttention,
-            muted: openProjects.length === 0,
+            muted: openProjectsCount === 0,
           },
           { key: 'week', value: toPersianDigits(weekCount), label: `کار در ${toPersianDigits(visibleDays.length)} روز آینده`, muted: weekCount === 0 },
         ]}
       />
 
-      {/* PRIORITY JOBS: Open, in-flight, stuck, or QC-rejected jobs (Show FIRST) */}
-      {openProjects.length > 0 && (
+      {/* 1) کارهای فوری / فعال امروز */}
+      {activeTodayProjects.length > 0 && (
         <section
           className={`space-y-3 sm:bg-surface sm:p-4 sm:rounded-[20px] sm:border ${
             needsAttention ? 'sm:border-rose-500/40' : 'sm:border-line'
@@ -232,42 +361,91 @@ export const TechnicianDashboard: React.FC<Props> = ({
                   className={`relative inline-flex rounded-full h-2 w-2 ${needsAttention ? 'bg-rose-500' : 'bg-emerald-500'}`}
                 ></span>
               </span>
-              <span className="text-base font-semibold">{needsAttention ? 'نیاز به پیگیری' : 'کار در جریان'}</span>
+              <span className="text-base font-semibold">
+                {needsAttention ? 'نیاز به پیگیری و کارهای فعال' : 'کارهای فوری / فعال امروز'}
+              </span>
             </div>
-            {openProjects.length > 1 && (
+            {activeTodayProjects.length > 1 && (
               <span className="text-xs bg-raised text-ink px-2 py-0.5 rounded font-bold tabular-nums">
-                {toPersianDigits(openProjects.length)}
+                {toPersianDigits(activeTodayProjects.length)}
               </span>
             )}
           </div>
 
+          {staleOpenEntries.length > 0 && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+              <div className="flex items-center gap-2 font-bold">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>
+                  {toPersianDigits(staleOpenEntries.length)} کار از روزهای قبل هنوز باز مانده است. پیش از شروع کار جدید باید تکلیف آن را مشخص کنید.
+                </span>
+              </div>
+              {primaryStaleJob && (
+                <button
+                  type="button"
+                  onClick={() => setStaleModalProject(primaryStaleJob)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer shrink-0"
+                >
+                  تعیین تکلیف
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="space-y-3">
-            {openProjects.map((proj) => (
-              <ProjectCard
-                key={`open-${proj.id}`}
-                project={proj}
-                currentUser={currentUser}
-                onViewProposal={onViewProposal}
-                onOpenToolChecklist={onOpenToolChecklist}
-                onOpenTicketModal={onOpenTicketModal}
-                onOpenCompletionModal={onOpenCompletionModal}
-                onOpenDailyLogModal={onOpenDailyLogModal}
-                onUpdateStatus={onUpdateStatus}
-                onSavePreInstallPhotosAndStart={onSavePreInstallPhotosAndStart}
-                onOpenCertificate={onOpenCertificate}
-                onReportStuck={onReportStuck}
-                onConfirmTransfer={onConfirmTransfer}
-                materialRequests={materialRequests}
-                onOpenMaterialModal={onOpenMaterialModal}
-                onResolveDefect={onResolveDefect}
-                tickets={tickets}
-                users={users}
-                isTransitioning={inFlightTransitions?.has(proj.id)}
-                syncState={projectSyncStates?.get(proj.id)}
-                onRetrySync={onRetryProjectSync}
-                busyWith={busyProjects.find((b) => b.id !== proj.id)}
-              />
-            ))}
+            {activeTodayProjects.map((proj) => {
+              const staleDate = staleDateByProjectId.get(proj.id);
+              return renderProjectCard(proj, {
+                key: `active-${proj.id}`,
+                staleDateLabel: staleDate ? formatStaleDateLabel(staleDate) : undefined,
+              });
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 2) ادامه کارهای چندروزه (نیمه‌کاره / PAUSED) */}
+      {pausedMultiDayProjects.length > 0 && (
+        <section className="space-y-3 sm:bg-surface sm:p-4 sm:rounded-[20px] sm:border sm:border-indigo-500/35">
+          <div className="flex items-center justify-between px-1">
+            <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-300">
+              <Layers className="w-4 h-4 shrink-0" />
+              <span className="text-base font-semibold">ادامه کارهای چندروزه (نیمه‌کاره)</span>
+            </div>
+            <span className="text-xs bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded font-bold tabular-nums">
+              {toPersianDigits(pausedMultiDayProjects.length)}
+            </span>
+          </div>
+          <div className="space-y-3">
+            {pausedMultiDayProjects.map((proj) =>
+              renderProjectCard(proj, {
+                key: `paused-${proj.id}`,
+                viewDateKey: todayKey,
+              })
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* 3) کارهای عقب‌افتاده (شروع‌نشده از روزهای قبل) */}
+      {overdueScheduledProjects.length > 0 && (
+        <section className="space-y-3 sm:bg-surface sm:p-4 sm:rounded-[20px] sm:border sm:border-amber-500/35">
+          <div className="flex items-center justify-between px-1">
+            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span className="text-base font-semibold">کارهای عقب‌افتاده (شروع‌نشده از روزهای قبل)</span>
+            </div>
+            <span className="text-xs bg-amber-500/15 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded font-bold tabular-nums">
+              {toPersianDigits(overdueScheduledProjects.length)}
+            </span>
+          </div>
+          <div className="space-y-3">
+            {overdueScheduledProjects.map((proj) =>
+              renderProjectCard(proj, {
+                key: `overdue-${proj.id}`,
+                isOverdue: true,
+              })
+            )}
           </div>
         </section>
       )}
@@ -288,11 +466,13 @@ export const TechnicianDashboard: React.FC<Props> = ({
         >
           {visibleDays.map((day) => {
             const isSelected = day.dateKey === selectedDateKey;
-            const count = activeProjects.filter(
+            const dayProjects = activeProjects.filter(
               (p) =>
                 isProjectScheduledOnDate(p, day.dateKey) &&
                 (viewScope === 'ALL_DAY_JOBS' && isLead ? true : isProjectAssignedToMe(p))
-            ).length;
+            );
+            const count = dayProjects.length;
+            const hasMultiDay = dayProjects.some((p) => isProjectMultiDay(p));
 
             return (
               <button
@@ -315,14 +495,23 @@ export const TechnicianDashboard: React.FC<Props> = ({
                 <span className="text-[12px] opacity-75">{day.persianMonthName}</span>
 
                 {count > 0 && (
-                  <span
-                    className={`mt-1 text-[12px] px-1.5 py-0.2 rounded font-bold tabular-nums ${
-                      isSelected
-                        ? 'bg-brand text-on-brand'
-                        : 'bg-raised text-brand-ink border border-brand/30'
-                    }`}
-                  >
-                    {toPersianDigits(count)}
+                  <span className="mt-1 inline-flex items-center gap-1">
+                    {hasMultiDay && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-teal-500 shrink-0"
+                        title="دارای پروژه چندروزه"
+                        aria-label="دارای پروژه چندروزه"
+                      />
+                    )}
+                    <span
+                      className={`text-[12px] px-1.5 py-0.2 rounded font-bold tabular-nums ${
+                        isSelected
+                          ? 'bg-brand text-on-brand'
+                          : 'bg-raised text-brand-ink border border-brand/30'
+                      }`}
+                    >
+                      {toPersianDigits(count)}
+                    </span>
                   </span>
                 )}
               </button>
@@ -348,39 +537,105 @@ export const TechnicianDashboard: React.FC<Props> = ({
 
         {filteredScheduledProjects.length === 0 ? (
           <div className="bg-surface rounded-2xl px-5 py-8 text-center border border-dashed border-line text-sm text-ink-2">
-            {openProjects.length > 0 && selectedDateKey === todayKey
+            {openProjectsCount > 0 && selectedDateKey === todayKey
               ? 'کار امروز شما در بخش بالا نمایش داده شده است.'
               : 'برای این روز مأموریتی ثبت نشده است.'}
           </div>
         ) : (
-          filteredScheduledProjects.map((proj) => (
-            <ProjectCard
-              key={proj.id}
-              project={proj}
-              currentUser={currentUser}
-              onViewProposal={onViewProposal}
-              onOpenToolChecklist={onOpenToolChecklist}
-              onOpenTicketModal={onOpenTicketModal}
-              onOpenCompletionModal={onOpenCompletionModal}
-              onOpenDailyLogModal={onOpenDailyLogModal}
-              onUpdateStatus={onUpdateStatus}
-              onSavePreInstallPhotosAndStart={onSavePreInstallPhotosAndStart}
-              onOpenCertificate={onOpenCertificate}
-              onReportStuck={onReportStuck}
-              onConfirmTransfer={onConfirmTransfer}
-              materialRequests={materialRequests}
-              onOpenMaterialModal={onOpenMaterialModal}
-              onResolveDefect={onResolveDefect}
-              tickets={tickets}
-              users={users}
-              isTransitioning={inFlightTransitions?.has(proj.id)}
-              syncState={projectSyncStates?.get(proj.id)}
-              onRetrySync={onRetryProjectSync}
-              busyWith={busyProjects.find((b) => b.id !== proj.id)}
-            />
-          ))
+          filteredScheduledProjects.map((proj) =>
+            renderProjectCard(proj, {
+              key: proj.id,
+              viewDateKey: selectedDateKey,
+            })
+          )
         )}
       </div>
+
+      {/* پنجره الزامی تعیین تکلیف پروژه باز فراموش‌شده از روز قبل */}
+      {staleModalProject && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تعیین تکلیف کار فراموش‌شده"
+        >
+          <div className="w-full sm:max-w-md bg-surface rounded-t-2xl sm:rounded-2xl border border-amber-500/40 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-base font-bold text-ink">
+                    ابتدا تکلیف کار روز قبل را مشخص کنید
+                  </h3>
+                  <p className="text-xs text-ink-2 leading-relaxed">
+                    پروژه <span className="font-bold text-ink">«{staleModalProject.customerName || staleModalProject.title}»</span> ({staleModalProject.code})
+                    {staleModalDate ? ` از ${formatStaleDateLabel(staleModalDate)}` : ''} هنوز در وضعیت{' '}
+                    <span className="font-bold text-amber-700 dark:text-amber-300">
+                      {staleModalProject.status === 'EN_ROUTE' ? 'در مسیر' : 'در حال نصب'}
+                    </span>{' '}
+                    مانده است. برای شروع کار جدید یکی از گزینه‌های زیر را انتخاب کنید:
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStaleModalProject(null)}
+                aria-label="بستن"
+                className="p-1.5 rounded-lg text-ink-3 hover:text-ink hover:bg-raised cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = staleModalProject;
+                  setStaleModalProject(null);
+                  onOpenCompletionModal(target);
+                }}
+                className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>تمام شد (ثبت اتمام و ارسال به QC)</span>
+              </button>
+
+              {onOpenDailyLogModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = staleModalProject;
+                    setStaleModalProject(null);
+                    onOpenDailyLogModal(target);
+                  }}
+                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <PauseCircle className="w-4 h-4 shrink-0" />
+                  <span>هنوز تمام نشده / ادامه دارد (ثبت گزارش و توقف موقت)</span>
+                </button>
+              )}
+
+              {onReportStuck && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = staleModalProject;
+                    setStaleModalProject(null);
+                    onReportStuck(target);
+                  }}
+                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-rose-600/15 hover:bg-rose-600/25 text-rose-700 dark:text-rose-300 border border-rose-500/40 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <AlertOctagon className="w-4 h-4 shrink-0" />
+                  <span>متوقف شد / مشکل خورد</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -29,7 +29,15 @@ import {
 import { toPersianDigits, localDateKey, getDayInfoFromDateKey } from '../../utils/jalali';
 import { ActiveJobTimer } from '../ActiveJobTimer';
 import { StatusPill } from '../ui/StatusPill';
-import { getMultiDayProgress, nextScheduleDayAfter, hasCustomScheduleDays, isProjectScheduledOnDate } from '../../utils/multiDay';
+import {
+  getMultiDayProgress,
+  isProjectMultiDay,
+  getProjectScheduleDays,
+  scheduleDayLabel,
+  nextScheduleDayAfter,
+  hasCustomScheduleDays,
+  isProjectScheduledOnDate,
+} from '../../utils/multiDay';
 import { calculateActivityProgress } from '../../utils/planProgress';
 import { getLatestTeamTransfer, isPendingTransferAcknowledgment, hasPendingTransfer } from '../../utils/teamTransfer';
 import { PreInstallPhotoModal } from './PreInstallPhotoModal';
@@ -72,6 +80,16 @@ interface Props {
   onRetrySync?: (projectId: string) => Promise<void> | void;
   /** another job of this person that is already en route / in progress */
   busyWith?: Project;
+  /** تاریخ روزی که این کارت برای آن نمایش داده می‌شود (برای محاسبه دقیق روز X از Y) */
+  viewDateKey?: string;
+  /** اگر پروژه برنامه‌ریزی‌شده از روزهای گذشته مانده و شروع نشده */
+  isOverdue?: boolean;
+  /** برچسب تاریخ آخرین فعالیت برای کارهای باز فراموش‌شده از روز قبل */
+  staleDateLabel?: string;
+  /** پروژه باز فراموش‌شده از روز قبل که مانع شروع پروژه جدید است */
+  staleBlockingJob?: Project;
+  /** باز کردن پنجره تعیین تکلیف پروژه فراموش‌شده از روز قبل */
+  onBlockedByStaleJob?: (staleJob: Project) => void;
 }
 
 export const ProjectCard: React.FC<Props> = ({
@@ -96,6 +114,11 @@ export const ProjectCard: React.FC<Props> = ({
   syncState,
   onRetrySync,
   busyWith,
+  viewDateKey,
+  isOverdue = false,
+  staleDateLabel,
+  staleBlockingJob,
+  onBlockedByStaleJob,
 }) => {
   const [isRetryingSync, setIsRetryingSync] = useState(false);
   // مراحل کار (حرکت، شروع، پایان، اتمام) فقط با سرپرست همین پروژه است؛ بقیه‌ی نفرات تیکت و کسری ثبت می‌کنند
@@ -124,12 +147,29 @@ export const ProjectCard: React.FC<Props> = ({
   const isPaused = project.status === 'PAUSED';
   const isRejected = project.qcStatus === 'REJECTED';
 
-  const multiDayProgress = getMultiDayProgress(project);
+  const isMultiDay = isProjectMultiDay(project);
+  const multiDayProgress = getMultiDayProgress(project, viewDateKey);
+  const scheduleDaysList = useMemo(
+    () => (isMultiDay ? getProjectScheduleDays(project) : []),
+    [isMultiDay, project.scheduledDate, project.endDate, project.scheduledDays]
+  );
   const todayYmd = localDateKey();
 
   // One tap used to start a mission planned for another day, or a second job while
   // the first was still open. Ask first in those two cases; a normal start is still one tap.
   const handleStartTravel = () => {
+    // گیت الزامی: اگر پروژه بازِ فراموش‌شده از روزهای قبل وجود دارد، تا تکلیف آن مشخص نشود کار جدید شروع نمی‌شود
+    if (staleBlockingJob && staleBlockingJob.id !== project.id) {
+      if (onBlockedByStaleJob) {
+        onBlockedByStaleJob(staleBlockingJob);
+      } else {
+        triggerToast(
+          'warning',
+          `ابتدا تکلیف کار «${staleBlockingJob.customerName || staleBlockingJob.code}» از روز قبل را مشخص کنید.`
+        );
+      }
+      return;
+    }
     // همان گیت سرور: بدون تأیید ورود کالا به انبار، حرکت ثبت نمی‌شود (قبلاً خطای سرور بعد از کلیک می‌آمد)
     if (isScheduled && !isHandoverGatePassed(project)) {
       triggerToast('warning', 'کالای این کار هنوز در انبار تأیید نشده؛ با انبار یا مدیر هماهنگ کنید.');
@@ -198,10 +238,18 @@ export const ProjectCard: React.FC<Props> = ({
   return (
     <div
       className={`bg-surface rounded-[18px] p-4 sm:p-5 relative transition-all duration-150 space-y-3.5 border shadow-xs ${
-        isInProgress
+        staleDateLabel
+          ? 'border-amber-500/70 border-s-4 border-s-amber-500 ring-1 ring-amber-500/20'
+          : isInProgress
           ? 'border-brand ring-1 ring-brand/30'
           : isStuck
           ? 'border-rose-500/60 ring-1 ring-rose-500/20'
+          : isPaused && isMultiDay
+          ? 'border-line border-s-4 border-s-indigo-500 hover:border-line-strong'
+          : isMultiDay
+          ? 'border-line border-s-4 border-s-teal-500 hover:border-line-strong'
+          : isOverdue
+          ? 'border-amber-500/40 border-s-4 border-s-amber-500 hover:border-amber-500/60'
           : 'border-line hover:border-line-strong'
       }`}
     >
@@ -212,8 +260,21 @@ export const ProjectCard: React.FC<Props> = ({
             {project.code}
           </span>
           {multiDayProgress && (
-            <span className="text-xs bg-brand/15 text-brand-soft border border-brand/30 font-bold px-2 py-0.5 rounded">
-              {multiDayProgress.badgeText}
+            <span className="inline-flex items-center gap-1 text-xs bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/35 font-bold px-2 py-0.5 rounded">
+              <Layers className="w-3 h-3 shrink-0" />
+              <span>پروژه چندروزه · {multiDayProgress.badgeText}</span>
+            </span>
+          )}
+          {staleDateLabel && (
+            <span className="inline-flex items-center gap-1 text-xs bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/40 font-bold px-2 py-0.5 rounded">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              <span>فراموش‌شده از {staleDateLabel}</span>
+            </span>
+          )}
+          {isOverdue && !staleDateLabel && (
+            <span className="inline-flex items-center gap-1 text-xs bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 font-bold px-2 py-0.5 rounded">
+              <Clock className="w-3 h-3 shrink-0" />
+              <span>عقب‌افتاده</span>
             </span>
           )}
           {project.isForceMajeure && (
@@ -252,6 +313,19 @@ export const ProjectCard: React.FC<Props> = ({
           />
         </div>
       </div>
+
+      {/* Multi-day schedule days summary */}
+      {isMultiDay && scheduleDaysList.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] bg-teal-500/10 text-teal-800 dark:text-teal-200 border border-teal-500/25 rounded-xl px-2.5 py-1.5">
+          <Layers className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+          <span className="font-bold">روزهای اجرا:</span>
+          <span>
+            {scheduleDaysList
+              .map((d) => toPersianDigits(scheduleDayLabel(d)))
+              .join('، ')}
+          </span>
+        </div>
+      )}
 
       {/* Sync Warning Banner when Outbox items for this project need attention */}
       {syncState && syncState.state !== 'SYNCING' && (

@@ -995,6 +995,78 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
       </div>
       )}
 
+      {!restricted && !readOnlyReason && project.status !== 'COMPLETED' && project.status !== 'CANCELLED' && (
+        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-4 space-y-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 font-bold text-sm text-emerald-700 dark:text-emerald-300">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>بستن دستی و ارسال به QC</span>
+            </div>
+            <p className="text-xs text-ink-2 leading-relaxed">
+              اگر سرپرست فراموش کرده پایان کار را ثبت کند، از اینجا می‌توانید پروژه را دستی ببندید. شیفت‌های باز خودکار بسته می‌شوند و تاریخ پایان ثبت می‌شود.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              icon={<Check className="w-4 h-4" />}
+              disabled={busy}
+              onClick={() => {
+                const nowIso = new Date().toISOString();
+                const closedSessions = (project.workSessions || []).map((s) =>
+                  s.endedAt ? s : { ...s, endedAt: nowIso }
+                );
+                const patch: Record<string, unknown> = {
+                  status: 'COMPLETED',
+                  qcStatus: 'PENDING',
+                  completedAt: project.completedAt || nowIso,
+                  ...(project.workSessions && project.workSessions.length > 0
+                    ? { workSessions: closedSessions }
+                    : {}),
+                };
+                void run(
+                  patch,
+                  'پروژه به‌صورت دستی بسته شد و به صف کنترل کیفی (QC) ارسال شد.',
+                  reasonTrim || 'بستن دستی پروژه توسط مدیر و ارسال به QC'
+                );
+              }}
+            >
+              بستن دستی و ارسال به QC
+            </Button>
+            {currentUser.role === 'QC_MANAGER' && (
+              <Button
+                variant="secondary"
+                icon={<ShieldCheck className="w-4 h-4" />}
+                disabled={busy}
+                onClick={() => {
+                  const nowIso = new Date().toISOString();
+                  const closedSessions = (project.workSessions || []).map((s) =>
+                    s.endedAt ? s : { ...s, endedAt: nowIso }
+                  );
+                  const patch: Record<string, unknown> = {
+                    status: 'COMPLETED',
+                    qcStatus: 'APPROVED',
+                    completedAt: project.completedAt || nowIso,
+                    qcReviewedAt: nowIso,
+                    qcReviewedBy: currentUser.id,
+                    ...(project.workSessions && project.workSessions.length > 0
+                      ? { workSessions: closedSessions }
+                      : {}),
+                  };
+                  void run(
+                    patch,
+                    'پروژه به‌صورت دستی بسته شد و تأیید QC ثبت گردید.',
+                    reasonTrim || 'بستن دستی و تأیید QC توسط مدیر QC'
+                  );
+                }}
+              >
+                بستن دستی و تأیید QC
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {!restricted && (
       <details className={sectionCls}>
         <summary className="cursor-pointer font-bold text-sm select-none">تغییر دستی وضعیت (پیشرفته)</summary>
