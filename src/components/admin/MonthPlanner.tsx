@@ -95,20 +95,86 @@ interface Props {
   onReturnToBooking?: (project: Project) => Promise<void> | void;
 }
 
-/** رنگ خط کنار کارت و متن وضعیت در تقویم: رنگ فقط معنی دارد */
-function planCardTone(p: Project): { color: string; label: string; bad: boolean } {
-  if (p.status === 'STUCK') return { color: '#E0705F', label: 'متوقف', bad: true };
-  if (p.status === 'IN_PROGRESS') return { color: '#D9A441', label: 'در حال نصب', bad: false };
-  if (p.status === 'EN_ROUTE') return { color: '#D9A441', label: 'در مسیر', bad: false };
-  if (p.status === 'PAUSED') return { color: '#D9A441', label: 'نیمه‌کاره', bad: false };
-  if (p.status === 'COMPLETED') {
-    if (p.qcStatus === 'APPROVED') return { color: '#6FC29A', label: 'تمام و تأییدشده', bad: false };
-    if (p.qcStatus === 'REJECTED') return { color: '#E0705F', label: 'رد در QC', bad: true };
-    return { color: '#C9A45C', label: 'منتظر QC', bad: false };
+/** رنگ خط کنار کارت و نشان وضعیت در تقویم: هر وضعیت رنگ مشخص و متمایز دارد */
+function planCardTone(p: Project): { color: string; label: string; bad: boolean; pillClass: string } {
+  if (p.status === 'STUCK') {
+    return {
+      color: '#E05545',
+      label: 'متوقف',
+      bad: true,
+      pillClass: 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/35',
+    };
   }
-  if (p.status === 'MEASUREMENT_PENDING') return { color: '#8F897B', label: 'منتظر اندازه‌گیری', bad: false };
-  if (p.status === 'CANCELLED') return { color: '#8F897B', label: 'لغوشده', bad: false };
-  return { color: '#7FA8D6', label: 'برنامه‌ریزی‌شده', bad: false };
+  if (p.status === 'IN_PROGRESS') {
+    return {
+      color: '#D97706',
+      label: 'در حال نصب',
+      bad: false,
+      pillClass: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35',
+    };
+  }
+  if (p.status === 'EN_ROUTE') {
+    return {
+      color: '#0284C7',
+      label: 'در مسیر',
+      bad: false,
+      pillClass: 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-500/35',
+    };
+  }
+  if (p.status === 'PAUSED') {
+    return {
+      color: '#6366F1',
+      label: 'نیمه‌کاره',
+      bad: false,
+      pillClass: 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border border-indigo-500/35',
+    };
+  }
+  if (p.status === 'COMPLETED') {
+    if (p.qcStatus === 'APPROVED') {
+      return {
+        color: '#10B981',
+        label: 'تمام و تأییدشده',
+        bad: false,
+        pillClass: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35',
+      };
+    }
+    if (p.qcStatus === 'REJECTED') {
+      return {
+        color: '#E05545',
+        label: 'رد در QC',
+        bad: true,
+        pillClass: 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/35',
+      };
+    }
+    return {
+      color: '#CA8A04',
+      label: 'منتظر QC',
+      bad: false,
+      pillClass: 'bg-yellow-500/15 text-yellow-800 dark:text-yellow-300 border border-yellow-500/35',
+    };
+  }
+  if (p.status === 'MEASUREMENT_PENDING') {
+    return {
+      color: '#8F897B',
+      label: 'منتظر اندازه‌گیری',
+      bad: false,
+      pillClass: 'bg-raised text-ink-3 border border-line',
+    };
+  }
+  if (p.status === 'CANCELLED') {
+    return {
+      color: '#8F897B',
+      label: 'لغوشده',
+      bad: false,
+      pillClass: 'bg-raised text-ink-3 border border-line',
+    };
+  }
+  return {
+    color: '#64748B',
+    label: 'برنامه‌ریزی‌شده',
+    bad: false,
+    pillClass: 'bg-slate-500/12 text-slate-700 dark:text-slate-300 border border-slate-500/30',
+  };
 }
 
 export const MonthPlanner: React.FC<Props> = ({
@@ -858,7 +924,7 @@ export const MonthPlanner: React.FC<Props> = ({
                       <div
                         key={proj.id}
                         style={{ '--k': tone.color } as React.CSSProperties}
-                        className="relative rounded-lg border border-line bg-sunken hover:border-line-strong transition-colors ps-3 pe-1.5 py-2 before:absolute before:start-0 before:top-2.5 before:bottom-2.5 before:w-[3px] before:rounded-full before:bg-[var(--k)]"
+                        className="relative rounded-lg border border-line bg-sunken hover:border-line-strong transition-colors ps-3.5 pe-1.5 py-2 before:absolute before:start-0 before:top-2 before:bottom-2 before:w-1 before:rounded-full before:bg-[var(--k)]"
                       >
                         <div className="flex items-start gap-1">
                           {/* کل کارت پرونده را باز می‌کند */}
@@ -870,9 +936,15 @@ export const MonthPlanner: React.FC<Props> = ({
                           >
                             <div className="text-[13px] font-medium text-ink line-clamp-1">{proj.title}</div>
                             <div className="text-xs text-ink-3 mt-0.5 line-clamp-1">{meta.join(' · ')}</div>
-                            <div className="text-xs mt-1 flex items-center gap-x-1.5 gap-y-1 flex-wrap">
-                              <span className={tone.bad ? 'text-rose-700 dark:text-[#EE8C7E]' : 'text-ink-2'}>{tone.label}</span>
-                              {proj.isForceMajeure && <span className="text-rose-700 dark:text-[#EE8C7E]">· فورس‌ماژور</span>}
+                            <div className="text-[11px] mt-1.5 flex items-center gap-1.5 flex-wrap">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-bold leading-4 ${tone.pillClass}`}>
+                                {tone.label}
+                              </span>
+                              {proj.isForceMajeure && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-[#EE8C7E] border border-rose-500/35 font-bold leading-4">
+                                  فورس‌ماژور
+                                </span>
+                              )}
                               <WarehouseStageBadge project={proj} size="xs" withPrefix />
                             </div>
                             {proj.specialTools && proj.specialTools.length > 0 && (
