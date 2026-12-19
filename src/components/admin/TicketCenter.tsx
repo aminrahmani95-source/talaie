@@ -76,9 +76,22 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
   const [referralUrgent, setReferralUrgent] = useState<boolean>(true);
   const [referralError, setReferralError] = useState<string>('');
 
+  // Referral to Sales states (separate from warehouse & client letter)
+  const [salesReferringTicketId, setSalesReferringTicketId] = useState<string | null>(null);
+  const [salesPickedIds, setSalesPickedIds] = useState<string[]>([]);
+  const [salesReferralNote, setSalesReferralNote] = useState<string>('');
+  const [salesReferralError, setSalesReferralError] = useState<string>('');
+
   // Extract warehouse personnel
   const warehouseUsers = useMemo(() => {
     return (users || []).filter((u) => u.role === 'WAREHOUSE' && u.active !== false);
+  }, [users]);
+
+  // Extract active sales reps
+  const salesUsers = useMemo(() => {
+    return (users || [])
+      .filter((u) => u.role === 'SALES_REP' && u.active !== false)
+      .sort((a, b) => a.name.localeCompare(b.name, 'fa'));
   }, [users]);
 
   // Compute SLA Metrics
@@ -196,11 +209,71 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
 
   const handleStartReferral = (ticket: Ticket) => {
     setReferringTicketId(ticket.id);
+    setSalesReferringTicketId(null);
     setResolvingId(null);
     setReferralError('');
     setReferralTargetUserId(ticket.assignedUserId || warehouseUsers[0]?.id || '');
     setReferralNoteText(ticket.referralNote || '');
     setReferralUrgent(ticket.isBlocking ?? true);
+  };
+
+  const handleStartSalesReferral = (ticket: Ticket) => {
+    setSalesReferringTicketId(ticket.id);
+    setReferringTicketId(null);
+    setResolvingId(null);
+    setSalesReferralError('');
+    const existingIds = ticket.salesReferral?.salesRepIds || [];
+    if (existingIds.length > 0) {
+      setSalesPickedIds(existingIds);
+    } else {
+      const proj = projects.find((p) => p.id === ticket.projectId);
+      const matched = proj?.salesRepName
+        ? salesUsers.find((u) => u.name.trim() === proj.salesRepName?.trim())
+        : undefined;
+      setSalesPickedIds(matched ? [matched.id] : []);
+    }
+    setSalesReferralNote(ticket.salesReferral?.note || '');
+  };
+
+  const handleConfirmSalesReferral = (ticket: Ticket) => {
+    if (salesPickedIds.length === 0) {
+      setSalesReferralError('لطفاً حداقل یک کارشناس فروش را انتخاب کنید.');
+      return;
+    }
+    const senderName = currentUser ? getDisplayName(currentUser.name) : 'مدیریت و هماهنگی';
+    const nowIso = new Date().toISOString();
+    const chosen = salesUsers.filter((u) => salesPickedIds.includes(u.id));
+    const names = chosen.map((u) => getDisplayName(u.name));
+    const note = salesReferralNote.trim();
+
+    const updated: Ticket = {
+      ...ticket,
+      salesReferral: {
+        salesRepIds: chosen.map((u) => u.id),
+        salesRepNames: names,
+        note,
+        at: nowIso,
+        byUserId: currentUser?.id,
+        byUserName: senderName,
+      },
+      actionHistory: [
+        ...(ticket.actionHistory || []),
+        {
+          id: `act-${Date.now()}`,
+          timestamp: nowIso,
+          action: 'REFERRED_TO_SALES',
+          byUserId: currentUser?.id || 'coord-mgr',
+          byUserName: senderName,
+          note: `ارجاع به فروش (${names.join('، ')})${note ? `: ${note}` : ''}`,
+        },
+      ],
+    };
+
+    onUpdateTicket(updated);
+    setSalesReferringTicketId(null);
+    setSalesPickedIds([]);
+    setSalesReferralNote('');
+    setSalesReferralError('');
   };
 
   const handleConfirmReferral = (ticket: Ticket) => {
@@ -482,6 +555,30 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                   </div>
                 )}
 
+                {/* ارجاع جداگانه به فروش (مستقل از انبار و نامه‌ی کارفرما) */}
+                {t.salesReferral && (
+                  <div className="rounded-md bg-amber-500/10 border border-amber-500/35 p-2.5 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                        <Send className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          ارجاع به فروش
+                          {t.salesReferral.salesRepNames.length > 0
+                            ? `: ${t.salesReferral.salesRepNames.join('، ')}`
+                            : ''}
+                        </span>
+                      </span>
+                    </div>
+                    {t.salesReferral.note && <p className="text-ink-2">{t.salesReferral.note}</p>}
+                    {(t.salesReferral.byUserName || t.salesReferral.at) && (
+                      <p className="text-[11px] text-ink-3">
+                        {t.salesReferral.byUserName ? `ارجاع: ${t.salesReferral.byUserName}` : ''}
+                        {t.salesReferral.at ? ` · ${formatJalaliDateTime(t.salesReferral.at)}` : ''}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Action History / Resolution Details */}
                 {t.status === 'RESOLVED' && (
                   <div className="bg-sunken rounded-md p-3 border border-brand/30 text-xs text-ink space-y-1">
@@ -525,8 +622,91 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                 {/* Action Form for Open Tickets */}
                 {!readOnly && t.status === 'OPEN' && (
                   <div className="pt-2 border-t border-line space-y-2">
-                    {/* If this ticket is being referred */}
-                    {referringTicketId === t.id ? (
+                    {/* If this ticket is being referred to sales */}
+                    {salesReferringTicketId === t.id ? (
+                      <div className="bg-amber-500/5 border border-amber-500/35 rounded-lg p-3.5 space-y-3">
+                        <div className="flex items-center justify-between text-amber-800 dark:text-amber-300 font-bold text-xs pb-1 border-b border-amber-500/20">
+                          <span className="flex items-center gap-1.5">
+                            <Send className="w-4 h-4 shrink-0" />
+                            <span>ارجاع به کارشناس فروش جهت اطلاع‌رسانی و پیگیری با کارفرما</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSalesReferringTicketId(null)}
+                            className="text-ink-2 hover:text-ink"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-[12px] font-bold text-ink block">
+                            انتخاب کارشناس فروش: *
+                          </span>
+                          {salesUsers.length === 0 ? (
+                            <p className="text-xs text-ink-3">کارشناس فروش فعالی یافت نشد.</p>
+                          ) : (
+                            <div className="flex flex-wrap gap-2">
+                              {salesUsers.map((u) => {
+                                const selected = salesPickedIds.includes(u.id);
+                                return (
+                                  <button
+                                    key={u.id}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() => {
+                                      setSalesPickedIds((prev) =>
+                                        selected ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                                      );
+                                      if (salesReferralError) setSalesReferralError('');
+                                    }}
+                                    className={`min-h-[36px] px-3 rounded-full text-xs font-bold border cursor-pointer ${
+                                      selected
+                                        ? 'bg-amber-600 text-white border-amber-600'
+                                        : 'bg-canvas border-line text-ink-2 hover:bg-raised'
+                                    }`}
+                                  >
+                                    {getDisplayName(u.name)}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[12px] font-bold text-ink block">
+                            توضیح برای کارشناس فروش (اختیاری):
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={salesReferralNote}
+                            onChange={(e) => setSalesReferralNote(e.target.value)}
+                            placeholder="مثال: لطفاً درباره تغییر رنگ یا هماهنگی با کارفرما اطلاع‌رسانی کنید..."
+                            className="w-full text-xs p-2.5 rounded-md border border-line bg-canvas text-ink focus:border-amber-500/50 focus:outline-none"
+                          />
+                        </div>
+
+                        {salesReferralError && (
+                          <p className="text-[12px] text-rose-400 font-bold">{salesReferralError}</p>
+                        )}
+
+                        <div className="flex items-center gap-2 pt-1">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            icon={<Send className="w-3.5 h-3.5" />}
+                            onClick={() => handleConfirmSalesReferral(t)}
+                            className="flex-1"
+                          >
+                            ثبت ارجاع به فروش
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => setSalesReferringTicketId(null)}>
+                            انصراف
+                          </Button>
+                        </div>
+                      </div>
+                    ) : referringTicketId === t.id ? (
                       <div className="bg-sunken border border-line-strong rounded-lg p-3.5 space-y-3">
                         <div className="flex items-center justify-between text-ink-2 font-bold text-xs pb-1 border-b border-line">
                           <span className="flex items-center gap-1.5">
@@ -658,6 +838,11 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                               label: t.assignedRole === 'WAREHOUSE' ? 'ویرایش ارجاع به انبار' : 'ارجاع به انبار و لجستیک',
                               icon: <Truck className="w-4 h-4" />,
                               onClick: () => handleStartReferral(t),
+                            },
+                            {
+                              label: t.salesReferral ? 'ویرایش ارجاع به فروش' : 'ارجاع به فروش',
+                              icon: <Send className="w-4 h-4" />,
+                              onClick: () => handleStartSalesReferral(t),
                             },
                             {
                               label: 'ارجاع به کارفرما (نامه‌ی رسمی PDF)',

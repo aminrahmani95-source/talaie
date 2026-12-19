@@ -783,8 +783,19 @@ export interface Ticket {
   actionHistory?: TicketActionLog[];
   /** ارجاع به کارفرما با نامه‌ی رسمی (مشکل بر عهده‌ی کارفرماست؛ تیکت با همین ارجاع بسته می‌شود) */
   clientReferral?: ClientReferralRecord;
+  /** ارجاع جداگانه به کارشناس فروش جهت اطلاع‌رسانی و پیگیری با کارفرما (بدون تغییر کارتابل انبار) */
+  salesReferral?: TicketSalesReferral;
   /** SALES_FEEDBACK: بازخورد یا ایراد کارفرما که کارشناس فروش بعد از تحویل ثبت کرده */
   source?: 'FIELD' | 'SALES_FEEDBACK';
+}
+
+export interface TicketSalesReferral {
+  salesRepIds: string[];
+  salesRepNames: string[];
+  note: string;
+  at: string;
+  byUserId?: string;
+  byUserName?: string;
 }
 
 export interface ProjectSalesShare {

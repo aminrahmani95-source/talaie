@@ -48,19 +48,34 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
     [bookings, currentUser.id]
   );
 
+  const salesReferredProjectIds = useMemo(
+    () =>
+      new Set(
+        tickets
+          .filter((t) => t.salesReferral?.salesRepIds?.includes(currentUser.id))
+          .map((t) => t.projectId)
+      ),
+    [tickets, currentUser.id]
+  );
+
   const mine = useMemo(
     () =>
       projects
-        .filter((p) => p.status !== 'CANCELLED' && isProjectForSalesRep(p, currentUser, bookingProjectIds))
+        .filter(
+          (p) =>
+            p.status !== 'CANCELLED' &&
+            (isProjectForSalesRep(p, currentUser, bookingProjectIds) || salesReferredProjectIds.has(p.id))
+        )
         .map((p) => {
           const detail = buildProjectDetail(p, { tickets, materialRequests, users, audience: 'SALES' });
           const share = (p.salesShares || []).find((s) => s.userId === currentUser.id);
+          const hasReferredTicket = salesReferredProjectIds.has(p.id);
           const done = p.status === 'COMPLETED' && p.qcStatus === 'APPROVED';
           const attention = detail.openItems.filter((o) => o.tone === 'bad' || o.tone === 'warn').length;
-          return { p, detail, share, done, attention };
+          return { p, detail, share, hasReferredTicket, done, attention };
         })
         .sort((a, b) => b.attention - a.attention || (b.p.updatedAt || '').localeCompare(a.p.updatedAt || '')),
-    [projects, tickets, materialRequests, users, currentUser, bookingProjectIds]
+    [projects, tickets, materialRequests, users, currentUser, bookingProjectIds, salesReferredProjectIds]
   );
 
   const shown = mine.filter((x) => {
@@ -156,7 +171,7 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
         />
       ) : (
         <div className="grid gap-2 sm:grid-cols-2">
-          {shown.map(({ p, detail, share, done, attention }) => {
+          {shown.map(({ p, detail, share, hasReferredTicket, done, attention }) => {
             const top = detail.openItems[0];
             return (
               <button
@@ -207,6 +222,12 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
                     ✓ امضای تحویل ثبت شد ({p.customerAcceptance?.representativeName})
                   </div>
                 )}
+                {hasReferredTicket && (
+                  <div className="text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-1.5">
+                    <Send className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>تیکت ارجاع‌شده به شما (فقط‌خواندنی)</span>
+                  </div>
+                )}
                 {share && (
                   <div className="text-[11px] text-brand-ink flex items-start gap-1.5">
                     <Send className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -218,7 +239,7 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
                 )}
                 <div className="flex items-center justify-between text-[11px] text-ink-3">
                   <span className="inline-flex items-center gap-1">
-                    <ClipboardList className="w-3.5 h-3.5" /> گزارش کامل، تیکت‌ها، نامه‌ها{onSalesFeedback ? ' و ثبت بازخورد' : ''}
+                    <ClipboardList className="w-3.5 h-3.5" /> گزارش، عکس‌ها، استاکی‌ها، تیکت‌ها و نامه‌ها{onSalesFeedback ? ' (فقط‌خواندنی)' : ''}
                   </span>
                   <ChevronLeft className="w-4 h-4" />
                 </div>

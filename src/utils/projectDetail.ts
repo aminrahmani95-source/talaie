@@ -166,6 +166,14 @@ export function buildProjectDetail(
     push({ at: t.createdAt, title: `تیکت: ${ticketLabel(t)}`, detail: clean(t.description) || undefined, who: name(t.authorName), tone: t.isBlocking ? 'bad' : 'warn' });
     if (t.referredAt)
       push({ at: t.referredAt, title: 'ارجاع تیکت به انبار', detail: clean(t.referralNote) || undefined, who: name(t.referredByUserName), tone: 'info' });
+    if (t.salesReferral)
+      push({
+        at: t.salesReferral.at,
+        title: `ارجاع تیکت به فروش${t.salesReferral.salesRepNames.length ? ` (${t.salesReferral.salesRepNames.map(getDisplayName).join('، ')})` : ''}`,
+        detail: clean(t.salesReferral.note) || undefined,
+        who: name(t.salesReferral.byUserName),
+        tone: 'warn',
+      });
     if (t.clientReferral)
       push({
         at: t.clientReferral.at,

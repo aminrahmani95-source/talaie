@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ClipboardList, MessageSquareWarning, Printer, Send, X } from 'lucide-react';
+import { AlertOctagon, ChevronLeft, ChevronRight, ClipboardList, Image as ImageIcon, MessageSquareWarning, Printer, Send, X, ZoomIn } from 'lucide-react';
 import type { MaterialRequest, Project, ProjectSalesShare, Ticket, User } from '../../types';
 import { LOGO_GOLD } from '../../assets/logo';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -12,6 +12,7 @@ import { CloudImage } from './CloudImage';
 import { ReferralLettersList } from './ReferralLettersList';
 import { collectReferralLetters } from '../../utils/referralLetters';
 import { ISSUE_CATEGORY_LABELS } from '../../utils/sla';
+import { STUCK_CATEGORY_LABELS } from '../../utils/projectsReport';
 
 interface Props {
   project: Project;
@@ -62,11 +63,22 @@ export const ProjectDetailReport: React.FC<Props> = ({
   onReportFeedback,
 }) => {
   const [letterOpen, setLetterOpen] = useState(false);
-  useEscapeKey(onClose, !letterOpen);
+  const [lightbox, setLightbox] = useState<{ items: { src: string; caption: string }[]; index: number } | null>(null);
+  useEscapeKey(onClose, !letterOpen && !lightbox);
+  useEscapeKey(() => setLightbox(null), Boolean(lightbox));
+
   const projectTickets = useMemo(
     () => (tickets || []).filter((t) => t.projectId === project.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')),
     [tickets, project.id]
   );
+  const projectStuckIncidents = useMemo(() => {
+    const list = project.stuckIncidents?.length
+      ? project.stuckIncidents
+      : project.stuckIncident
+        ? [project.stuckIncident]
+        : [];
+    return [...list].sort((a, b) => (b.stuckAt || '').localeCompare(a.stuckAt || ''));
+  }, [project.stuckIncidents, project.stuckIncident]);
   const letters = useMemo(
     () => (showTicketsAndLetters ? collectReferralLetters([project], tickets || [], project.id) : []),
     [showTicketsAndLetters, project, tickets]
@@ -75,6 +87,40 @@ export const ProjectDetailReport: React.FC<Props> = ({
     () => buildProjectDetail(project, { tickets, materialRequests, users, audience }),
     [project, tickets, materialRequests, users, audience]
   );
+  const photoGroups = useMemo(() => {
+    const groups: { title: string; photos: string[] }[] = [
+      { title: 'قبل از نصب', photos: d.beforePhotos.filter(Boolean) },
+      { title: 'بعد از نصب', photos: d.afterPhotos.filter(Boolean) },
+      { title: 'تکمیل کار', photos: (project.completionPhotos || []).filter(Boolean) },
+      {
+        title: 'طرح و پروپوزال',
+        photos: (project.proposalImages || [])
+          .map((img) => (typeof img === 'string' ? img : img?.url))
+          .filter((u): u is string => Boolean(u)),
+      },
+      {
+        title: 'عکس‌های تیکت‌ها',
+        photos: projectTickets.flatMap((t) => (t.photos || []).filter(Boolean)),
+      },
+      {
+        title: 'عکس‌های توقف‌ها (استاکی‌ها)',
+        photos: projectStuckIncidents.flatMap((inc) => (inc.photos || []).filter(Boolean)),
+      },
+    ];
+    return groups.filter((g) => g.photos.length > 0);
+  }, [d.beforePhotos, d.afterPhotos, project.completionPhotos, project.proposalImages, projectTickets, projectStuckIncidents]);
+  const allGalleryItems = useMemo(
+    () => photoGroups.flatMap((g) => g.photos.map((src) => ({ src, caption: g.title }))),
+    [photoGroups]
+  );
+  const openPhoto = (src: string, caption?: string) => {
+    const idx = allGalleryItems.findIndex((i) => i.src === src);
+    if (idx >= 0) {
+      setLightbox({ items: allGalleryItems, index: idx });
+    } else {
+      setLightbox({ items: [{ src, caption: caption || 'عکس پروژه' }], index: 0 });
+    }
+  };
   const [withPhotos, setWithPhotos] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const salesUsers = useMemo(
@@ -243,6 +289,107 @@ export const ProjectDetailReport: React.FC<Props> = ({
             )}
             {showTicketsAndLetters && (
               <>
+                {/* گالری کامل عکس‌های پروژه (فقط‌خواندنی و قابل باز شدن تمام‌صفحه) */}
+                {photoGroups.length > 0 && (
+                  <section className="space-y-2.5">
+                    <h4 className="text-sm font-black text-ink flex items-center gap-1.5">
+                      <ImageIcon className="w-4 h-4 text-brand-ink" />
+                      <span>عکس‌های ثبت‌شده‌ی پروژه ({faDigits(allGalleryItems.length)})</span>
+                    </h4>
+                    <div className="space-y-3">
+                      {photoGroups.map((g) => (
+                        <div key={g.title} className="space-y-1.5">
+                          <div className="text-xs font-bold text-ink-2">
+                            {g.title} ({faDigits(g.photos.length)})
+                          </div>
+                          <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
+                            {g.photos.map((src, idx) => (
+                              <button
+                                key={`${g.title}-${idx}`}
+                                type="button"
+                                onClick={() => openPhoto(src, g.title)}
+                                aria-label={`بزرگ‌نمایی ${g.title} ${idx + 1}`}
+                                className="group relative aspect-square rounded-lg overflow-hidden border border-line bg-sunken cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                              >
+                                <CloudImage src={src} alt={g.title} className="w-full h-full object-cover" />
+                                <span className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center">
+                                  <ZoomIn className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* توقف‌ها و موانع پروژه (استاکی‌ها) — فقط‌خواندنی */}
+                <section className="space-y-2">
+                  <h4 className="text-sm font-black text-ink flex items-center gap-1.5">
+                    <AlertOctagon className="w-4 h-4 text-rose-500" />
+                    <span>توقف‌ها و استاکی‌های پروژه ({faDigits(projectStuckIncidents.length)})</span>
+                  </h4>
+                  {projectStuckIncidents.length === 0 ? (
+                    <p className="text-xs text-ink-3">برای این پروژه توقف یا مانعی ثبت نشده است.</p>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {projectStuckIncidents.map((inc, idx) => {
+                        const isOpen = inc.resolutionStatus !== 'RESOLVED';
+                        return (
+                          <div
+                            key={inc.id || `stuck-${idx}`}
+                            className={`rounded-lg border p-2.5 space-y-1.5 text-xs ${
+                              isOpen
+                                ? 'border-rose-500/40 bg-rose-500/5'
+                                : 'border-line bg-sunken'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-ink line-clamp-1">
+                                {STUCK_CATEGORY_LABELS[inc.category] || 'توقف کار'}
+                              </span>
+                              <span
+                                className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                  isOpen
+                                    ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                    : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                }`}
+                              >
+                                {isOpen ? 'متوقف / باز' : 'رفع شده'}
+                              </span>
+                            </div>
+                            {inc.description && <p className="text-ink-2 leading-relaxed">{inc.description}</p>}
+                            {inc.resolutionNote && (
+                              <p className="text-emerald-700 dark:text-emerald-300">
+                                رفع توقف: {inc.resolutionNote}
+                              </p>
+                            )}
+                            {(inc.photos || []).filter(Boolean).length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                {(inc.photos || []).filter(Boolean).map((src, pi) => (
+                                  <button
+                                    key={pi}
+                                    type="button"
+                                    onClick={() => openPhoto(src, `عکس توقف: ${STUCK_CATEGORY_LABELS[inc.category] || 'توقف کار'}`)}
+                                    className="w-12 h-12 rounded-md overflow-hidden border border-line bg-canvas cursor-pointer"
+                                  >
+                                    <CloudImage src={src} alt="عکس توقف" className="w-full h-full object-cover" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <p className="text-[11px] text-ink-3">
+                              {getDisplayName(inc.reportedBy)} · {formatEventTime(inc.stuckAt)}
+                              {inc.resolvedAt ? ` · رفع: ${formatEventTime(inc.resolvedAt)}` : ''}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
                 <section className="space-y-2">
                   <h4 className="text-sm font-black text-ink">تیکت‌ها ({faDigits(projectTickets.length)})</h4>
                   {projectTickets.length === 0 ? (
@@ -250,7 +397,7 @@ export const ProjectDetailReport: React.FC<Props> = ({
                   ) : (
                     <div className="grid gap-2 sm:grid-cols-2">
                       {projectTickets.map((t) => (
-                        <div key={t.id} className="rounded-lg border border-line bg-sunken p-2.5 space-y-1 text-xs">
+                        <div key={t.id} className="rounded-lg border border-line bg-sunken p-2.5 space-y-1.5 text-xs">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-ink line-clamp-1">
                               {t.category ? ISSUE_CATEGORY_LABELS[t.category].replace(/^\d+\.\s*/, '') : 'تیکت'}
@@ -266,6 +413,32 @@ export const ProjectDetailReport: React.FC<Props> = ({
                             </span>
                           </div>
                           <p className="text-ink-2">{t.description}</p>
+                          {t.salesReferral && (
+                            <div className="rounded bg-amber-500/10 border border-amber-500/30 px-2 py-1 text-[11px] text-amber-900 dark:text-amber-200 space-y-0.5">
+                              <div className="font-bold flex items-center gap-1">
+                                <Send className="w-3 h-3 shrink-0" />
+                                <span>
+                                  ارجاع به فروش
+                                  {t.salesReferral.salesRepNames.length ? `: ${t.salesReferral.salesRepNames.join('، ')}` : ''}
+                                </span>
+                              </div>
+                              {t.salesReferral.note && <p>{t.salesReferral.note}</p>}
+                            </div>
+                          )}
+                          {(t.photos || []).filter(Boolean).length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {(t.photos || []).filter(Boolean).map((src, pi) => (
+                                <button
+                                  key={pi}
+                                  type="button"
+                                  onClick={() => openPhoto(src, `عکس تیکت`)}
+                                  className="w-12 h-12 rounded-md overflow-hidden border border-line bg-canvas cursor-pointer"
+                                >
+                                  <CloudImage src={src} alt="عکس تیکت" className="w-full h-full object-cover" />
+                                </button>
+                              ))}
+                            </div>
+                          )}
                           {t.status !== 'OPEN' && t.resolutionNote && <p className="text-ink-3">اقدام: {t.resolutionNote}</p>}
                           <p className="text-[11px] text-ink-3">
                             {getDisplayName(t.authorName)} · {formatEventTime(t.createdAt)}
@@ -429,9 +602,15 @@ export const ProjectDetailReport: React.FC<Props> = ({
                       <div style={sectionTitle}>{g.title}</div>
                       <div className="grid grid-cols-3" style={{ gap: '2mm' }}>
                         {g.list.slice(0, 9).map((src, i) => (
-                          <div key={i} style={{ height: '40mm', border: '1px solid #ddd', borderRadius: '1.5mm', overflow: 'hidden' }}>
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => openPhoto(src, g.title)}
+                            style={{ height: '40mm', border: '1px solid #ddd', borderRadius: '1.5mm', overflow: 'hidden' }}
+                            className="block w-full cursor-pointer"
+                          >
                             <CloudImage src={src} alt={g.title} className="w-full h-full object-cover" />
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -445,6 +624,73 @@ export const ProjectDetailReport: React.FC<Props> = ({
           </div>
         </div>
       </div>
+
+      {/* لایت‌باکس نمایش تمام‌صفحه‌ی عکس‌ها */}
+      {lightbox && lightbox.items[lightbox.index] && (
+        <div
+          className="no-print fixed inset-0 z-[90] bg-black/95 flex flex-col items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="نمایش کامل عکس"
+          onClick={() => setLightbox(null)}
+        >
+          <div className="absolute top-4 inset-x-4 flex items-center justify-between gap-2 text-white">
+            <div className="text-sm font-bold truncate">
+              {lightbox.items[lightbox.index].caption} ·{' '}
+              <span className="tabular-nums">
+                {faDigits(lightbox.index + 1)} از {faDigits(lightbox.items.length)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLightbox(null)}
+              aria-label="بستن نمایش عکس"
+              className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </div>
+
+          <div
+            className="relative w-full max-w-4xl max-h-[82vh] flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {lightbox.items.length > 1 && (
+              <button
+                type="button"
+                aria-label="عکس قبلی"
+                onClick={() =>
+                  setLightbox((prev) =>
+                    prev ? { ...prev, index: (prev.index - 1 + prev.items.length) % prev.items.length } : null
+                  )
+                }
+                className="absolute right-2 z-10 w-11 h-11 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
+            )}
+            <CloudImage
+              src={lightbox.items[lightbox.index].src}
+              alt={lightbox.items[lightbox.index].caption}
+              className="max-w-full max-h-[82vh] object-contain rounded-lg"
+            />
+            {lightbox.items.length > 1 && (
+              <button
+                type="button"
+                aria-label="عکس بعدی"
+                onClick={() =>
+                  setLightbox((prev) =>
+                    prev ? { ...prev, index: (prev.index + 1) % prev.items.length } : null
+                  )
+                }
+                className="absolute left-2 z-10 w-11 h-11 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 
