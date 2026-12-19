@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { ProjectCard } from '../ProjectCard';
+import { TechnicianDashboard } from '../TechnicianDashboard';
 import { OperationsControlCenter } from '../../admin/OperationsControlCenter';
-import { Project, User } from '../../../types';
+import { localDateKey } from '../../../utils/jalali';
+import { Project, SystemSettings, User } from '../../../types';
 
 // سرپرست همین پروژه (فقط او دکمه‌های مراحل کار را دارد)
 const mockUser: User = {
@@ -223,5 +225,42 @@ describe('ProjectCard Action Hierarchy (Milestone 1A)', () => {
     );
     expect(htmlEnRoute).toContain('در مسیر');
     expect(htmlEnRoute).not.toContain('در حال نصب');
+  });
+
+  it('Scenario 8: TechnicianDashboard hides CANCELLED projects returned to sales bookings', () => {
+    const todayKey = localDateKey();
+    const cancelledReturned: Project = {
+      ...baseProject,
+      id: 'proj-returned',
+      code: 'PRJ-RET',
+      title: 'پروژه برگشت‌خورده به رزرو',
+      status: 'CANCELLED',
+      returnedToBookingId: 'booking-1',
+      scheduledDate: todayKey,
+    };
+    const activeScheduled: Project = {
+      ...baseProject,
+      id: 'proj-active',
+      code: 'PRJ-ACT',
+      title: 'پروژه فعال امروز',
+      status: 'SCHEDULED',
+      scheduledDate: todayKey,
+    };
+    const settings = { visibilityWindowDays: 7 } as SystemSettings;
+    const html = renderToString(
+      createElement(TechnicianDashboard, {
+        currentUser: mockUser,
+        settings,
+        projects: [cancelledReturned, activeScheduled],
+        onViewProposal: () => {},
+        onOpenToolChecklist: () => {},
+        onOpenTicketModal: () => {},
+        onOpenCompletionModal: () => {},
+        onUpdateStatus: () => {},
+      })
+    );
+    expect(html).toContain('پروژه فعال امروز');
+    expect(html).not.toContain('پروژه برگشت‌خورده به رزرو');
+    expect(html).not.toContain('PRJ-RET');
   });
 });

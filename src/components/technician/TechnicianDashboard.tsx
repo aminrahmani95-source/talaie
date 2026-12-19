@@ -56,6 +56,8 @@ export const TechnicianDashboard: React.FC<Props> = ({
   onRetryProjectSync,
 }) => {
   const isLead = currentUser.role === 'LEAD_TECHNICIAN';
+  // پروژه‌های لغوشده یا برگشت‌خورده به رزرو فروش نباید در برنامه‌ی نصب سرپرست‌ها و تکنسین‌ها بمانند
+  const activeProjects = projects.filter((p) => p.status !== 'CANCELLED');
 
   // Helper to check if a project belongs to current user
   const isProjectAssignedToMe = (p: Project) => {
@@ -78,7 +80,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
   // Find the first day with assigned jobs or fallback to first visible day
   const defaultDayKey =
     visibleDays.find((day) =>
-      projects.some((p) => isProjectScheduledOnDate(p, day.dateKey) && isProjectAssignedToMe(p))
+      activeProjects.some((p) => isProjectScheduledOnDate(p, day.dateKey) && isProjectAssignedToMe(p))
     )?.dateKey || visibleDays[0]?.dateKey || '';
 
   const [selectedDateKey, setSelectedDateKey] = useState<string>(defaultDayKey);
@@ -93,7 +95,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
           return prev;
         }
         const assignedDay = freshVisible.find((day) =>
-          projects.some((p) => isProjectScheduledOnDate(p, day.dateKey) && isProjectAssignedToMe(p))
+          activeProjects.some((p) => isProjectScheduledOnDate(p, day.dateKey) && isProjectAssignedToMe(p))
         );
         return assignedDay?.dateKey || freshVisible[0]?.dateKey || '';
       });
@@ -114,7 +116,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
   }, [settings.visibilityWindowDays, projects, currentUser.id, currentUser.teamId]);
 
   // PRIORITY JOBS: In-Flight, Stuck, Paused, or QC Rejected that need immediate attention
-  const openProjects = projects.filter((p) => {
+  const openProjects = activeProjects.filter((p) => {
     if (!isProjectAssignedToMe(p)) return false;
     const isEnRouteOrInProgress = p.status === 'EN_ROUTE' || p.status === 'IN_PROGRESS';
     const isStuck = p.status === 'STUCK';
@@ -138,20 +140,20 @@ export const TechnicianDashboard: React.FC<Props> = ({
   // OPEN PROJECT IDS for deduplication so no job ever appears twice!
   const openProjectIds = new Set(openProjects.map((p) => p.id));
   // a job this crew is already driving to / working on (used to warn before starting another one)
-  const busyProjects = projects.filter(
+  const busyProjects = activeProjects.filter(
     (p) => isProjectAssignedToMe(p) && (p.status === 'IN_PROGRESS' || p.status === 'EN_ROUTE')
   );
 
   // TODAY'S JOBS (for greeting summary)
   const todayKey = visibleDays.find((d) => d.isToday)?.dateKey;
   const todayProjectsCount = todayKey
-    ? projects.filter(
+    ? activeProjects.filter(
         (p) => isProjectScheduledOnDate(p, todayKey) && isProjectAssignedToMe(p)
       ).length
     : 0;
 
   // SCHEDULED JOBS for selected date (strictly excluding open projects already displayed above)
-  const filteredScheduledProjects = projects.filter((p) => {
+  const filteredScheduledProjects = activeProjects.filter((p) => {
     if (!isProjectScheduledOnDate(p, selectedDateKey)) return false;
     // DEDUPLICATION: if already shown in priority open projects, skip here!
     if (openProjectIds.has(p.id)) return false;
@@ -160,7 +162,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
   });
 
   const selectedDayInfo = visibleDays.find((d) => d.dateKey === selectedDateKey);
-  const weekCount = projects.filter(
+  const weekCount = activeProjects.filter(
     (p) => isProjectAssignedToMe(p) && visibleDays.some((d) => isProjectScheduledOnDate(p, d.dateKey))
   ).length;
 
@@ -286,7 +288,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
         >
           {visibleDays.map((day) => {
             const isSelected = day.dateKey === selectedDateKey;
-            const count = projects.filter(
+            const count = activeProjects.filter(
               (p) =>
                 isProjectScheduledOnDate(p, day.dateKey) &&
                 (viewScope === 'ALL_DAY_JOBS' && isLead ? true : isProjectAssignedToMe(p))
