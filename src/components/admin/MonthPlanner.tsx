@@ -41,7 +41,7 @@ import {
   getProjectDailyDurationHours,
   getTeamDailyCapacity,
 } from '../../utils/capacity';
-import { linkBookingToInstallationProject, isSalesWorkingDay, workingDaysFrom, getStoredBookings, canReturnProjectToBooking } from '../../utils/salesCapacity';
+import { linkBookingToInstallationProject, isSalesWorkingDay, workingDaysFrom, getStoredBookings, canSendProjectToBooking } from '../../utils/salesCapacity';
 import { syncSalesBookings } from '../../utils/salesBookingSync';
 import { useToday } from '../../hooks/useToday';
 import type { ScheduleConflict } from '../../utils/capacity';
@@ -901,16 +901,20 @@ export const MonthPlanner: React.FC<Props> = ({
                     const counts = formatProductCounts(projectProductCounts(proj));
                     const tone = planCardTone(proj);
                     const editable = canEditSchedule && proj.status !== 'COMPLETED' && proj.status !== 'CANCELLED';
-                    const canReturn = editable && canEditDirectly && Boolean(onReturnToBooking) && canReturnProjectToBooking(proj, allSalesBookings);
-                    const menu = editable
+                    const canReturn =
+                      canEditSchedule &&
+                      canEditDirectly &&
+                      Boolean(onReturnToBooking) &&
+                      canSendProjectToBooking(proj);
+                    const menu = editable || canReturn
                       ? [
-                          ...(canEditDirectly && onEditProject
+                          ...(editable && canEditDirectly && onEditProject
                             ? [{ label: 'تغییر تاریخ یا اکیپ', icon: <Edit2 className="w-4 h-4" />, onClick: () => onEditProject(proj) }]
-                            : onProposeScheduleChange
+                            : editable && onProposeScheduleChange
                               ? [{ label: 'درخواست تغییر برنامه', icon: <ArrowRightLeft className="w-4 h-4" />, onClick: () => handleOpenProposeModal(proj) }]
                               : []),
                           ...(canReturn
-                            ? [{ label: 'برگشت به رزرو', icon: <Undo2 className="w-4 h-4" />, danger: true, onClick: () => setConfirmReturnId(proj.id) }]
+                            ? [{ label: 'انتقال به رزروها', icon: <Undo2 className="w-4 h-4" />, danger: true, onClick: () => setConfirmReturnId(proj.id) }]
                             : []),
                         ]
                       : [];

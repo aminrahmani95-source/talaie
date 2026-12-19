@@ -102,6 +102,8 @@ export interface ProjectManagerSheetProps {
   onEditInfo: (project: Project) => void;
   /** Applies a manager patch. `_auditReason` (if any) is recorded in the history and never stored on the project. */
   onApplyPatch: (projectId: string, patch: Record<string, unknown>, successMessage: string) => Promise<unknown>;
+  /** انتقال پروژه (دستی یا لغوشده) به سینی رزروهای فروش و برداشتن آن از داشبورد سرپرست */
+  onReturnToBooking?: (project: Project) => void | Promise<unknown>;
   onDeleteProject?: (projectId: string, options: { reason: string; deleteTicketsAndFiles: boolean }) => Promise<void>;
   onOpenCertificate: (project: Project) => void;
   onViewProposal: (project: Project) => void;
@@ -156,6 +158,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
   onClose,
   onEditInfo,
   onApplyPatch,
+  onReturnToBooking,
   onDeleteProject,
   onOpenCertificate,
   onViewProposal,
@@ -219,6 +222,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
 
   // team transfer state (Phase P2.2)
   const [showTransferForm, setShowTransferForm] = useState(false);
+  const [confirmReturnToBooking, setConfirmReturnToBooking] = useState(false);
   const [targetTeamId, setTargetTeamId] = useState('');
   const [transferReason, setTransferReason] = useState('');
   const [transferNewDate, setTransferNewDate] = useState('');
@@ -1064,6 +1068,59 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
               </Button>
             )}
           </div>
+        </div>
+      )}
+
+      {!restricted && !readOnlyReason && onReturnToBooking && project.status !== 'COMPLETED' && !project.returnedToBookingId && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 space-y-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 font-bold text-sm text-amber-800 dark:text-amber-300">
+              <Undo2 className="w-4 h-4 shrink-0" />
+              <span>انتقال به رزروها (برداشتن از برنامه سرپرست)</span>
+            </div>
+            <p className="text-xs text-ink-2 leading-relaxed">
+              {project.status === 'CANCELLED'
+                ? 'این پروژه لغو شده است. با انتقال به رزروها، یک کارت رزرو در سینی «منتظر تخصیص» ساخته می‌شود تا هر زمان خواستید دوباره زمان‌بندی شود.'
+                : 'با انتقال به رزروها، پروژه از تقویم نصب و داشبورد سرپرست برداشته می‌شود و به سینی «رزرو شده» منتقل می‌گردد.'}
+            </p>
+          </div>
+          {!confirmReturnToBooking ? (
+            <Button
+              variant="secondary"
+              icon={<Undo2 className="w-4 h-4" />}
+              disabled={busy}
+              onClick={() => setConfirmReturnToBooking(true)}
+            >
+              انتقال به رزروها
+            </Button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-ink">مطمئنید به رزروها منتقل شود؟</span>
+              <Button
+                variant="primary"
+                icon={<Undo2 className="w-4 h-4" />}
+                disabled={busy}
+                onClick={async () => {
+                  setConfirmReturnToBooking(false);
+                  setBusy(true);
+                  try {
+                    await onReturnToBooking(project);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                بله، منتقل کن
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setConfirmReturnToBooking(false)}
+              >
+                انصراف
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

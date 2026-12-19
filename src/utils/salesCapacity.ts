@@ -845,6 +845,18 @@ export function canReturnProjectToBooking(
 }
 
 /**
+ * آیا مدیر می‌تواند این پروژه را به سینی «رزرو شده» منتقل کند؟
+ * شامل پروژه‌هایی که خود مدیر دستی ثبت یا لغو (CANCELLED) کرده و هنوز به رزرو منتقل نشده‌اند.
+ */
+export function canSendProjectToBooking(
+  project: Pick<Project, 'status' | 'returnedToBookingId'>
+): boolean {
+  if (project.status === 'COMPLETED') return false;
+  if (project.returnedToBookingId) return false;
+  return true;
+}
+
+/**
  * برگرداندن رزرو به سینی «منتظر تخصیص»: پیوند با پروژه‌ی نصب برداشته می‌شود.
  * ظرفیت فروش همان روزها هم‌چنان برای این رزرو نگه داشته می‌شود.
  */

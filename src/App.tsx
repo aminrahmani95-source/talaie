@@ -23,7 +23,14 @@ import { StorageService } from './utils/storage';
 import { TEST_USERS, DEFAULT_TEAMS, DEFAULT_TEAM_MEMBERS } from './utils/testUsers';
 import { SupabaseSyncService, isValidUUID } from './utils/supabase';
 import { startSalesBookingSync } from './utils/salesBookingSync';
-import { setSalesCapacityConfig, findBookingForProject, canReturnProjectToBooking, unlinkBookingFromProject } from './utils/salesCapacity';
+import {
+  setSalesCapacityConfig,
+  findBookingForProject,
+  canReturnProjectToBooking,
+  canSendProjectToBooking,
+  unlinkBookingFromProject,
+  createSalesBooking,
+} from './utils/salesCapacity';
 import { getUserRoleLabel } from './utils/roleLabels';
 import { buildWarehouseReferralTicket } from './utils/ticketFactory';
 import { defaultTeamName, nextTeamCode } from './utils/teamNaming';
@@ -82,7 +89,7 @@ import {
 } from './utils/coordinatorScope';
 import { buildWarehousePatch, WarehouseAction } from './utils/warehouseStatus';
 import { autoResolveStuckPatch } from './utils/stuck';
-import { localDateKey, toPersianDigits } from './utils/jalali';
+import { localDateKey, toPersianDigits, formatJalali } from './utils/jalali';
 import { Header } from './components/Header';
 import { LoginModal } from './components/LoginModal';
 import { TechnicianDashboard } from './components/technician/TechnicianDashboard';
@@ -1444,24 +1451,64 @@ export const App: React.FC = () => {
     return ok;
   };
 
-  // کاری که از رزرو فروش آمده و هنوز شروع نشده: از تقویم نصب برداشته می‌شود و رزروش دوباره منتظر تخصیص می‌ماند
+  // برگرداندن پروژه به سینی رزروها:
+  // - اگر از رزرو فروش آمده باشد، همان رزرو آزاد می‌شود.
+  // - اگر مدیر دستی ثبت یا لغو کرده باشد، یک رزرو جدید در سینی «منتظر تخصیص» ساخته می‌شود.
+  // در هر دو حالت پروژه روی سرور CANCELLED می‌شود تا از داشبورد سرپرست و تقویم نصب حذف شود.
   const handleReturnToBooking = async (project: Project) => {
-    const booking = findBookingForProject(project.id);
-    if (!booking || !canReturnProjectToBooking(project)) {
-      showToast('error', 'فقط کاری که از رزرو فروش آمده و هنوز شروع نشده به رزروها برمی‌گردد.');
+    if (!currentUser) return;
+    if (!canSendProjectToBooking(project)) {
+      showToast('error', 'این پروژه قبلاً به رزروها منتقل شده یا تکمیل شده است.');
       return;
     }
+    const existingBooking = findBookingForProject(project.id);
+    if (existingBooking && canReturnProjectToBooking(project)) {
+      const ok = await handleManagerPatch(
+        project.id,
+        {
+          status: 'CANCELLED',
+          returnedToBookingId: existingBooking.id,
+          returnedToBookingAt: new Date().toISOString(),
+          _auditReason: 'برگشت به رزروهای فروش',
+        },
+        `«${existingBooking.customerName}» به رزروها برگشت و دوباره منتظر تخصیص اکیپ است.`
+      );
+      if (ok) unlinkBookingFromProject(existingBooking.id);
+      return;
+    }
+
+    // پروژه‌ی ثبت‌شده توسط مدیر یا لغو‌شده‌ی دستی: انتقال به رزرو جدید
+    const requestedDate = project.scheduledDate || localDateKey();
+    const lathsCount = Math.max(1, (project.shadePanels || 0) + (project.curtainPanels || 0));
+    const isSmart = Boolean(project.mechanismType && /برقی|هوشمند|smart|motor/i.test(project.mechanismType));
+    const notes = ['انتقال از تقویم نصب', project.code, project.specialNotes].filter(Boolean).join(' · ');
+    const createdBooking = existingBooking || createSalesBooking({
+      customerName: project.customerName || project.title,
+      customerPhone: project.customerPhone || '',
+      address: project.address || '',
+      lathsCount,
+      isSmart,
+      notes,
+      requestedDate,
+      jalaliDate: formatJalali(requestedDate),
+      allocationMode: 'SPREAD_DAILY',
+      allocatedTeams: [],
+      allocatedDaysCount: 1,
+      salesRepId: currentUser.id,
+      salesRepName: getDisplayName(currentUser.name) || currentUser.name,
+    });
+
     const ok = await handleManagerPatch(
       project.id,
       {
         status: 'CANCELLED',
-        returnedToBookingId: booking.id,
+        returnedToBookingId: createdBooking.id,
         returnedToBookingAt: new Date().toISOString(),
-        _auditReason: 'برگشت به رزروهای فروش',
+        _auditReason: 'انتقال دستی به رزروهای فروش',
       },
-      `«${booking.customerName}» به رزروها برگشت و دوباره منتظر تخصیص اکیپ است.`
+      `«${createdBooking.customerName}» به رزروها منتقل شد و از داشبورد سرپرست برداشته شد.`
     );
-    if (ok) unlinkBookingFromProject(booking.id);
+    if (ok && existingBooking) unlinkBookingFromProject(existingBooking.id);
   };
 
   const handleManagerDelete = async (
@@ -3530,6 +3577,7 @@ export const App: React.FC = () => {
               onClose={() => setManagedProjectId(null)}
               onEditInfo={(p) => handleOpenEditProject(p)}
               onApplyPatch={handleManagerPatch}
+              onReturnToBooking={isQcManager || isCoordinator ? handleReturnToBooking : undefined}
               onDeleteProject={isCeo || isQcManager ? handleManagerDelete : undefined}
               onOpenCertificate={(p) => setCertificateModalProject(p)}
               onViewProposal={(p) => setProposalModalProject(p)}
