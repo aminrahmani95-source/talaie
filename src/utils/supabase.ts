@@ -225,9 +225,27 @@ let teamsChannel: ReturnType<SupabaseClient['channel']> | null = null;
 // Signed URL cache: path -> { url, expiresAt }
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 
-// Realtime connection status listeners
+// Realtime connection status listeners (tracks all active channels so any silent drop triggers fallback poll)
 let currentConnectionStatus: RealtimeConnectionStatus = 'DISCONNECTED';
+const channelStatuses = new Map<string, RealtimeConnectionStatus>();
 const statusListeners = new Set<(status: RealtimeConnectionStatus) => void>();
+let inFlightRefresh: Promise<boolean> | null = null;
+
+function normalizeRole(role: string): User['role'] {
+  return (role === 'SALES' ? 'SALES_REP' : role) as User['role'];
+}
+
+export function isAuthOrJwtError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err?.code || '');
+  const status = Number(err?.status ?? err?.statusCode ?? 0);
+  const msg = String(err?.message || '').toLowerCase();
+  if (code === '42501' || code === 'PGRST301' || status === 401) return true;
+  if (status === 403 && /jwt|token|unauthor|row-level security|expired|permission/.test(msg)) return true;
+  if (status === 400 && /jwt|exp.*claim|invalid.*token|expired/.test(msg)) return true;
+  if (/jwt expired|'exp' claim timestamp check failed|invalid jwt/.test(msg)) return true;
+  return false;
+}
 
 export function isValidUUID(id?: string | null): boolean {
   if (!id || typeof id !== 'string') return false;
@@ -238,6 +256,38 @@ function setConnectionStatus(status: RealtimeConnectionStatus) {
   if (currentConnectionStatus !== status) {
     currentConnectionStatus = status;
     statusListeners.forEach((listener) => listener(status));
+  }
+}
+
+function updateChannelStatus(channelName: string, rawStatus: string) {
+  if (rawStatus === 'SUBSCRIBED') {
+    channelStatuses.set(channelName, 'CONNECTED');
+  } else if (rawStatus === 'CLOSED' || rawStatus === 'CHANNEL_ERROR' || rawStatus === 'TIMED_OUT') {
+    channelStatuses.set(channelName, 'DISCONNECTED');
+  } else {
+    channelStatuses.set(channelName, 'CONNECTING');
+  }
+  const values = [...channelStatuses.values()];
+  if (values.length === 0 || values.some((s) => s === 'DISCONNECTED')) {
+    setConnectionStatus('DISCONNECTED');
+  } else if (values.every((s) => s === 'CONNECTED')) {
+    setConnectionStatus('CONNECTED');
+  } else {
+    setConnectionStatus('CONNECTING');
+  }
+}
+
+function clearChannelStatus(channelName: string) {
+  channelStatuses.delete(channelName);
+  const values = [...channelStatuses.values()];
+  if (values.length === 0) {
+    setConnectionStatus('DISCONNECTED');
+  } else if (values.some((s) => s === 'DISCONNECTED')) {
+    setConnectionStatus('DISCONNECTED');
+  } else if (values.every((s) => s === 'CONNECTED')) {
+    setConnectionStatus('CONNECTED');
+  } else {
+    setConnectionStatus('CONNECTING');
   }
 }
 
@@ -254,12 +304,19 @@ function createCustomFetch() {
     const timeoutMs = isUpload ? 90000 : 20000;
 
     const controller = new AbortController();
+    let timedOut = false;
     const timeoutId = setTimeout(() => {
+      timedOut = true;
       controller.abort();
     }, timeoutMs);
 
+    const onCallerAbort = () => controller.abort();
     if (init?.signal) {
-      init.signal.addEventListener('abort', () => controller.abort());
+      if (init.signal.aborted) {
+        controller.abort();
+      } else {
+        init.signal.addEventListener('abort', onCallerAbort, { once: true });
+      }
     }
 
     try {
@@ -269,7 +326,7 @@ function createCustomFetch() {
       });
       return response;
     } catch (err: any) {
-      if (err.name === 'AbortError') {
+      if (err?.name === 'AbortError' && timedOut) {
         const timeoutErr: any = new Error(`درخواست به دلیل پایان مهلت زمانی (${timeoutMs / 1000} ثانیه) لغو شد.`);
         timeoutErr.statusCode = 408;
         timeoutErr.status = 408;
@@ -279,6 +336,7 @@ function createCustomFetch() {
       throw err;
     } finally {
       clearTimeout(timeoutId);
+      init?.signal?.removeEventListener('abort', onCallerAbort);
     }
   };
 }
@@ -318,6 +376,45 @@ export const SupabaseSyncService = {
     } catch (err) {
       console.warn('Failed to initialize Supabase client:', err);
       return null;
+    }
+  },
+
+  isAuthOrJwtError(err: any): boolean {
+    return isAuthOrJwtError(err);
+  },
+
+  /** Single-flight deduplicated session refresh so concurrent queues never race GoTrue refresh-token rotation */
+  async refreshSessionSafe(): Promise<boolean> {
+    const client = this.getClient();
+    if (!client) return false;
+    if (inFlightRefresh) return inFlightRefresh;
+    inFlightRefresh = (async () => {
+      try {
+        const { data, error } = await client.auth.refreshSession();
+        return !error && Boolean(data?.session?.access_token);
+      } catch {
+        return false;
+      } finally {
+        inFlightRefresh = null;
+      }
+    })();
+    return inFlightRefresh;
+  },
+
+  /** Refreshes the JWT proactively if it is expired or expires within 60 seconds (critical for waking mobile PWAs) */
+  async ensureFreshSession(): Promise<boolean> {
+    const client = this.getClient();
+    if (!client) return false;
+    try {
+      const { data: { session } } = await client.auth.getSession();
+      if (!session) return false;
+      const expiresAtMs = (session.expires_at || 0) * 1000;
+      if (expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000) {
+        return await this.refreshSessionSafe();
+      }
+      return true;
+    } catch {
+      return false;
     }
   },
 
@@ -401,7 +498,8 @@ export const SupabaseSyncService = {
     try {
       profile = await this.fetchProfileById(authUser.id);
     } catch {
-      profile = getCachedProfile();
+      const cached = getCachedProfile();
+      profile = cached && cached.id === authUser.id ? cached : null;
     }
 
     if (!profile) {
@@ -478,6 +576,11 @@ export const SupabaseSyncService = {
 
     // Synchronous callback wrapper with setTimeout(..., 0) to prevent auth state deadlock
     const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+      // INITIAL_SESSION is already handled by getCurrentSessionUser() at boot; skipping prevents double fetch & race
+      if (event === 'INITIAL_SESSION') return;
+      if (event === 'TOKEN_REFRESHED' && typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('talaie-token-refreshed'));
+      }
       setTimeout(async () => {
         if (session?.user) {
           try {
@@ -501,11 +604,9 @@ export const SupabaseSyncService = {
             const cached = getCachedProfile();
             if (cached && cached.id === session.user.id && cached.active) {
               callback(cached);
-            } else {
-              callback(null);
             }
           }
-        } else {
+        } else if (event === 'SIGNED_OUT') {
           saveCachedProfile(null);
           callback(null);
         }
@@ -541,7 +642,7 @@ export const SupabaseSyncService = {
       id: data.id,
       name: data.name,
       phone: data.phone,
-      role: data.role,
+      role: normalizeRole(data.role),
       avatar: data.avatar || undefined,
       active: Boolean(data.active),
     };
@@ -599,7 +700,7 @@ export const SupabaseSyncService = {
         id: d.id,
         name: d.name,
         phone: d.phone,
-        role: d.role,
+        role: normalizeRole(d.role),
         avatar: d.avatar || undefined,
         active: Boolean(d.active),
       }));
@@ -628,12 +729,13 @@ export const SupabaseSyncService = {
             }
           }
         )
-        .subscribe();
+        .subscribe((status: string) => updateChannelStatus('profiles', status));
     } catch (err) {
       console.warn('Failed to subscribe to profiles:', err);
     }
 
     return () => {
+      clearChannelStatus('profiles');
       if (profilesChannel && client) {
         client.removeChannel(profilesChannel);
         profilesChannel = null;
@@ -698,7 +800,11 @@ export const SupabaseSyncService = {
       });
 
       if (error) {
-        // Fallback: try direct update on profiles table if RPC fails
+        // Only fall back to direct update when the RPC itself is missing on an older server;
+        // never bypass server-side business rules (duplicate phone, last-admin guard, etc.)
+        if (!isMissingRpcFunctionError(error)) {
+          return { success: false, error: error.message || 'خطا در ویرایش اطلاعات پرسنل در دیتابیس.' };
+        }
         const updateData: Record<string, unknown> = {};
         if (payload.name) updateData.name = payload.name;
         if (payload.phone) updateData.phone = payload.phone;
@@ -1048,12 +1154,13 @@ export const SupabaseSyncService = {
           { event: '*', schema: 'public', table: 'team_members' },
           () => onUpdate()
         )
-        .subscribe();
+        .subscribe((status: string) => updateChannelStatus('teams', status));
     } catch (err) {
       console.warn('Failed to subscribe to teams:', err);
     }
 
     return () => {
+      clearChannelStatus('teams');
       if (teamsChannel && client) {
         client.removeChannel(teamsChannel);
         teamsChannel = null;
@@ -1163,7 +1270,8 @@ export const SupabaseSyncService = {
           }));
       }
       return [];
-    } catch {
+    } catch (err) {
+      if (options.strict) throw err;
       return [];
     }
   },
@@ -1443,11 +1551,7 @@ export const SupabaseSyncService = {
           }
         )
         .subscribe((status: string) => {
-          if (status === 'SUBSCRIBED') {
-            setConnectionStatus('CONNECTED');
-          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            setConnectionStatus('DISCONNECTED');
-          }
+          updateChannelStatus('projects', status);
         });
     } catch (err) {
       console.warn('Realtime subscription for projects failed:', err);
@@ -1455,6 +1559,7 @@ export const SupabaseSyncService = {
     }
 
     return () => {
+      clearChannelStatus('projects');
       if (projectsChannel && client) {
         client.removeChannel(projectsChannel);
         projectsChannel = null;
@@ -1647,12 +1752,13 @@ export const SupabaseSyncService = {
             }
           }
         )
-        .subscribe();
+        .subscribe((status: string) => updateChannelStatus('tickets', status));
     } catch (err) {
       console.warn('Realtime subscription for tickets failed:', err);
     }
 
     return () => {
+      clearChannelStatus('tickets');
       if (ticketsChannel && client) {
         client.removeChannel(ticketsChannel);
         ticketsChannel = null;
@@ -1787,15 +1893,16 @@ export const SupabaseSyncService = {
         if (!client) throw new Error('عدم دسترسی به سرور ابری.');
         const id = op.payload?.id;
         const requestData = op.payload?.patch || op.payload;
-        if (!id) throw new Error('شناسه درخواست متریال نامعتبر است.');
+        if (!id) throw new PermanentError('شناسه درخواست متریال نامعتبر است.');
 
         // فراخوانی تابع امن و ایدمپوتنت create_material_request در سرور ابری
-        const { error: rpcError } = await client.rpc('create_material_request', {
+        const { error: rpcError, status } = await client.rpc('create_material_request', {
           id,
           request_data: requestData,
         });
 
         if (rpcError) {
+          (rpcError as any).status = status;
           if (isMissingRpcFunctionError(rpcError)) {
             const err = new Error('تابع ثبت درخواست متریال در سرور در انتظار اجرای مایگریشن 014 است.');
             (err as any).code = 'FEATURE_NOT_IMPLEMENTED_ON_SERVER';
@@ -1811,15 +1918,16 @@ export const SupabaseSyncService = {
         if (!client) throw new Error('عدم دسترسی به سرور ابری.');
         const id = op.payload?.id;
         const patch = op.payload?.patch || op.payload;
-        if (!id) throw new Error('شناسه درخواست متریال نامعتبر است.');
+        if (!id) throw new PermanentError('شناسه درخواست متریال نامعتبر است.');
 
         // فراخوانی تابع محافظت‌شده patch_material_request
-        const { error: rpcError } = await client.rpc('patch_material_request', {
+        const { error: rpcError, status } = await client.rpc('patch_material_request', {
           id,
           patch,
         });
 
         if (rpcError) {
+          (rpcError as any).status = status;
           if (isMissingRpcFunctionError(rpcError)) {
             const err = new Error('تابع به‌روزرسانی درخواست متریال در سرور در انتظار اجرای مایگریشن 014 است.');
             (err as any).code = 'FEATURE_NOT_IMPLEMENTED_ON_SERVER';
@@ -1834,8 +1942,9 @@ export const SupabaseSyncService = {
         const client = this.getClient();
         if (!client) throw new Error('عدم دسترسی به سرور ابری.');
         const id = op.payload?.id || op.payload;
-        const { error } = await client.from('material_requests').delete().eq('id', id);
+        const { error, status } = await client.from('material_requests').delete().eq('id', id);
         if (error) {
+          (error as any).status = status;
           if (error.code === '42P01' || error.message.includes('does not exist')) {
             const err = new Error('جدول درخواست‌های متریال در سرور در انتظار اجرای مایگریشن 014 است.');
             (err as any).code = 'FEATURE_NOT_IMPLEMENTED_ON_SERVER';
@@ -1855,11 +1964,26 @@ export const SupabaseSyncService = {
     const client = this.getClient();
     if (!client) return null;
     try {
-      const { data, error } = await client
+      let { data, error, status } = await client
         .from('projects')
         .select('data, updated_at')
         .eq('id', projectId)
         .maybeSingle();
+
+      if (error) {
+        (error as any).status = status;
+        if (isAuthOrJwtError(error)) {
+          const refreshed = await this.refreshSessionSafe();
+          if (refreshed) {
+            ({ data, error, status } = await client
+              .from('projects')
+              .select('data, updated_at')
+              .eq('id', projectId)
+              .maybeSingle());
+            if (error) (error as any).status = status;
+          }
+        }
+      }
 
       if (error) {
         if (!isTransientError(error, !!getCachedProfile()) && error.name !== 'AbortError') {
@@ -1935,6 +2059,8 @@ export const SupabaseSyncService = {
     }
     if (!uid) return;
 
+    await this.ensureFreshSession();
+
     await Outbox.processQueue({
       currentUserId: uid,
       getCurrentSessionEpoch: sessionEpochGetter,
@@ -1989,14 +2115,7 @@ export const SupabaseSyncService = {
           throw err;
         }
       },
-      refreshSession: async () => {
-        try {
-          const { data, error } = await client.auth.refreshSession();
-          return !error && !!data?.session;
-        } catch {
-          return false;
-        }
-      },
+      refreshSession: () => this.refreshSessionSafe(),
       hasSession: () => {
         return !!getCachedProfile();
       },
@@ -2122,12 +2241,13 @@ export const SupabaseSyncService = {
             }
           }
         )
-        .subscribe();
+        .subscribe((status: string) => updateChannelStatus('settings', status));
     } catch (err) {
       console.warn('Realtime subscription for settings failed:', err);
     }
 
     return () => {
+      clearChannelStatus('settings');
       if (settingsChannel && client) {
         client.removeChannel(settingsChannel);
         settingsChannel = null;
@@ -2449,15 +2569,22 @@ export const SupabaseSyncService = {
   /**
    * دریافت لیست درخواست‌های تغییر زمان‌بندی (P1 Task 2E)
    */
-  async fetchScheduleChangeRequests(): Promise<any[]> {
+  async fetchScheduleChangeRequests(options: { strict?: boolean } = {}): Promise<any[]> {
     const client = this.getClient();
-    if (!client) return [];
+    if (!client) {
+      if (options.strict) throw new Error('no client');
+      return [];
+    }
     try {
       const { data, error } = await client
         .from('schedule_change_requests')
         .select('*')
         .order('requested_at', { ascending: false });
-      if (error || !data) return [];
+      if (error) {
+        if (options.strict) throw error;
+        return [];
+      }
+      if (!data) return [];
       return data.map((r: any) => ({
         id: r.id,
         projectId: r.project_id,
@@ -2481,7 +2608,8 @@ export const SupabaseSyncService = {
         reviewedAt: r.reviewed_at,
         reviewNotes: r.review_notes,
       }));
-    } catch {
+    } catch (err) {
+      if (options.strict) throw err;
       return [];
     }
   },
@@ -2556,8 +2684,9 @@ export const SupabaseSyncService = {
       const channel = (client as any)
         .channel('talaie_material_requests_channel')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'material_requests' }, () => onReload())
-        .subscribe();
+        .subscribe((status: string) => updateChannelStatus('material_requests', status));
       return () => {
+        clearChannelStatus('material_requests');
         try {
           client.removeChannel(channel);
         } catch {}
@@ -2583,8 +2712,9 @@ export const SupabaseSyncService = {
             onReload();
           }
         )
-        .subscribe();
+        .subscribe((status: string) => updateChannelStatus('schedule_changes', status));
       return () => {
+        clearChannelStatus('schedule_changes');
         try {
           client.removeChannel(channel);
         } catch {}
@@ -2595,12 +2725,7 @@ export const SupabaseSyncService = {
   },
 };
 
-// پردازش صف آفلاین در زمان اتصال مجدد اینترنت
-if (typeof window !== 'undefined') {
-  window.addEventListener('talaie-trigger-offline-sync', () => {
-    SupabaseSyncService.processOfflineQueue();
-  });
-}
+// Note: talaie-trigger-offline-sync is handled inside App.tsx with sessionEpochRef + currentUser.id scoping.
 
 configureErrorReporter({
   getUser: () => {

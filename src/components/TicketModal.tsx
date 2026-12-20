@@ -26,7 +26,7 @@ interface Props {
   project: Project;
   currentUser: User;
   onClose: () => void;
-  onSubmit: (ticket: Ticket) => Promise<void> | void;
+  onSubmit: (ticket: Ticket) => Promise<void | boolean> | void;
 }
 
 interface TicketTypeConfig {
@@ -180,6 +180,7 @@ export const TicketModal: React.FC<Props> = ({ project, currentUser, onClose, on
       await onSubmit(newTicket);
     } catch (err: any) {
       setTicketError(err.message || 'خطا در ثبت تیکت.');
+    } finally {
       setSubmitting(false);
     }
   };

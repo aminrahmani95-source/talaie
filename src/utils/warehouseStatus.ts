@@ -167,8 +167,8 @@ export function buildWarehousePatch(
 
   const handoverPatch = (h: ProjectTechnicalHandover): ProjectTechnicalHandover => {
     const next = { ...h };
-    // پرچم مهاجرت تاریخی هرگز از سمت کاربر ارسال نمی‌شود
-    if (!project.technicalHandover?.isHistoricalMigration) delete (next as any).isHistoricalMigration;
+    // پرچم مهاجرت تاریخی هرگز از سمت کاربر ارسال نمی‌شود (روی پروژه‌های قدیمی هم باید پاک شود)
+    delete (next as any).isHistoricalMigration;
     return next;
   };
 

@@ -55,6 +55,9 @@ export const SalesFeedbackModal: React.FC<Props> = ({ project, onClose, onSubmit
     setBusy(true);
     try {
       if (await onSubmit(input)) onClose();
+      else setError('ثبت بازخورد انجام نشد؛ لطفاً دوباره تلاش کنید.');
+    } catch (err: any) {
+      setError(err?.message || 'خطا در ثبت بازخورد کارفرما.');
     } finally {
       setBusy(false);
     }

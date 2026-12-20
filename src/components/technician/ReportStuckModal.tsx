@@ -130,6 +130,7 @@ export const ReportStuckModal: React.FC<Props> = ({
       await onSubmit(incident, handoverPayload);
     } catch (err: any) {
       setError(err.message || 'خطا در ثبت توقف پروژه.');
+    } finally {
       setIsSubmitting(false);
     }
   };

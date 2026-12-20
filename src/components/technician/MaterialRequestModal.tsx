@@ -28,7 +28,7 @@ interface Props {
   project: Project;
   currentUser: User;
   onClose: () => void;
-  onSubmit: (request: MaterialRequest) => Promise<void> | void;
+  onSubmit: (request: MaterialRequest) => Promise<void | boolean> | void;
 }
 
 interface DraftItem {
@@ -164,6 +164,7 @@ export const MaterialRequestModal: React.FC<Props> = ({
       await onSubmit(payload);
     } catch (err: any) {
       setErrorMessage(err?.message || 'خطا در ثبت درخواست متریال.');
+    } finally {
       setSubmitting(false);
     }
   };

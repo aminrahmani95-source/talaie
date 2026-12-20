@@ -259,12 +259,14 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
   const multiDay = isProjectMultiDay(project);
   const work = calculateWorkSessionsSummary(project.workSessions || [], project.startedAt, project.completedAt);
 
-  const run = async (patch: Record<string, unknown>, msg: string, autoReason: string) => {
+  const run = async (patch: Record<string, unknown>, msg: string, autoReason: string): Promise<boolean> => {
     setBusy(true);
     try {
-      await onApplyPatch(project.id, { ...patch, _auditReason: reasonTrim || autoReason }, msg);
+      const ok = await onApplyPatch(project.id, { ...patch, _auditReason: reasonTrim || autoReason }, msg);
+      if (ok === false) return false;
       setReason('');
       setConfirmReset(false);
+      return true;
     } finally {
       setBusy(false);
     }
@@ -297,11 +299,12 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
     const existingAmendments = project.planAmendments || [];
     const updatedAmendments = [...existingAmendments, amendment];
 
-    await run(
+    const ok = await run(
       { planAmendments: updatedAmendments },
       'اصلاحیه طرح با موفقیت ثبت شد.',
       `اصلاحیه طرح: تغییر مقدار ${act.title} به ${newQtyNum} (${amendReason.trim()})`
     );
+    if (!ok) return;
 
     setShowAddAmendment(false);
     setAmendActivityId('');
@@ -345,11 +348,12 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
         newScheduledDate: transferNewDate || undefined,
       });
 
-      await run(
+      const ok = await run(
         patch as unknown as Record<string, unknown>,
         `پروژه با موفقیت به «${targetTeam.name}» منتقل شد.`,
         `انتقال رسمی اکیپ: ${transferReason.trim()}`
       );
+      if (!ok) return;
       setShowTransferForm(false);
       setTransferReason('');
       setTargetTeamId('');

@@ -590,32 +590,49 @@ export const TechnicianDashboard: React.FC<Props> = ({
             </div>
 
             <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  const target = staleModalProject;
-                  setStaleModalProject(null);
-                  onOpenCompletionModal(target);
-                }}
-                className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>تمام شد (ثبت اتمام و ارسال به QC)</span>
-              </button>
+              {staleModalProject.status === 'EN_ROUTE' ? (
+                <>
+                  <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 leading-relaxed">
+                    این پروژه هنوز در وضعیت <strong>در مسیر</strong> است و پیش از شروع نصب نمی‌توان اتمام یا توقف موقت برایش ثبت کرد. اگر به محل رسیده‌اید، روی کارت همین پروژه در بخش بالا دکمه‌ی <strong>«رسیدم / شروع نصب»</strong> را بزنید.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setStaleModalProject(null)}
+                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-brand hover:opacity-95 text-[#14110B] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span>بازگشت به کارت کار برای شروع نصب</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = staleModalProject;
+                      setStaleModalProject(null);
+                      onOpenCompletionModal(target);
+                    }}
+                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>تمام شد (ثبت اتمام و ارسال به QC)</span>
+                  </button>
 
-              {onOpenDailyLogModal && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = staleModalProject;
-                    setStaleModalProject(null);
-                    onOpenDailyLogModal(target);
-                  }}
-                  className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <PauseCircle className="w-4 h-4 shrink-0" />
-                  <span>هنوز تمام نشده / ادامه دارد (ثبت گزارش و توقف موقت)</span>
-                </button>
+                  {onOpenDailyLogModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = staleModalProject;
+                        setStaleModalProject(null);
+                        onOpenDailyLogModal(target);
+                      }}
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <PauseCircle className="w-4 h-4 shrink-0" />
+                      <span>هنوز تمام نشده / ادامه دارد (ثبت گزارش و توقف موقت)</span>
+                    </button>
+                  )}
+                </>
               )}
 
               {onReportStuck && (

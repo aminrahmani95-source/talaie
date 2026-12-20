@@ -37,6 +37,9 @@ export const SalesSignoffModal: React.FC<Props> = ({ project, onClose, onSubmit 
     try {
       const ok = await onSubmit(input);
       if (ok) onClose();
+      else setError('ثبت امضا انجام نشد؛ لطفاً دوباره تلاش کنید.');
+    } catch (err: any) {
+      setError(err?.message || 'خطا در ثبت امضای کارفرما.');
     } finally {
       setSaving(false);
     }

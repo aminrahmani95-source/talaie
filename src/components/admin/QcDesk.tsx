@@ -388,8 +388,8 @@ export const QcDesk: React.FC<Props> = ({
 
     try {
       await onPatchProject(selectedProject.id, patch);
-    } catch {
-      return;
+    } catch (err) {
+      throw err;
     }
     setIsRejectModalOpen(false);
     setIsMobileDetailOpen(false);
@@ -1411,9 +1411,10 @@ export const QcDesk: React.FC<Props> = ({
 
       </>
       )}
-      {/* QC Rejection Modal */}
-      {selectedProject && (
+      {/* QC Rejection Modal (keyed by projectId and only mounted when open so state never leaks across projects) */}
+      {selectedProject && isRejectModalOpen && (
         <QcRejectModal
+          key={selectedProject.id}
           project={selectedProject}
           isOpen={isRejectModalOpen}
           onClose={() => setIsRejectModalOpen(false)}

@@ -75,6 +75,7 @@ export const QcRejectModal: React.FC<Props> = ({
       await onSubmit(finalReason, newScheduledDate || undefined);
     } catch (err: any) {
       setError(err.message || 'خطا در ثبت دستور اصلاح.');
+    } finally {
       setIsSubmitting(false);
     }
   };

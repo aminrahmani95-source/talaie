@@ -418,6 +418,8 @@ export const MonthPlanner: React.FC<Props> = ({
       await onReviewScheduleChange(reviewingRequest.id, decision, reviewNotes);
       setReviewingRequest(null);
       setReviewNotes('');
+    } catch (err: any) {
+      triggerToast('error', err?.message || 'خطا در ثبت تصمیم تغییر برنامه.');
     } finally {
       setIsSubmittingReview(false);
     }

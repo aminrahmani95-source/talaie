@@ -40,6 +40,9 @@ interface SalesBookingRow {
   sales_rep_name: string;
   created_at: string;
   updated_at?: string;
+  converted_to_project_id?: string | null;
+  scheduled_installation_date?: string | null;
+  assigned_installation_team_id?: string | null;
   data?: Partial<SalesProjectBooking> | null;
 }
 
@@ -61,6 +64,9 @@ export function bookingToRow(b: SalesProjectBooking): SalesBookingRow {
     sales_rep_name: b.salesRepName,
     created_at: b.createdAt,
     updated_at: new Date().toISOString(),
+    converted_to_project_id: b.convertedToProjectId ?? null,
+    scheduled_installation_date: b.scheduledInstallationDate ?? null,
+    assigned_installation_team_id: b.assignedInstallationTeamId ?? null,
     // نسخه کامل رکورد (شامل daysDetails و اطلاعات تبدیل به پروژه) برای سازگاری رو به جلو.
     // عکسی که هنوز آپلود نشده (base64) به جدول نمی‌رود.
     data: b.proposalImages?.some((img) => img.url?.startsWith('data:'))
@@ -86,6 +92,9 @@ export function rowToBooking(row: SalesBookingRow): SalesProjectBooking {
     salesRepId: row.sales_rep_id,
     salesRepName: row.sales_rep_name,
     createdAt: row.created_at,
+    ...(row.converted_to_project_id ? { convertedToProjectId: row.converted_to_project_id } : {}),
+    ...(row.scheduled_installation_date ? { scheduledInstallationDate: row.scheduled_installation_date } : {}),
+    ...(row.assigned_installation_team_id ? { assignedInstallationTeamId: row.assigned_installation_team_id } : {}),
   };
   // ستون‌های جدول مرجع هستند؛ data فقط فیلدهای تکمیلی را اضافه می‌کند
   return { ...(row.data || {}), ...fromColumns };
@@ -141,6 +150,7 @@ async function uploadPendingProposalPhotos(ids: string[]): Promise<Set<string>> 
 }
 
 let syncInFlight: Promise<void> | null = null;
+let rerunRequested = false;
 let warnedUnavailable = false;
 let lastSyncError: string | null = null;
 let retryTimer: number | null = null;
@@ -202,12 +212,21 @@ async function pushPending(): Promise<void> {
     deletes: latest.deletes.filter((id) => !doneDeletes.has(id)),
   });
   if (firstError) throw firstError;
+  if (photosNotReady.size > 0) {
+    throw new Error('برخی عکس‌های پروپوزال رزرو هنوز آپلود نشده‌اند؛ تلاش مجدد زمان‌بندی شد.');
+  }
 }
 
 async function pullFromServer(): Promise<void> {
   const client = SupabaseSyncService.getClient();
   if (!client) return;
-  const { data, error } = await client.from(TABLE).select('*').order('created_at', { ascending: false });
+  let { data, error } = await client.from(TABLE).select('*').order('created_at', { ascending: false });
+  if (error && SupabaseSyncService.isAuthOrJwtError(error)) {
+    const refreshed = await SupabaseSyncService.refreshSessionSafe();
+    if (refreshed) {
+      ({ data, error } = await client.from(TABLE).select('*').order('created_at', { ascending: false }));
+    }
+  }
   if (error) throw error;
   const server = (data as SalesBookingRow[] | null)?.map(rowToBooking) || [];
   const merged = mergeServerBookings(server, getStoredBookings(), getPendingSalesSync());
@@ -219,11 +238,15 @@ async function pullFromServer(): Promise<void> {
 
 /** ارسال تغییرات معوق و دریافت آخرین وضعیت از سرور (ایمن برای فراخوانی مکرر) */
 export function syncSalesBookings(): Promise<void> {
-  if (syncInFlight) return syncInFlight;
+  if (syncInFlight) {
+    rerunRequested = true;
+    return syncInFlight;
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve();
 
   syncInFlight = (async () => {
     try {
+      await SupabaseSyncService.ensureFreshSession();
       // A booking the server refuses must not stop this device from receiving everyone
       // else's bookings: always pull, even when sending failed.
       let pushError: unknown = null;
@@ -257,6 +280,10 @@ export function syncSalesBookings(): Promise<void> {
       }
     } finally {
       syncInFlight = null;
+      if (rerunRequested) {
+        rerunRequested = false;
+        void syncSalesBookings();
+      }
     }
   })();
   return syncInFlight;

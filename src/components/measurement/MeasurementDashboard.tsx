@@ -62,7 +62,12 @@ export const MeasurementDashboard: React.FC<Props> = ({
   const handleOpenForm = (proj: Project) => {
     setSelectedProjectId(proj.id);
     setVerifiedDimensions(proj.secondMeasurementDetails?.verifiedDimensions || '');
-    setSiteReadinessNotes(proj.secondMeasurementDetails?.siteReadinessNotes || '');
+    const rawNotes = proj.secondMeasurementDetails?.siteReadinessNotes || '';
+    setSiteReadinessNotes(rawNotes);
+    const approved = Boolean(proj.secondMeasurementDetails?.isReadinessApproved);
+    setIsDrywallOk(approved || rawNotes.includes('سقف و کناف: تایید'));
+    setIsElectricalOk(approved || rawNotes.includes('برق 220 ولت: تایید'));
+    setIsAccessOk(approved || rawNotes.includes('دسترسی فضا: تایید'));
     setPhotos(proj.secondMeasurementDetails?.photos || []);
     setError('');
   };

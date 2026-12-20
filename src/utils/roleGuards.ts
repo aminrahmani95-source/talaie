@@ -74,7 +74,8 @@ export function canAccessProject(user: User, project: Project, userTeamId?: stri
     user.role === 'SCHEDULING_COORDINATOR' ||
     user.role === 'WAREHOUSE' ||
     user.role === 'MEASUREMENT_LEAD' ||
-    user.role === 'SALES_REP'
+    user.role === 'SALES_REP' ||
+    (user.role as string) === 'SALES'
   ) {
     return true;
   }
@@ -305,7 +306,15 @@ export function validateProjectPatchRoleGuards(
 
   // 0.2. گارد اختصاصی تایید تحویل انتقال اکیپ (Phase P2.2)
   if (patch.teamTransfers !== undefined) {
-    validateTeamTransferAcknowledgmentPatch(user, project, patch.teamTransfers, userTeamId);
+    const existingTransfers = Array.isArray(project.teamTransfers) ? project.teamTransfers : [];
+    const isManagerAppendingNewTransfer =
+      (user.role === 'QC_MANAGER' || user.role === 'SCHEDULING_COORDINATOR') &&
+      Array.isArray(patch.teamTransfers) &&
+      patch.teamTransfers.length === existingTransfers.length + 1 &&
+      existingTransfers.every((prev, idx) => JSON.stringify(prev) === JSON.stringify(patch.teamTransfers![idx]));
+    if (!isManagerAppendingNewTransfer) {
+      validateTeamTransferAcknowledgmentPatch(user, project, patch.teamTransfers, userTeamId);
+    }
   }
 
   // 1. گارد امنیتی طرح اولیه نصب: طرح اولیه پس از قفل شدن یا زمان‌بندی تغییرناپذیر است (حتی برای مدیر QC)
@@ -476,6 +485,16 @@ export function validateProjectPatchRoleGuards(
   if (user.role === 'MEASUREMENT_LEAD') {
     const allowedLeadKeys = new Set(['secondMeasurementDetails', 'siteReadiness', 'notes', 'updatedAt']);
     for (const key of Object.keys(patch)) {
+      if (key === 'status') {
+        const isValidReadinessTransition =
+          project.status === 'MEASUREMENT_PENDING' &&
+          patch.status === 'SCHEDULED' &&
+          Boolean(patch.secondMeasurementDetails?.isReadinessApproved);
+        if (!isValidReadinessTransition) {
+          throw new PermanentError('دسترسی غیرمجاز: مسئول اندازه‌گیری دوم فقط پس از تایید آمادگی بستر مجاز به انتقال وضعیت به زمان‌بندی شده است.');
+        }
+        continue;
+      }
       if (!allowedLeadKeys.has(key)) {
         throw new PermanentError(`دسترسی غیرمجاز: مسئول اندازه‌گیری دوم اجازه تغییر فیلد «${key}» را ندارد.`);
       }

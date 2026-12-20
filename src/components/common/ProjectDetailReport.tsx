@@ -22,7 +22,7 @@ interface Props {
   audience: ReportAudience;
   onClose: () => void;
   /** فقط مدیر: ارجاع گزارش به کارشناسان فروش */
-  onShareWithSales?: (shares: ProjectSalesShare[]) => void | Promise<void>;
+  onShareWithSales?: (shares: ProjectSalesShare[]) => void | Promise<void | boolean>;
   currentUserName?: string;
   /** تیکت‌ها و نامه‌های ارجاع به کارفرما (قابل مشاهده و PDF) بالای گزارش */
   showTicketsAndLetters?: boolean;

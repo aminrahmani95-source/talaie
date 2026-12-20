@@ -115,6 +115,7 @@ export interface FailedOperation {
   userId: string;
   type: OutboxMutationType;
   payload: any;
+  baselineSnapshot?: OutboxOperation['baselineSnapshot'];
   errorReason: string;
   failedAt: number;
   retryCount: number;
@@ -172,9 +173,17 @@ export function isOpInFlight(opId: string): boolean {
   return false;
 }
 
+let pendingRerunHandlers: OutboxQueueHandlers | null = null;
+let pendingRerunTimer: ReturnType<typeof setTimeout> | null = null;
+
 export function abortActiveProcessing(): void {
   activeProcessingRunId++;
   isProcessing = false;
+  pendingRerunHandlers = null;
+  if (pendingRerunTimer !== null) {
+    clearTimeout(pendingRerunTimer);
+    pendingRerunTimer = null;
+  }
   // NOTE: In-flight leases remain held until their physical network promises settle.
   // This prevents race conditions where a new session dispatches duplicate requests.
 }
@@ -182,6 +191,11 @@ export function abortActiveProcessing(): void {
 export function resetProcessingStateForTesting(): void {
   activeProcessingRunId++;
   isProcessing = false;
+  pendingRerunHandlers = null;
+  if (pendingRerunTimer !== null) {
+    clearTimeout(pendingRerunTimer);
+    pendingRerunTimer = null;
+  }
   for (const lease of activeLeases.values()) {
     if (lease.watchdogTimer) clearTimeout(lease.watchdogTimer);
   }
@@ -497,6 +511,7 @@ async function moveOpToFailed(op: OutboxOperation, rawReason: string): Promise<v
       userId: op.userId,
       type: op.type,
       payload: op.payload,
+      ...(op.baselineSnapshot ? { baselineSnapshot: op.baselineSnapshot } : {}),
       errorReason,
       failedAt: Date.now(),
       retryCount: op.retryCount + 1,
@@ -654,6 +669,18 @@ export function isPermanentError(err: any, hasSession: boolean = true): boolean 
  * - UPDATE_SETTINGS: only the changed fields (payload.changedKeys) are applied over the server copy; older ops without it overwrite (legacy) — admin (src/utils/supabase.ts:1243-1250)
  * - PATCH_MATERIAL_REQUEST: RPC validates status transitions and dispatch states; repeat throws exception (014_p2_3_material_requests.sql:282-285)
  */
+function isAuthOrJwtFailure(err: any): boolean {
+  if (!err) return false;
+  const code = String(err?.code || '');
+  const status = Number(err?.status ?? err?.statusCode ?? 0);
+  const msg = String(err?.message || '').toLowerCase();
+  if (code === '42501' || code === 'PGRST301' || status === 401) return true;
+  if (status === 403 && /jwt|token|unauthor|row-level security|expired|permission/.test(msg)) return true;
+  if (status === 400 && /jwt|exp.*claim|invalid.*token|expired/.test(msg)) return true;
+  if (/jwt expired|'exp' claim timestamp check failed|invalid jwt/.test(msg)) return true;
+  return false;
+}
+
 export function isOperationRetrySafe(type: OutboxMutationType): boolean {
   switch (type) {
     case 'DELETE_TICKET':
@@ -1163,16 +1190,18 @@ export const Outbox = {
             return;
           }
           failedStore.delete(id);
-          // Preserve original createdAt to maintain FIFO ordering!
+          // Preserve original createdAt and baselineSnapshot to maintain FIFO ordering & array rebasing!
           const restoredOp: OutboxOperation = {
             id: item.id,
             orderingKey: item.orderingKey,
             userId: item.userId,
             type: item.type,
             payload: item.payload,
+            ...(item.baselineSnapshot ? { baselineSnapshot: item.baselineSnapshot } : {}),
             createdAt: item.originalCreatedAt || Date.now(),
             retryCount: 0,
             nextRetryAt: 0,
+            executionState: 'QUEUED',
           };
           pendingStore.put(restoredOp);
         }
@@ -1386,7 +1415,8 @@ export const Outbox = {
           const isServerNotImplementedError =
             item.errorReason.includes('FEATURE_NOT_IMPLEMENTED_ON_SERVER') ||
             item.errorReason.includes('همگام‌سازی ابری متریال هنوز در سرور فعال نشده است') ||
-            item.errorReason.includes('در انتظار مایگریشن');
+            item.errorReason.includes('در انتظار مایگریشن') ||
+            item.errorReason.includes('در انتظار اجرای مایگریشن');
 
           if (isMaterialOp && isServerNotImplementedError) {
             if (!pendingIds.has(item.id)) {
@@ -1471,6 +1501,22 @@ export const Outbox = {
             // photos still waiting to upload are stored as empty entries: don't show or reuse them
             for (const field of ['beforePhotos', 'afterPhotos', 'completionPhotos', 'unavailabilityPhotos']) {
               if (Array.isArray(rest[field])) rest[field] = (rest[field] as unknown[]).filter((ph) => ph !== '');
+            }
+            if (Array.isArray(rest.proposalImages)) {
+              rest.proposalImages = (rest.proposalImages as any[]).filter((img) => img && img.url !== '');
+            }
+            if (Array.isArray(rest.dailyLogs)) {
+              rest.dailyLogs = (rest.dailyLogs as any[]).map((log) =>
+                log && Array.isArray(log.photos) ? { ...log, photos: log.photos.filter((ph: unknown) => ph !== '') } : log
+              );
+            }
+            if (Array.isArray(rest.stuckIncidents)) {
+              rest.stuckIncidents = (rest.stuckIncidents as any[]).map((inc) =>
+                inc && Array.isArray(inc.photos) ? { ...inc, photos: inc.photos.filter((ph: unknown) => ph !== '') } : inc
+              );
+            }
+            if (rest.customerSignature === '') {
+              delete rest.customerSignature;
             }
             result[idx] = { ...result[idx], ...(rest as Partial<Project>) };
           }
@@ -1651,9 +1697,12 @@ export const Outbox = {
    * If Web Locks API is unavailable, fails closed (returns immediately).
    */
   async processQueue(handlers: OutboxQueueHandlers): Promise<void> {
-    if (isProcessing) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (!handlers.currentUserId) return;
+    if (isProcessing) {
+      pendingRerunHandlers = handlers;
+      return;
+    }
 
     if (
       typeof navigator === 'undefined' ||
@@ -1847,6 +1896,10 @@ export const Outbox = {
               break;
             }
 
+            // Keep live server data so we can rebase list arrays AFTER photo uploads substitute
+            // storage paths (otherwise rebasing first shifts array indices and corrupts photo targets!).
+            let rebaseLiveServerData: Record<string, any> | undefined;
+
             // 6. Baseline snapshot conflict detection (for PATCH_PROJECT):
             if (op.executionState !== 'COMMITTED_LOCAL_ACK_PENDING' && op.type === 'PATCH_PROJECT' && op.baselineSnapshot) {
               if (!handlers.fetchProjectSnapshot) {
@@ -1949,17 +2002,8 @@ export const Outbox = {
                 break; // Hold this key, do not dispatch
               }
 
-              // Keep list items (daily logs, defects, sessions…) that other devices added since
-              // this change was made; the server would otherwise replace the whole list.
               if (op.baselineSnapshot.arrayIds && liveSnapshot.data) {
-                if (op.payload?.patch) {
-                  op.payload = {
-                    ...op.payload,
-                    patch: rebasePatchArrays(op.payload.patch, op.baselineSnapshot.arrayIds, liveSnapshot.data),
-                  };
-                } else if (op.payload) {
-                  op.payload = rebasePatchArrays(op.payload, op.baselineSnapshot.arrayIds, liveSnapshot.data);
-                }
+                rebaseLiveServerData = liveSnapshot.data;
               }
             }
 
@@ -2019,7 +2063,7 @@ export const Outbox = {
 
                   let resolvedAfterRefresh = false;
                   let finalUploadErr = uploadErr;
-                  if (uploadErr?.code === '42501' && handlers.refreshSession) {
+                  if (isAuthOrJwtFailure(uploadErr) && handlers.refreshSession) {
                     try {
                       const refreshed = await handlers.refreshSession();
                       if (!isSessionValid(op)) {
@@ -2117,6 +2161,19 @@ export const Outbox = {
               // Revalidate session identity and epoch immediately before durable pre-dispatch persistence!
               if (!isSessionValid(op)) return;
 
+              // Now that all photo targets have been substituted at their original array indices,
+              // safely rebase list items (daily logs, defects, sessions...) added by other devices.
+              if (op.baselineSnapshot?.arrayIds && rebaseLiveServerData) {
+                if (op.payload?.patch) {
+                  op.payload = {
+                    ...op.payload,
+                    patch: rebasePatchArrays(op.payload.patch, op.baselineSnapshot.arrayIds, rebaseLiveServerData),
+                  };
+                } else if (op.payload) {
+                  op.payload = rebasePatchArrays(op.payload, op.baselineSnapshot.arrayIds, rebaseLiveServerData);
+                }
+              }
+
               // B. Durable Pre-Dispatch IN_FLIGHT Persistence:
               // Must be committed to disk BEFORE server mutation dispatch.
               // If persistence fails or aborts, DO NOT dispatch and halt this ordering key!
@@ -2149,7 +2206,7 @@ export const Outbox = {
                 mutationSucceeded = true;
               } catch (mutationErr: any) {
                 finalMutationErr = mutationErr;
-                if (mutationErr?.code === '42501' && handlers.refreshSession) {
+                if (isAuthOrJwtFailure(mutationErr) && handlers.refreshSession) {
                   try {
                     const refreshed = await handlers.refreshSession();
                     if (!isSessionValid(op)) return;
@@ -2200,7 +2257,6 @@ export const Outbox = {
                 lastServerWriteAt.set(op.orderingKey, Date.now());
                 const serverCopy = (op as any).__serverCopy;
                 delete (op as any).__serverCopy;
-                if (serverCopy) notifyServerCopy(op.orderingKey, serverCopy);
                 // Confirmed Server Success:
                 // Step C1: Persist durable COMMITTED_LOCAL_ACK_PENDING state before local deletion
                 op.executionState = 'COMMITTED_LOCAL_ACK_PENDING';
@@ -2243,8 +2299,11 @@ export const Outbox = {
                 }
 
                 if (ackSuccess) {
-                  // Check session epoch for UI notification:
-                  if (!isSessionValid(op)) {
+                  // Notify UI with server copy ONLY AFTER op is deleted from STORE_PENDING
+                  // so applyPendingToProjects never re-applies this stale local patch over serverCopy.
+                  if (isSessionValid(op)) {
+                    if (serverCopy) notifyServerCopy(op.orderingKey, serverCopy);
+                  } else {
                     console.info(
                       `[Outbox] Op ${op.id} succeeded on server; UI notification dropped (session changed).`
                     );
@@ -2281,6 +2340,15 @@ export const Outbox = {
         isProcessing = false;
       }
       await updateCountsInternal();
+      if (pendingRerunHandlers && !isProcessing) {
+        const nextHandlers = pendingRerunHandlers;
+        pendingRerunHandlers = null;
+        if (pendingRerunTimer !== null) clearTimeout(pendingRerunTimer);
+        pendingRerunTimer = setTimeout(() => {
+          pendingRerunTimer = null;
+          void Outbox.processQueue(nextHandlers);
+        }, 0);
+      }
     }
   },
 

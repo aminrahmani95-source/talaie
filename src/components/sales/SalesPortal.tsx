@@ -49,7 +49,7 @@ import {
   getSalesDayStatus,
   MAX_JOB_DAYS,
 } from '../../utils/salesCapacity';
-import { getUpcomingDays, toPersianDigits } from '../../utils/jalali';
+import { getUpcomingDays, toPersianDigits, formatJalali } from '../../utils/jalali';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 interface Props {
@@ -72,7 +72,9 @@ interface Props {
 type TabType = 'calendar' | 'all-bookings' | 'my-projects' | 'installs';
 
 export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, projects, tickets = [], materialRequests = [], users = [], onSetDayClosed, onSalesSignoff, onSalesFeedback }) => {
-  const showMyProjects = currentUser.role === 'SALES_REP' && Array.isArray(projects);
+  const showMyProjects =
+    (currentUser.role === 'SALES_REP' || (currentUser.role as string) === 'SALES') &&
+    Array.isArray(projects);
   const isCeo = currentUser.role === 'CEO';
   const isQcManager = currentUser.role === 'QC_MANAGER';
   const isFullAdmin = isCeo || isQcManager;
@@ -136,15 +138,8 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
   const [salesSignoff, setSalesSignoff] = useState(false);
   const [notes, setNotes] = useState('');
 
-  // تاریخ درخواستی (شروع مستقیم از آذر ماه)
-  const upcomingDays = useMemo(() => {
-    const all = getUpcomingDays(105);
-    return all.filter((day) => {
-      const parts = day.persianDateStr.split('/');
-      const month = parseInt(parts[1], 10);
-      return month >= 9 || parseInt(parts[0], 10) > 1405;
-    });
-  }, []);
+  // همه‌ی روزهای پیش رو (بدون فیلتر سخت‌کدشده‌ی ماه ۹ سال ۱۴۰۵)
+  const upcomingDays = useMemo(() => getUpcomingDays(105), []);
   const [selectedDateKey, setSelectedDateKey] = useState<string>(
     upcomingDays[0]?.dateKey || ''
   );
@@ -277,27 +272,32 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
     }
 
     const selDay = upcomingDays.find((d) => d.dateKey === editDateKey);
-    const jalaliDateStr = selDay?.persianDateStr || editDateKey;
+    const jalaliDateStr = selDay?.persianDateStr || formatJalali(editDateKey);
 
-    updateSalesBooking(editingBooking.id, {
-      customerName: editCustomerName.trim(),
-      customerPhone: editCustomerPhone.trim(),
-      address: editAddress.trim(),
-      lathsCount: editLathsCount,
-      shadeCount: editProducts.shade,
-      railCount: editProducts.rail,
-      curtainCount: editProducts.curtain,
-      proposalImages: editProposalImages,
-      isSmart: editIsSmart,
-      salesSignoffRequired: editSalesSignoff,
-      notes: editNotes.trim(),
-      requestedDate: editDateKey,
-      jalaliDate: jalaliDateStr,
-      allocationMode: chosenOption.mode,
-      allocatedTeams: chosenOption.allocatedTeams,
-      allocatedDaysCount: chosenOption.requiredDays,
-      daysDetails: chosenOption.daysDetails,
-    });
+    try {
+      updateSalesBooking(editingBooking.id, {
+        customerName: editCustomerName.trim(),
+        customerPhone: editCustomerPhone.trim(),
+        address: editAddress.trim(),
+        lathsCount: editLathsCount,
+        shadeCount: editProducts.shade,
+        railCount: editProducts.rail,
+        curtainCount: editProducts.curtain,
+        proposalImages: editProposalImages,
+        isSmart: editIsSmart,
+        salesSignoffRequired: editSalesSignoff,
+        notes: editNotes.trim(),
+        requestedDate: editDateKey,
+        jalaliDate: jalaliDateStr,
+        allocationMode: chosenOption.mode,
+        allocatedTeams: chosenOption.allocatedTeams,
+        allocatedDaysCount: chosenOption.requiredDays,
+        daysDetails: chosenOption.daysDetails,
+      });
+    } catch (err: any) {
+      setEditFormError(err?.message || 'ذخیره تغییرات رزرو ناموفق بود.');
+      return;
+    }
 
     setEditingBooking(null);
     setSuccessToast(`تغییرات پروژه «${editCustomerName.trim()}» با موفقیت ذخیره و تقویم به‌روزرسانی شد.`);
@@ -384,7 +384,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
     }
 
     const selDay = upcomingDays.find((d) => d.dateKey === selectedDateKey);
-    const jalaliDateStr = selDay?.persianDateStr || selectedDateKey;
+    const jalaliDateStr = selDay?.persianDateStr || formatJalali(selectedDateKey);
 
     const newBooking = createSalesBooking({
       customerName: customerName.trim(),

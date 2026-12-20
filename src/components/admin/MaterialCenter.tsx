@@ -288,7 +288,7 @@ export const MaterialCenter: React.FC<Props> = ({
   };
 
   // Submit Dispatch
-  const handleSubmitDispatch = (e: React.FormEvent) => {
+  const handleSubmitDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!dispatchModalRequest || !currentUser) return;
 
@@ -313,7 +313,8 @@ export const MaterialCenter: React.FC<Props> = ({
         currentUser
       );
 
-      onUpdateMaterialRequest(updated);
+      const ok = await onUpdateMaterialRequest(updated);
+      if ((ok as unknown) === false) return;
       setDispatchModalRequest(null);
     } catch (err: any) {
       alert(err.message || 'خطا در ثبت ارسال متریال.');
@@ -329,7 +330,7 @@ export const MaterialCenter: React.FC<Props> = ({
   };
 
   // Submit Status Change
-  const handleSubmitStatus = (e: React.FormEvent) => {
+  const handleSubmitStatus = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!statusModalRequest || !currentUser) return;
 
@@ -343,7 +344,8 @@ export const MaterialCenter: React.FC<Props> = ({
         assignedUser ? { id: assignedUser.id, name: assignedUser.name } : undefined
       );
 
-      onUpdateMaterialRequest(updated);
+      const ok = await onUpdateMaterialRequest(updated);
+      if ((ok as unknown) === false) return;
       setStatusModalRequest(null);
     } catch (err: any) {
       alert(err.message || 'خطا در تغییر وضعیت.');
@@ -359,11 +361,24 @@ export const MaterialCenter: React.FC<Props> = ({
     setCopiedManifest(false);
   };
 
-  const handleCopyManifest = () => {
+  const handleCopyManifest = async () => {
     if (!manifestText) return;
-    navigator.clipboard.writeText(manifestText);
-    setCopiedManifest(true);
-    setTimeout(() => setCopiedManifest(false), 2000);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(manifestText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = manifestText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      setCopiedManifest(true);
+      setTimeout(() => setCopiedManifest(false), 2000);
+    } catch {
+      triggerToast('error', 'کپی خودکار در این مرورگر مجاز نیست؛ متن را دستی انتخاب و کپی کنید.');
+    }
   };
 
   // Referrals filter calculation
@@ -403,7 +418,7 @@ export const MaterialCenter: React.FC<Props> = ({
 
   const handleTicketResolutionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resolvingTicket) return;
+    if (!resolvingTicket || isSubmittingTicketAction) return;
 
     if (!onResolveTicket) {
       triggerToast('error', 'اکشن ثبت وضعیت تیکت فعال نیست.');
@@ -674,8 +689,8 @@ export const MaterialCenter: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    {/* یک کار اصلی (تأمین از انبار)، یک کار دوم (پیک)، بقیه در ⋯ */}
-                    {(() => {
+                    {/* یک کار اصلی (تأمین از انبار)، یک کار دوم (پیک)، بقیه در ⋯ — فقط برای ارجاع‌های باز */}
+                    {t.status !== 'RESOLVED' && (() => {
                       const start = (type: 'SUPPLIED' | 'DISPATCHED_COURIER' | 'DELAYED') => {
                         setResolvingTicket(t);
                         setTicketActionType(type);
@@ -1560,7 +1575,8 @@ export const MaterialCenter: React.FC<Props> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl text-xs font-black bg-raised hover:bg-hover text-ink flex items-center gap-1.5 shadow-md cursor-pointer transition active:scale-95 border border-line-strong"
+                  disabled={isSubmittingTicketAction}
+                  className="px-5 py-2 rounded-xl text-xs font-black bg-raised hover:bg-hover disabled:opacity-50 text-ink flex items-center gap-1.5 shadow-md cursor-pointer transition active:scale-95 border border-line-strong"
                 >
                   {isSubmittingTicketAction ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

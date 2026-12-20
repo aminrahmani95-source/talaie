@@ -30,6 +30,7 @@ import {
   canSendProjectToBooking,
   unlinkBookingFromProject,
   createSalesBooking,
+  deleteSalesBooking,
 } from './utils/salesCapacity';
 import { getUserRoleLabel } from './utils/roleLabels';
 import { buildWarehouseReferralTicket } from './utils/ticketFactory';
@@ -276,6 +277,8 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<SystemSettings>(() => StorageService.getSettings());
   const [scheduleChangeRequests, setScheduleChangeRequests] = useState<ScheduleChangeRequest[]>([]);
 
+  const hydratedUserIdRef = useRef<string | null>(null);
+
   // Fast offline restore of user-scoped cached data when user session is active
   useEffect(() => {
     if (currentUser?.id) {
@@ -288,10 +291,15 @@ export const App: React.FC = () => {
       }
       if (cachedTickets.length > 0) {
         setTickets(cachedTickets);
+        ticketsRef.current = cachedTickets;
       }
       if (cachedMaterials.length > 0) {
         setMaterialRequests(cachedMaterials);
+        materialRequestsRef.current = cachedMaterials;
       }
+      hydratedUserIdRef.current = currentUser.id;
+    } else {
+      hydratedUserIdRef.current = null;
     }
   }, [currentUser?.id]);
 
@@ -362,8 +370,8 @@ export const App: React.FC = () => {
 
   // Synchronous ref of tickets (used by handlers that append tickets after async commits)
   const ticketsRef = useLatestRef(tickets);
-
   const materialRequestsRef = useLatestRef(materialRequests);
+  const impersonatorCeoRef = useLatestRef(impersonatorCeo);
 
   // Request sequence tracker to drop stale server responses
   const fetchSeqRef = useRef<number>(0);
@@ -461,8 +469,15 @@ export const App: React.FC = () => {
 
     const unsubscribeAuth = SupabaseSyncService.onAuthStateChange((user) => {
       setCurrentUser((prevUser) => {
+        // Keep impersonated view intact when TOKEN_REFRESHED delivers the real CEO's profile
+        if (impersonatorCeoRef.current && user && prevUser && user.id === impersonatorCeoRef.current.id) {
+          return prevUser;
+        }
         if (prevUser?.id !== user?.id) {
           sessionEpochRef.current++;
+        }
+        if (user && prevUser && prevUser.id === user.id) {
+          return { ...prevUser, ...user, teamId: user.teamId ?? prevUser.teamId };
         }
         return user;
       });
@@ -481,6 +496,12 @@ export const App: React.FC = () => {
     }
 
     if (!currentUser?.id) {
+      setProjects([]);
+      projectsRef.current = [];
+      setTickets([]);
+      ticketsRef.current = [];
+      setMaterialRequests([]);
+      materialRequestsRef.current = [];
       setIsSyncedWithServer(false);
       setIsOfflineMode(false);
       return;
@@ -502,15 +523,17 @@ export const App: React.FC = () => {
       const currentSeq = ++fetchSeqRef.current;
       const fetchStartedAt = Date.now();
       try {
+        await SupabaseSyncService.ensureFreshSession();
         const [cloudProjects, cloudTickets, cloudUsers, cloudSettings, cloudTeams, cloudTeamMembers, cloudScheduleChanges, cloudMaterials] = await Promise.all([
           SupabaseSyncService.fetchProjects(),
-          SupabaseSyncService.fetchTickets(),
+          // Non-fatal: a slow tickets query must never discard projects or lock the app offline
+          SupabaseSyncService.fetchTickets().catch(() => null),
           // null = the request failed (keep what we have); [] = the server really has none
           SupabaseSyncService.fetchProfiles().catch(() => null),
           SupabaseSyncService.fetchSettings().catch(() => null),
           SupabaseSyncService.fetchInstallationTeams().catch(() => null),
           SupabaseSyncService.fetchTeamMembers().catch(() => null),
-          SupabaseSyncService.fetchScheduleChangeRequests().catch(() => []),
+          SupabaseSyncService.fetchScheduleChangeRequests({ strict: true }).catch(() => null),
           SupabaseSyncService.fetchMaterialRequests({ strict: true }).catch(() => null),
         ]);
 
@@ -519,6 +542,7 @@ export const App: React.FC = () => {
         // Material requests: the server list when it answered (this device's unsent requests
         // are added back by applyPendingToMaterialRequests below); the cache only if it failed.
         // Merging in the whole cache kept requests other devices had already closed or removed.
+        const baseTickets = cloudTickets ?? StorageService.getTickets(currentUser.id);
         const baseMaterials = cloudMaterials ?? StorageService.getMaterialRequests(currentUser.id);
 
         // Merge any pending outbox operations for current user so unsent local mutations don't vanish
@@ -532,7 +556,7 @@ export const App: React.FC = () => {
           fetchStartedAt,
         );
         const mergedTickets = keepNewerLocal(
-          await Outbox.applyPendingToTickets(cloudTickets, undefined, currentUser.id),
+          await Outbox.applyPendingToTickets(baseTickets, undefined, currentUser.id),
           ticketsRef.current,
           'ticket',
           fetchStartedAt,
@@ -552,12 +576,14 @@ export const App: React.FC = () => {
         setProjects(mergedProjects);
         projectsRef.current = mergedProjects;
         setTickets(mergedTickets);
+        ticketsRef.current = mergedTickets;
         setMaterialRequests(mergedMaterialRequests);
+        materialRequestsRef.current = mergedMaterialRequests;
         // People, teams and memberships: the server's answer replaces the local copy.
         // (It used to be merged with whatever this device had cached, so each device
         // kept its own extra/stale people and the lists differed between phone and PC.)
         applyServerPeople(cloudUsers, cloudTeams, cloudTeamMembers);
-        if (cloudScheduleChanges && cloudScheduleChanges.length >= 0) {
+        if (cloudScheduleChanges !== null) {
           setScheduleChangeRequests(cloudScheduleChanges);
         }
         if (mergedSettings) {
@@ -676,38 +702,52 @@ export const App: React.FC = () => {
           return [newTicket, ...prev];
         });
       },
-      onUpdate: (updatedTicket) => {
+      onUpdate: async (updatedTicket) => {
         if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+        const [merged] = await Outbox.applyPendingToTickets([updatedTicket], undefined, capturedUserId);
+        if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+        const nextTicket = merged || updatedTicket;
         // a ticket this device didn't have yet (e.g. created while it was offline) is added, not dropped
-        setTickets((prev) =>
-          prev.some((t) => t.id === updatedTicket.id)
-            ? prev.map((t) => (t.id === updatedTicket.id ? updatedTicket : t))
-            : [updatedTicket, ...prev],
-        );
+        setTickets((prev) => {
+          const next = prev.some((t) => t.id === nextTicket.id)
+            ? prev.map((t) => (t.id === nextTicket.id ? nextTicket : t))
+            : [nextTicket, ...prev];
+          ticketsRef.current = next;
+          return next;
+        });
       },
       onDelete: (deletedId) => {
         if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
-        setTickets((prev) => prev.filter((t) => t.id !== deletedId));
+        setTickets((prev) => {
+          const next = prev.filter((t) => t.id !== deletedId);
+          ticketsRef.current = next;
+          return next;
+        });
       },
     });
 
-    const unsubSettings = SupabaseSyncService.subscribeSettings((cloudSettings) => {
+    const unsubSettings = SupabaseSyncService.subscribeSettings(async (cloudSettings) => {
       if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
-      setSettings((prev) => ({ ...prev, ...cloudSettings }));
+      const merged = await Outbox.applyPendingToSettings(cloudSettings);
+      if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+      setSettings((prev) => ({ ...prev, ...merged }));
     });
 
     const unsubProfiles = SupabaseSyncService.subscribeProfiles((updatedProfiles) => {
       if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
       if (updatedProfiles && updatedProfiles.length > 0) {
         applyServerPeople(updatedProfiles, null, null);
-        setCurrentUser((prevUser) => {
-          if (!prevUser) return null;
-          const currentProfile = updatedProfiles.find((p) => p.id === prevUser.id);
-          if (!currentProfile || !currentProfile.active) {
-            SupabaseSyncService.signOut();
-            return null;
+        const me = updatedProfiles.find((p) => p.id === capturedUserId);
+        if (!me || !me.active) {
+          if (!impersonatorCeoRef.current) {
+            void SupabaseSyncService.signOut();
+            setCurrentUser(null);
           }
-          return { ...prevUser, ...currentProfile };
+          return;
+        }
+        setCurrentUser((prevUser) => {
+          if (!prevUser || prevUser.id !== me.id) return prevUser;
+          return { ...prevUser, ...me, teamId: prevUser.teamId };
         });
       }
     });
@@ -729,7 +769,7 @@ export const App: React.FC = () => {
     const unsubScheduleChanges = SupabaseSyncService.subscribeScheduleChanges(async () => {
       if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
       try {
-        const sc = await SupabaseSyncService.fetchScheduleChangeRequests();
+        const sc = await SupabaseSyncService.fetchScheduleChangeRequests({ strict: true });
         if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
         setScheduleChangeRequests(sc);
       } catch (err) {
@@ -755,11 +795,19 @@ export const App: React.FC = () => {
     const handleVisible = () => {
       if (document.visibilityState !== 'visible') return;
       if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
-      if (Date.now() - lastCatchUp < 20000) return;
+      // Always try flushing pending offline writes on wake-up
+      SupabaseSyncService.processOfflineQueue(currentUser.id, () => sessionEpochRef.current);
+      if (Date.now() - lastCatchUp < 5000) return;
       lastCatchUp = Date.now();
       loadCloudData();
     };
+    const handleTokenRefreshed = () => {
+      if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+      loadCloudData();
+      SupabaseSyncService.processOfflineQueue(currentUser.id, () => sessionEpochRef.current);
+    };
     document.addEventListener('visibilitychange', handleVisible);
+    window.addEventListener('talaie-token-refreshed', handleTokenRefreshed);
 
     // The server refused a change for good: the edit shown on this device is not real.
     // Warn once and reload the true state so this device matches the others again.
@@ -805,6 +853,7 @@ export const App: React.FC = () => {
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisible);
+      window.removeEventListener('talaie-token-refreshed', handleTokenRefreshed);
       window.removeEventListener(OPERATION_FAILED_EVENT, handleOperationFailed);
       window.removeEventListener(SERVER_COPY_EVENT, handleServerCopy);
       window.clearTimeout(failReloadTimer);
@@ -827,7 +876,7 @@ export const App: React.FC = () => {
   // Sales capacity bookings: sync local cache <-> Supabase so every device sees the same calendar
   useEffect(() => {
     if (!currentUser || authChecking) return;
-    if (!['SALES_REP', 'QC_MANAGER', 'CEO', 'SCHEDULING_COORDINATOR'].includes(currentUser.role)) return;
+    if (!['SALES_REP', 'SALES', 'QC_MANAGER', 'CEO', 'SCHEDULING_COORDINATOR'].includes(currentUser.role)) return;
     return startSalesBookingSync();
   }, [currentUser?.id, currentUser?.role, authChecking]);
 
@@ -1116,13 +1165,13 @@ export const App: React.FC = () => {
   }, [projects, currentUser?.id]);
 
   useEffect(() => {
-    if (currentUser?.id) {
+    if (currentUser?.id && hydratedUserIdRef.current === currentUser.id) {
       StorageService.saveTickets(tickets, currentUser.id);
     }
   }, [tickets, currentUser?.id]);
 
   useEffect(() => {
-    if (currentUser?.id) {
+    if (currentUser?.id && hydratedUserIdRef.current === currentUser.id) {
       StorageService.saveMaterialRequests(materialRequests, currentUser.id);
     }
   }, [materialRequests, currentUser?.id]);
@@ -1224,7 +1273,16 @@ export const App: React.FC = () => {
           return false;
         }
       } else if (mutation.type === 'CREATE_TICKET' || mutation.type === 'PATCH_TICKET') {
-        const ticket = mutation.payload?.ticket || mutation.payload;
+        const ticket =
+          mutation.type === 'PATCH_TICKET'
+            ? (() => {
+                const ticketId = mutation.payload?.id || mutation.orderingKey.replace('ticket:', '');
+                const existing = ticketsRef.current.find((t) => t.id === ticketId);
+                return existing
+                  ? { ...existing, ...(mutation.payload?.patch || {}) }
+                  : (mutation.payload?.patch || mutation.payload);
+              })()
+            : (mutation.payload?.ticket || mutation.payload);
         const project = projectsRef.current.find((p) => p.id === ticket?.projectId);
         try {
           validateTicketRoleGuards(currentUser, project, ticket, currentUser.teamId, {
@@ -1245,7 +1303,7 @@ export const App: React.FC = () => {
           }
         }
       } else if (mutation.type === 'PATCH_MATERIAL_REQUEST') {
-        if (currentUser.role !== 'QC_MANAGER' && currentUser.role !== 'SCHEDULING_COORDINATOR') {
+        if (currentUser.role !== 'QC_MANAGER' && currentUser.role !== 'WAREHOUSE') {
           const reqId = mutation.payload?.id || mutation.orderingKey.replace('material:', '');
           const original = materialRequestsRef.current.find((r) => r.id === reqId);
           const updated = mutation.payload?.patch || mutation.payload;
@@ -1508,7 +1566,16 @@ export const App: React.FC = () => {
       },
       `«${createdBooking.customerName}» به رزروها منتقل شد و از داشبورد سرپرست برداشته شد.`
     );
-    if (ok && existingBooking) unlinkBookingFromProject(existingBooking.id);
+    if (ok && existingBooking) {
+      unlinkBookingFromProject(existingBooking.id);
+    } else if (!ok && !existingBooking) {
+      // Roll back the newly created booking if patching the project failed so no orphan booking syncs
+      try {
+        deleteSalesBooking(createdBooking.id);
+      } catch {
+        // ignore rollback error
+      }
+    }
   };
 
   const handleManagerDelete = async (
@@ -1739,9 +1806,10 @@ export const App: React.FC = () => {
   }) => {
     if (!completionModalProject || !currentUser) return;
     const projectId = completionModalProject.id;
+    const latestProject = projectsRef.current.find((p) => p.id === projectId) || completionModalProject;
     const nowIso = new Date().toISOString();
 
-    const existingSessions = completionModalProject.workSessions || [];
+    const existingSessions = latestProject.workSessions || [];
     let updatedSessions = existingSessions;
     if (existingSessions.length > 0 && !existingSessions[existingSessions.length - 1].endedAt) {
       updatedSessions = existingSessions.map((s, idx) =>
@@ -1751,7 +1819,7 @@ export const App: React.FC = () => {
 
     // «همه اقلام امروز نصب شد»: the remaining units are recorded as today's work,
     // otherwise the card and the dossier keep showing e.g. «0 / 8 لت» for a finished job.
-    const remaining = getIncompleteActivitiesSummary(completionModalProject);
+    const remaining = getIncompleteActivitiesSummary(latestProject);
     const finalDayLogs: DailyLog[] =
       !completionData.isExceptionalCompletion && remaining.hasIncomplete
         ? [
@@ -1768,14 +1836,14 @@ export const App: React.FC = () => {
               photos: [],
               // only the team's lead may confirm a log; a technician finishing the job used to be
               // refused here ("confirming daily logs is the lead's job") and could not complete it
-              ...(currentUser.role === 'LEAD_TECHNICIAN' || completionModalProject.leadTechnicianId === currentUser.id
+              ...(currentUser.role === 'LEAD_TECHNICIAN' || latestProject.leadTechnicianId === currentUser.id
                 ? { supervisorConfirmed: true, supervisorConfirmedBy: currentUser.name, supervisorConfirmedAt: nowIso }
                 : { supervisorConfirmed: false }),
               byUserId: currentUser.id,
               byUserName: currentUser.name,
               phaseNumber:
-                completionModalProject.currentPhase && completionModalProject.currentPhase > 1
-                  ? completionModalProject.currentPhase
+                latestProject.currentPhase && latestProject.currentPhase > 1
+                  ? latestProject.currentPhase
                   : 1,
               createdAt: nowIso,
             },
@@ -1818,7 +1886,7 @@ export const App: React.FC = () => {
       updatedAt: nowIso,
       workSessions: updatedSessions,
       ...(finalDayLogs.length > 0
-        ? { dailyLogs: [...(completionModalProject.dailyLogs || []), ...finalDayLogs] }
+        ? { dailyLogs: [...(latestProject.dailyLogs || []), ...finalDayLogs] }
         : {}),
     };
 
@@ -1980,7 +2048,7 @@ export const App: React.FC = () => {
       patch.status = (isPassed ? 'SCHEDULED' : 'MEASUREMENT_PENDING') as Project['status'];
     }
 
-    await commit(
+    const ok = await commit(
       {
         type: 'PATCH_PROJECT',
         orderingKey: `project:${projectId}`,
@@ -1995,6 +2063,7 @@ export const App: React.FC = () => {
         setPreInspectionProject(null);
       }
     );
+    if (!ok) return;
     showToast('success', 'برگه بازبینی و آمادگی فیزیکی بستر نصب با موفقیت در سرور ثبت شد.');
   };
 
@@ -2003,7 +2072,7 @@ export const App: React.FC = () => {
     if (!evaluationProject || !currentUser) return;
     const projectId = evaluationProject.id;
 
-    await commit(
+    const ok = await commit(
       {
         type: 'APPEND_PROJECT_EVALUATION',
         orderingKey: `project:${projectId}`,
@@ -2024,6 +2093,7 @@ export const App: React.FC = () => {
         setEvaluationProject(null);
       }
     );
+    if (!ok) return;
     showToast('success', `ارزیابی عملکرد ${evaluation.userName} با موفقیت در سرور ثبت گردید.`);
   };
 
@@ -2080,6 +2150,7 @@ export const App: React.FC = () => {
     );
     if (!ok) return;
 
+    let createdWarehouseTicket = false;
     // If stoppage is due to missing parts or shortage, auto-generate urgent ticket for warehouse
     if (
       handoverPayload?.requiredParts ||
@@ -2101,7 +2172,7 @@ export const App: React.FC = () => {
         warehouseAssignee,
       });
 
-      await commit(
+      createdWarehouseTicket = await commit(
         {
           type: 'CREATE_TICKET',
           orderingKey: `ticket:${autoTicket.id}`,
@@ -2115,7 +2186,12 @@ export const App: React.FC = () => {
       );
     }
 
-    showToast('warning', 'پروژه به فهرست پروژه‌های متوقف‌شده ارجاع یافت و درخواست قطعه در کارتابل انبار ثبت گردید.');
+    showToast(
+      'warning',
+      createdWarehouseTicket
+        ? 'پروژه به فهرست پروژه‌های متوقف‌شده ارجاع یافت و درخواست قطعه در کارتابل انبار ثبت گردید.'
+        : 'پروژه به فهرست پروژه‌های متوقف‌شده ارجاع یافت.'
+    );
   };
 
   // Refer stuck project to warehouse from StuckProjectsDesk
@@ -2132,7 +2208,7 @@ export const App: React.FC = () => {
       warehouseAssignee,
     });
 
-    await commit(
+    const ok = await commit(
       {
         type: 'CREATE_TICKET',
         orderingKey: `ticket:${urgentTicket.id}`,
@@ -2144,6 +2220,7 @@ export const App: React.FC = () => {
         ticketsRef.current = next;
       }
     );
+    if (!ok) return;
     showToast('success', `تیکت اولویت فوری برای انباردار صادر و در کارتابل انبار قرار گرفت.`);
   };
 
@@ -2265,7 +2342,7 @@ export const App: React.FC = () => {
       ...(shouldTransitionToScheduled ? { status: 'SCHEDULED' } : {}),
     };
 
-    await commit(
+    const okMeasurement = await commit(
       {
         type: 'PATCH_PROJECT',
         orderingKey: `project:${projectId}`,
@@ -2279,6 +2356,9 @@ export const App: React.FC = () => {
         projectsRef.current = next;
       }
     );
+    if (!okMeasurement) {
+      throw new Error('تاییدیه اندازه‌گیری ذخیره نشد.');
+    }
     showToast('success', 'تاییدیه اندازه‌گیری دوم و ارزیابی بستر فضا با موفقیت ذخیره شد.');
   };
 
@@ -2291,7 +2371,7 @@ export const App: React.FC = () => {
     const displayName = getDisplayName(currentUser.name) || currentUser.name;
     const patch = buildWarehousePatch(current, action, currentUser, displayName, new Date().toISOString());
 
-    await commit(
+    const okWarehouse = await commit(
       {
         type: 'PATCH_PROJECT',
         orderingKey: `project:${projectId}`,
@@ -2305,6 +2385,7 @@ export const App: React.FC = () => {
         projectsRef.current = next;
       }
     );
+    if (!okWarehouse) return;
 
     const name = current.code || current.title;
     switch (action.kind) {
@@ -2340,7 +2421,7 @@ export const App: React.FC = () => {
     }
   ) => {
     if (!currentUser) return;
-    const ticket = tickets.find((t) => t.id === ticketId);
+    const ticket = ticketsRef.current.find((t) => t.id === ticketId);
     if (!ticket) return;
 
     let resolutionText = '';
@@ -2375,16 +2456,19 @@ export const App: React.FC = () => {
       ],
     };
 
-    await commit(
+    const ok = await commit(
       {
         type: 'PATCH_TICKET',
         orderingKey: `ticket:${ticketId}`,
         payload: { id: ticketId, patch },
       },
       () => {
-        setTickets((prev) => prev.map((t) => (t.id === ticketId ? { ...t, ...patch } : t)));
+        const next = ticketsRef.current.map((t) => (t.id === ticketId ? { ...t, ...patch } : t));
+        setTickets(next);
+        ticketsRef.current = next;
       }
     );
+    if (!ok) return;
     showToast('success', 'وضعیت تیکت انبار با موفقیت به‌روزرسانی شد.');
   };
 
@@ -2393,7 +2477,7 @@ export const App: React.FC = () => {
     if (!currentUser) return;
     try {
       const patch = createConfirmTransferReceiptPayload(project, currentUser, currentUser.teamId);
-      await commit(
+      const ok = await commit(
         {
           type: 'PATCH_PROJECT',
           orderingKey: `project:${project.id}`,
@@ -2407,6 +2491,7 @@ export const App: React.FC = () => {
           projectsRef.current = next;
         }
       );
+      if (!ok) return;
       showToast('success', 'تحویل‌گیری رسمی کار و اقلام توسط سرپرست اکیپ با موفقیت ثبت شد.');
     } catch (err: any) {
       showToast('error', err.message || 'خطا در ثبت تحویل‌گیری');
@@ -2418,7 +2503,7 @@ export const App: React.FC = () => {
     if (!currentUser || currentUser.role !== 'QC_MANAGER') return;
     try {
       const patch = createManagerOverrideTransferPayload({ project, user: currentUser, reason });
-      await commit(
+      const ok = await commit(
         {
           type: 'PATCH_PROJECT',
           orderingKey: `project:${project.id}`,
@@ -2432,6 +2517,7 @@ export const App: React.FC = () => {
           projectsRef.current = next;
         }
       );
+      if (!ok) return;
       showToast('success', 'رفع انسداد مدیریتی انتقال با موفقیت ثبت شد.');
     } catch (err: any) {
       showToast('error', err.message || 'خطا در رفع انسداد مدیریتی انتقال');
@@ -2439,8 +2525,8 @@ export const App: React.FC = () => {
   };
 
   // Ticket handlers
-  const handleCreateTicket = async (newTicket: Ticket) => {
-    if (!currentUser) return;
+  const handleCreateTicket = async (newTicket: Ticket): Promise<boolean> => {
+    if (!currentUser) return false;
     const ok = await commit(
       {
         type: 'CREATE_TICKET',
@@ -2448,22 +2534,25 @@ export const App: React.FC = () => {
         payload: newTicket,
       },
       () => {
-        setTickets((prev) => [newTicket, ...prev]);
+        const next = [newTicket, ...ticketsRef.current];
+        setTickets(next);
+        ticketsRef.current = next;
         setTicketModalProject(null);
       }
     );
-    if (!ok) return;
+    if (!ok) return false;
     showToast(
       newTicket.isBlocking ? 'warning' : 'success',
       newTicket.isBlocking
         ? 'ایراد متوقف‌کننده ثبت شد و با اولویت بالا به مدیر QC اطلاع داده شد.'
         : 'گزارش ایراد ثبت شد و به مدیر QC اطلاع داده شد.'
     );
+    return true;
   };
 
-  const handleUpdateTicket = async (updatedTicket: Ticket) => {
-    if (!currentUser) return;
-    const existing = tickets.find((t) => t.id === updatedTicket.id);
+  const handleUpdateTicket = async (updatedTicket: Ticket): Promise<boolean> => {
+    if (!currentUser) return false;
+    const existing = ticketsRef.current.find((t) => t.id === updatedTicket.id);
     const diff: Partial<Ticket> = {};
     if (!existing) {
       Object.assign(diff, updatedTicket);
@@ -2482,18 +2571,19 @@ export const App: React.FC = () => {
         payload: { id: updatedTicket.id, patch: diff },
       },
       () => {
-        setTickets((prev) =>
-          prev.map((t) => (t.id === updatedTicket.id ? { ...t, ...diff } : t))
-        );
+        const next = ticketsRef.current.map((t) => (t.id === updatedTicket.id ? { ...t, ...diff } : t));
+        setTickets(next);
+        ticketsRef.current = next;
       }
     );
-    if (!ok) return;
+    if (!ok) return false;
     showToast('success', 'تیکت با موفقیت به‌روزرسانی شد.');
+    return true;
   };
 
   // Material Request handlers (Phase P2.3)
-  const handleCreateMaterialRequest = async (newRequest: MaterialRequest) => {
-    if (!currentUser) return;
+  const handleCreateMaterialRequest = async (newRequest: MaterialRequest): Promise<boolean> => {
+    if (!currentUser) return false;
     const ok = await commit(
       {
         type: 'CREATE_MATERIAL_REQUEST',
@@ -2501,30 +2591,51 @@ export const App: React.FC = () => {
         payload: newRequest,
       },
       () => {
-        setMaterialRequests((prev) => [newRequest, ...prev]);
+        const next = [newRequest, ...materialRequestsRef.current];
+        setMaterialRequests(next);
+        materialRequestsRef.current = next;
         setMaterialModalProject(null);
       }
     );
-    if (!ok) return;
+    if (!ok) return false;
     showToast('success', 'درخواست متریال با موفقیت ثبت و جهت آماده‌سازی به دفتر ارسال شد.');
+    return true;
   };
 
-  const handleUpdateMaterialRequest = async (updatedRequest: MaterialRequest) => {
-    if (!currentUser) return;
+  const handleUpdateMaterialRequest = async (updatedRequest: MaterialRequest): Promise<boolean> => {
+    if (!currentUser) return false;
+    const existing = materialRequestsRef.current.find((r) => r.id === updatedRequest.id);
+    const isFieldTech = currentUser.role === 'LEAD_TECHNICIAN' || currentUser.role === 'TECHNICIAN';
+    const techAllowed = new Set(['status', 'dispatches', 'updatedAt']);
+    const diff: Record<string, any> = {};
+    if (!existing) {
+      Object.assign(diff, updatedRequest);
+    } else {
+      (Object.keys(updatedRequest) as (keyof MaterialRequest)[]).forEach((k) => {
+        if (JSON.stringify(updatedRequest[k]) !== JSON.stringify(existing[k])) {
+          if (!isFieldTech || techAllowed.has(k)) {
+            diff[k] = updatedRequest[k];
+          }
+        }
+      });
+    }
+    if (!diff.updatedAt) diff.updatedAt = new Date().toISOString();
+
     const ok = await commit(
       {
         type: 'PATCH_MATERIAL_REQUEST',
         orderingKey: `material:${updatedRequest.id}`,
-        payload: { id: updatedRequest.id, patch: updatedRequest },
+        payload: { id: updatedRequest.id, patch: diff },
       },
       () => {
-        setMaterialRequests((prev) =>
-          prev.map((r) => (r.id === updatedRequest.id ? updatedRequest : r))
-        );
+        const next = materialRequestsRef.current.map((r) => (r.id === updatedRequest.id ? updatedRequest : r));
+        setMaterialRequests(next);
+        materialRequestsRef.current = next;
       }
     );
-    if (!ok) return;
+    if (!ok) return false;
     showToast('success', 'درخواست متریال با موفقیت به‌روزرسانی شد.');
+    return true;
   };
 
   const handleResolveDefect = async (
@@ -2559,7 +2670,7 @@ export const App: React.FC = () => {
     const changedKeys = (Object.keys(newSettings) as (keyof SystemSettings)[]).filter(
       (k) => JSON.stringify(newSettings[k]) !== JSON.stringify(settings[k]),
     );
-    await commit(
+    const ok = await commit(
       {
         type: 'UPDATE_SETTINGS',
         orderingKey: 'settings',
@@ -2570,6 +2681,7 @@ export const App: React.FC = () => {
         StorageService.saveSettings(newSettings);
       }
     );
+    if (!ok) return;
     showToast('success', 'تنظیمات با موفقیت در سیستم ثبت شد.');
   };
 
@@ -3020,17 +3132,7 @@ export const App: React.FC = () => {
   };
 
   const handleLoginSuccess = (u: User) => {
-    if (u?.id) {
-      if (tickets.length > 0) {
-        StorageService.saveTickets(tickets, u.id);
-      }
-      if (projectsRef.current.length > 0) {
-        StorageService.saveProjects(projectsRef.current, u.id);
-      }
-      if (materialRequestsRef.current.length > 0) {
-        StorageService.saveMaterialRequests(materialRequestsRef.current, u.id);
-      }
-    }
+    // Do NOT copy previous in-memory user's projects/tickets/materials into the new user's cache keys
     setCurrentUser(u);
   };
 
@@ -3152,7 +3254,7 @@ export const App: React.FC = () => {
               onViewProposal={(p) => setProposalModalProject(p)}
             />
           </React.Suspense>
-        ) : currentUser.role === 'SALES_REP' ? (
+        ) : currentUser.role === 'SALES_REP' || (currentUser.role as string) === 'SALES' ? (
           // ================= SALES REPRESENTATIVE DESK =================
           <React.Suspense fallback={<DashboardSkeleton />}>
             <SalesPortal
@@ -3720,7 +3822,8 @@ export const App: React.FC = () => {
               setContinuationPreset({});
             }}
             onConfirm={async (projectId, patch, successMsg) => {
-              await handleManagerPatch(projectId, patch, successMsg);
+              const ok = await handleManagerPatch(projectId, patch, successMsg);
+              if (!ok) return;
               setContinuationModalProject(null);
               setContinuationPreset({});
               setManagedProjectId(null);
@@ -3751,10 +3854,10 @@ export const App: React.FC = () => {
             isOpen={!!preInspectionProject}
             onClose={() => setPreInspectionProject(null)}
             onSaveInspection={handleSavePreInspection}
-            onCreateTicket={({ projectId, title, description }) => {
+            onCreateTicket={async ({ projectId, title, description }) => {
               const ticketId = 't-' + Date.now();
-              const proj = projects.find((p) => p.id === projectId);
-              handleCreateTicket({
+              const proj = projectsRef.current.find((p) => p.id === projectId);
+              await handleCreateTicket({
                 id: ticketId,
                 projectId,
                 projectCode: proj?.code || '',
@@ -3767,7 +3870,6 @@ export const App: React.FC = () => {
                 status: 'OPEN',
                 createdAt: new Date().toISOString(),
               });
-              showToast('success', 'تیکت نقص بستر با موفقیت ایجاد شد.');
             }}
           />
         )}

@@ -243,8 +243,15 @@ export interface PendingSalesSync {
   deletes: string[];
 }
 
+// In-memory mirrors when localStorage hits QuotaExceededError on mobile (iOS Safari / Android PWA)
+let memoryPendingSync: PendingSalesSync | null = null;
+let pendingSyncWriteFailed = false;
+
 export function getPendingSalesSync(): PendingSalesSync {
-  if (typeof window === 'undefined') return { upserts: [], deletes: [] };
+  if (typeof window === 'undefined') return memoryPendingSync || { upserts: [], deletes: [] };
+  if (pendingSyncWriteFailed && memoryPendingSync) {
+    return { upserts: [...memoryPendingSync.upserts], deletes: [...memoryPendingSync.deletes] };
+  }
   try {
     const raw = localStorage.getItem(PENDING_SYNC_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
@@ -253,16 +260,18 @@ export function getPendingSalesSync(): PendingSalesSync {
       deletes: Array.isArray(parsed?.deletes) ? parsed.deletes : [],
     };
   } catch {
-    return { upserts: [], deletes: [] };
+    return memoryPendingSync || { upserts: [], deletes: [] };
   }
 }
 
 export function savePendingSalesSync(pending: PendingSalesSync): void {
+  memoryPendingSync = { upserts: [...pending.upserts], deletes: [...pending.deletes] };
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(pending));
+    pendingSyncWriteFailed = false;
   } catch {
-    // ignore quota errors; the next full sync will reconcile
+    pendingSyncWriteFailed = true;
   }
 }
 
@@ -288,16 +297,24 @@ function getSeedBookings(): SalesProjectBooking[] {
   return [];
 }
 
-// In-memory cache so fresh server data is still shown even if localStorage hits quota on mobile (iOS Safari / PWA)
+// In-memory cache so fresh server/new bookings are never lost when localStorage hits quota on mobile
 let memoryBookings: SalesProjectBooking[] | null = null;
+let bookingsWriteFailed = false;
 
 export function getStoredBookings(): SalesProjectBooking[] {
   if (typeof window === 'undefined') return memoryBookings || [];
+  if (bookingsWriteFailed && memoryBookings !== null) {
+    return memoryBookings;
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      if (memoryBookings !== null) return memoryBookings;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
+      if (memoryBookings !== null && bookingsWriteFailed) return memoryBookings;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
+      } catch {
+        // ignore quota error
+      }
       return [];
     }
     const parsed = JSON.parse(raw);
@@ -312,11 +329,11 @@ export function getStoredBookings(): SalesProjectBooking[] {
         !b.id.startsWith('test-')
     );
     if (cleaned.length !== parsed.length) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
-    }
-    // If localStorage was cleared/stale while we already fetched server bookings in memory, prefer memory
-    if (memoryBookings !== null && cleaned.length === 0 && memoryBookings.length > 0) {
-      return memoryBookings;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+      } catch {
+        // ignore quota error
+      }
     }
     return cleaned;
   } catch (err) {
@@ -330,8 +347,20 @@ export function saveStoredBookings(bookings: SalesProjectBooking[]): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings));
+    bookingsWriteFailed = false;
   } catch (err) {
-    console.error('Failed to save sales bookings to localStorage (kept in memory):', err);
+    // QuotaExceededError (commonly from base64 proposal photos): keep full data in memory and try writing lightweight copy
+    bookingsWriteFailed = true;
+    try {
+      const lightweight = bookings.map((b) =>
+        b.proposalImages?.some((img) => img.url?.startsWith('data:'))
+          ? { ...b, proposalImages: b.proposalImages.filter((img) => !img.url?.startsWith('data:')) }
+          : b
+      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(lightweight));
+    } catch {
+      console.error('Failed to save sales bookings to localStorage (kept in memory):', err);
+    }
   }
   window.dispatchEvent(new Event('talaei_sales_bookings_updated'));
 }
@@ -762,7 +791,7 @@ export function createSalesBooking(
 export function canEditSalesBooking(user: User, booking: SalesProjectBooking): boolean {
   if (!user || !user.active) return false;
   if (user.role === 'CEO' || user.role === 'QC_MANAGER') return true;
-  if (user.role === 'SALES_REP') {
+  if (user.role === 'SALES_REP' || (user.role as string) === 'SALES') {
     // Ownership is decided by ID. Fuzzy name matching (substring) allowed one rep
     // to edit another rep's bookings when names overlapped (e.g. "علی" ⊂ "علی رضایی").
     if (booking.salesRepId) return booking.salesRepId === user.id;

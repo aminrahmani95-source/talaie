@@ -93,9 +93,27 @@ export const isMockUser = (u: User) => {
   return isMockUserId(u.id);
 };
 
-// Clean up legacy v5 mock caches, test bookings, and test personnel on module evaluation
-if (typeof window !== 'undefined' && window.localStorage) {
+const safeGetItem = (key: string): string | null => {
   try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const safeRemoveItem = (key: string): void => {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(key);
+  } catch {
+    // ignore storage restriction errors
+  }
+};
+
+// Clean up legacy v5 mock caches, test bookings, and test personnel on module evaluation
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
     localStorage.removeItem('talaie_projects_v5');
     localStorage.removeItem('talaie_tickets_v5');
     localStorage.removeItem('talaie_users_v5');
@@ -152,8 +170,8 @@ if (typeof window !== 'undefined' && window.localStorage) {
         localStorage.setItem(STORAGE_KEYS.TEAM_MEMBERS, JSON.stringify(cleanedMembers));
       }
     }
-  } catch {}
-}
+  }
+} catch {}
 
 const MOCK_PROJECT_IDS = new Set(['p-1', 'p-2', 'p-3', 'p-4', 'p-5', 'p-6']);
 const isMockProjectId = (id: string) =>
@@ -198,7 +216,7 @@ const isMockTicketId = (id: string) =>
 export const StorageService = {
   getProjects(userId?: string): Project[] {
     const key = userId ? `${STORAGE_KEYS.PROJECTS}_${userId}` : STORAGE_KEYS.PROJECTS;
-    const raw = localStorage.getItem(key);
+    const raw = safeGetItem(key);
     if (!raw) {
       return [];
     }
@@ -237,14 +255,11 @@ export const StorageService = {
         .map((p) => {
           const copy: any = {
             ...p,
-            proposalImages: p.proposalImages?.map((img) => ({
-              ...img,
-              url: img.url.startsWith('data:') ? '' : img.url,
-            })),
+            proposalImages: p.proposalImages?.filter((img) => img && img.url && !img.url.startsWith('data:')),
             beforePhotos: p.beforePhotos?.filter((ph) => ph && !ph.startsWith('data:')),
             afterPhotos: p.afterPhotos?.filter((ph) => ph && !ph.startsWith('data:')),
             completionPhotos: p.completionPhotos?.filter((ph) => ph && !ph.startsWith('data:')),
-            customerSignature: p.customerSignature && p.customerSignature.length > 5000 ? '' : p.customerSignature,
+            customerSignature: p.customerSignature && p.customerSignature.length > 5000 ? undefined : p.customerSignature,
           };
           delete copy.__fromCache;
           return copy;
@@ -261,7 +276,7 @@ export const StorageService = {
 
   getDeletedUserIds(): Set<string> {
     if (typeof window === 'undefined' && typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(STORAGE_KEYS.DELETED_USER_IDS);
+    const raw = safeGetItem(STORAGE_KEYS.DELETED_USER_IDS);
     if (!raw) return new Set();
     try {
       const parsed = JSON.parse(raw);
@@ -314,7 +329,7 @@ export const StorageService = {
 
   getDeletedTeamMemberIds(): Set<string> {
     if (typeof window === 'undefined' && typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(STORAGE_KEYS.DELETED_TEAM_MEMBER_IDS);
+    const raw = safeGetItem(STORAGE_KEYS.DELETED_TEAM_MEMBER_IDS);
     if (!raw) return new Set();
     try {
       const parsed = JSON.parse(raw);
@@ -355,7 +370,7 @@ export const StorageService = {
 
   isInitialized(): boolean {
     if (typeof window === 'undefined' && typeof localStorage === 'undefined') return false;
-    return localStorage.getItem(STORAGE_KEYS.IS_INITIALIZED) === 'true';
+    return safeGetItem(STORAGE_KEYS.IS_INITIALIZED) === 'true';
   },
 
   markInitialized(initialized: boolean = true): void {
@@ -369,7 +384,7 @@ export const StorageService = {
   },
 
   getUsers(): User[] {
-    const raw = localStorage.getItem(STORAGE_KEYS.USERS);
+    const raw = safeGetItem(STORAGE_KEYS.USERS);
     if (!raw) {
       return [];
     }
@@ -401,7 +416,7 @@ export const StorageService = {
 
   getTickets(userId?: string): Ticket[] {
     const key = userId ? `${STORAGE_KEYS.TICKETS}_${userId}` : STORAGE_KEYS.TICKETS;
-    const raw = localStorage.getItem(key);
+    const raw = safeGetItem(key);
     if (!raw) {
       return [];
     }
@@ -432,7 +447,7 @@ export const StorageService = {
 
   getMaterialRequests(userId?: string): MaterialRequest[] {
     const key = userId ? `${STORAGE_KEYS.MATERIAL_REQUESTS}_${userId}` : STORAGE_KEYS.MATERIAL_REQUESTS;
-    const raw = localStorage.getItem(key);
+    const raw = safeGetItem(key);
     if (!raw) {
       return [];
     }
@@ -476,7 +491,7 @@ export const StorageService = {
   },
 
   getTeams(): InstallationTeam[] {
-    const raw = localStorage.getItem(STORAGE_KEYS.TEAMS);
+    const raw = safeGetItem(STORAGE_KEYS.TEAMS);
     if (!raw) return [];
     try {
       const parsed = JSON.parse(raw);
@@ -511,7 +526,7 @@ export const StorageService = {
   },
 
   getTeamMembers(): TeamMember[] {
-    const raw = localStorage.getItem(STORAGE_KEYS.TEAM_MEMBERS);
+    const raw = safeGetItem(STORAGE_KEYS.TEAM_MEMBERS);
     if (!raw) return [];
     try {
       const parsed = JSON.parse(raw);
@@ -550,7 +565,7 @@ export const StorageService = {
   },
 
   getSettings(): SystemSettings {
-    const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+    const raw = safeGetItem(STORAGE_KEYS.SETTINGS);
     if (!raw) {
       return INITIAL_SETTINGS;
     }
@@ -645,22 +660,22 @@ export const StorageService = {
         localStorage.removeItem(k);
       }
     } catch {}
-    localStorage.removeItem(STORAGE_KEYS.PROJECTS);
-    localStorage.removeItem(STORAGE_KEYS.USERS);
-    localStorage.removeItem(STORAGE_KEYS.TICKETS);
-    localStorage.removeItem(STORAGE_KEYS.SETTINGS);
-    localStorage.removeItem(STORAGE_KEYS.MATERIAL_REQUESTS);
-    localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
-    localStorage.removeItem(STORAGE_KEYS.TEAMS);
-    localStorage.removeItem(STORAGE_KEYS.TEAM_MEMBERS);
-    localStorage.removeItem(STORAGE_KEYS.DELETED_USER_IDS);
-    localStorage.removeItem(STORAGE_KEYS.DELETED_TEAM_MEMBER_IDS);
-    localStorage.removeItem(STORAGE_KEYS.IS_INITIALIZED);
-    localStorage.removeItem('talaei_sales_bookings_v1');
-    localStorage.removeItem('talaie_projects_v5');
-    localStorage.removeItem('talaie_users_v5');
-    localStorage.removeItem('talaie_tickets_v5');
-    localStorage.removeItem('talaie_settings_v5');
+    safeRemoveItem(STORAGE_KEYS.PROJECTS);
+    safeRemoveItem(STORAGE_KEYS.USERS);
+    safeRemoveItem(STORAGE_KEYS.TICKETS);
+    safeRemoveItem(STORAGE_KEYS.SETTINGS);
+    safeRemoveItem(STORAGE_KEYS.MATERIAL_REQUESTS);
+    safeRemoveItem(STORAGE_KEYS.CURRENT_USER);
+    safeRemoveItem(STORAGE_KEYS.TEAMS);
+    safeRemoveItem(STORAGE_KEYS.TEAM_MEMBERS);
+    safeRemoveItem(STORAGE_KEYS.DELETED_USER_IDS);
+    safeRemoveItem(STORAGE_KEYS.DELETED_TEAM_MEMBER_IDS);
+    safeRemoveItem(STORAGE_KEYS.IS_INITIALIZED);
+    safeRemoveItem('talaei_sales_bookings_v1');
+    safeRemoveItem('talaie_projects_v5');
+    safeRemoveItem('talaie_users_v5');
+    safeRemoveItem('talaie_tickets_v5');
+    safeRemoveItem('talaie_settings_v5');
   },
 
   /**
