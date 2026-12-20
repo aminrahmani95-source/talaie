@@ -142,6 +142,12 @@ async function uploadPendingProposalPhotos(ids: string[]): Promise<Set<string>> 
 
 let syncInFlight: Promise<void> | null = null;
 let warnedUnavailable = false;
+let lastSyncError: string | null = null;
+let retryTimer: number | null = null;
+
+export function getLastSalesBookingSyncError(): string | null {
+  return lastSyncError;
+}
 
 async function pushPending(): Promise<void> {
   const client = SupabaseSyncService.getClient();
@@ -229,11 +235,25 @@ export function syncSalesBookings(): Promise<void> {
       await pullFromServer();
       if (pushError) throw pushError;
       warnedUnavailable = false;
+      lastSyncError = null;
+      if (retryTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
     } catch (err: any) {
+      const msg = String(err?.message || err || 'خطای ناشناخته');
+      lastSyncError = msg;
       // اگر جدول هنوز در سرور ساخته نشده باشد (مایگریشن 018/023 اجرا نشده)، برنامه به حالت محلی ادامه می‌دهد
       if (!warnedUnavailable) {
-        console.warn('[SalesBookingSync] همگام‌سازی رزروهای فروش ناموفق بود؛ داده‌ها محلی نگه داشته شدند.', err?.message || err);
+        console.warn('[SalesBookingSync] همگام‌سازی رزروهای فروش ناموفق بود؛ داده‌ها محلی نگه داشته شدند.', msg);
         warnedUnavailable = true;
+      }
+      // روی موبایل با اینترنت ناپایدار، به‌جای صبر ۶۰ ثانیه‌ای، بعد از ۸ ثانیه دوباره تلاش کن
+      if (typeof window !== 'undefined' && retryTimer === null) {
+        retryTimer = window.setTimeout(() => {
+          retryTimer = null;
+          void syncSalesBookings();
+        }, 8_000);
       }
     } finally {
       syncInFlight = null;
@@ -259,11 +279,13 @@ export function startSalesBookingSync(): () => void {
   trigger();
   window.addEventListener(SALES_BOOKINGS_DIRTY_EVENT, trigger);
   window.addEventListener('online', trigger);
+  window.addEventListener('focus', trigger);
   document.addEventListener('visibilitychange', onVisibility);
   const interval = window.setInterval(trigger, POLL_INTERVAL_MS);
 
-  // اشتراک لحظه‌ای (در صورت فعال بودن Realtime برای جدول در Supabase)
+  // اشتراک لحظه‌ای (در صورت فعال بودن Realtime برای جدول در Supabase) + بازخوانی بعد از تازه‌شدن نشست
   let channel: ReturnType<NonNullable<ReturnType<typeof SupabaseSyncService.getClient>>['channel']> | null = null;
+  let authSub: { unsubscribe: () => void } | null = null;
   try {
     const client = SupabaseSyncService.getClient();
     if (client) {
@@ -271,6 +293,12 @@ export function startSalesBookingSync(): () => void {
         .channel('talaie_sales_bookings_channel')
         .on('postgres_changes', { event: '*', schema: 'public', table: TABLE }, trigger)
         .subscribe();
+      const { data } = client.auth.onAuthStateChange((event) => {
+        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
+          trigger();
+        }
+      });
+      authSub = data?.subscription || null;
     }
   } catch {
     channel = null;
@@ -279,8 +307,20 @@ export function startSalesBookingSync(): () => void {
   return () => {
     window.removeEventListener(SALES_BOOKINGS_DIRTY_EVENT, trigger);
     window.removeEventListener('online', trigger);
+    window.removeEventListener('focus', trigger);
     document.removeEventListener('visibilitychange', onVisibility);
     window.clearInterval(interval);
+    if (retryTimer !== null) {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (authSub) {
+      try {
+        authSub.unsubscribe();
+      } catch {
+        // ignore
+      }
+    }
     if (channel) {
       try {
         SupabaseSyncService.getClient()?.removeChannel(channel);

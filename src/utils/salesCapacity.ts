@@ -288,16 +288,20 @@ function getSeedBookings(): SalesProjectBooking[] {
   return [];
 }
 
+// In-memory cache so fresh server data is still shown even if localStorage hits quota on mobile (iOS Safari / PWA)
+let memoryBookings: SalesProjectBooking[] | null = null;
+
 export function getStoredBookings(): SalesProjectBooking[] {
-  if (typeof window === 'undefined') return [];
+  if (typeof window === 'undefined') return memoryBookings || [];
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
+      if (memoryBookings !== null) return memoryBookings;
       localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
       return [];
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) return memoryBookings || [];
     // Automatically purge any dummy seed or test bookings
     const cleaned = (parsed as SalesProjectBooking[]).filter(
       (b) =>
@@ -310,21 +314,26 @@ export function getStoredBookings(): SalesProjectBooking[] {
     if (cleaned.length !== parsed.length) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
     }
+    // If localStorage was cleared/stale while we already fetched server bookings in memory, prefer memory
+    if (memoryBookings !== null && cleaned.length === 0 && memoryBookings.length > 0) {
+      return memoryBookings;
+    }
     return cleaned;
   } catch (err) {
     console.error('Failed to read sales bookings from localStorage:', err);
-    return [];
+    return memoryBookings || [];
   }
 }
 
 export function saveStoredBookings(bookings: SalesProjectBooking[]): void {
+  memoryBookings = bookings;
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings));
-    window.dispatchEvent(new Event('talaei_sales_bookings_updated'));
   } catch (err) {
-    console.error('Failed to save sales bookings:', err);
+    console.error('Failed to save sales bookings to localStorage (kept in memory):', err);
   }
+  window.dispatchEvent(new Event('talaei_sales_bookings_updated'));
 }
 
 /**
