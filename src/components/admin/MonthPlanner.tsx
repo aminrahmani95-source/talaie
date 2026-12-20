@@ -26,6 +26,7 @@ import {
   CalendarPlus,
   CalendarDays,
   Undo2,
+  Share2,
 } from 'lucide-react';
 import { getUpcomingDays, toPersianDigits, localDateKey, formatJalali } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
@@ -48,6 +49,7 @@ import type { ScheduleConflict } from '../../utils/capacity';
 import { useSalesBookings } from '../../hooks/useSalesBookings';
 import { isBookingAwaitingAssignment } from '../../utils/actionQueue';
 import { AssignSalesBookingModal } from './AssignSalesBookingModal';
+import { DailySchedulePosterModal } from './DailySchedulePosterModal';
 import { triggerToast } from '../Toast';
 import { SalesProjectBooking } from '../../types';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -204,6 +206,8 @@ export const MonthPlanner: React.FC<Props> = ({
   );
   // برگشت به رزرو دو مرحله دارد: یک بار زدن، یک بار تایید
   const [confirmReturnId, setConfirmReturnId] = useState<string | null>(null);
+  // پوستر/برگه‌ی برنامه‌ی نصب روزانه برای اشتراک‌گذاری در شبکه‌های اجتماعی
+  const [posterDateKey, setPosterDateKey] = useState<string | null>(null);
   // نیمه‌شب خودش جلو می‌رود (قبلاً صفحه‌ی بازمانده «امروز» را دیروز نشان می‌داد)
   const todayTick = useToday();
   const days = useMemo(() => getUpcomingDays(365), [todayTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -465,6 +469,7 @@ export const MonthPlanner: React.FC<Props> = ({
             <OverflowMenu
               label="نمایش‌های دیگر و کارهای بیشتر"
               items={[
+                { label: 'برنامه‌ی روزانه (عکس / PDF)', icon: <Share2 className="w-4 h-4" />, onClick: () => setPosterDateKey(days[startIndex]?.dateKey || localDateKey()) },
                 { label: 'نمای هفتگی (7 روز)', icon: <CalendarDays className="w-4 h-4" />, onClick: () => { setViewMode('7DAYS'); setStartIndex(0); } },
                 { label: 'خط سیر اکیپ‌ها', icon: <Users className="w-4 h-4" />, onClick: () => { setViewMode('TIMELINE'); setStartIndex(0); } },
                 ...(canEditSchedule && onContinueProject
@@ -472,6 +477,14 @@ export const MonthPlanner: React.FC<Props> = ({
                   : []),
               ]}
             />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPosterDateKey(days[startIndex]?.dateKey || localDateKey())}
+              icon={<Share2 className="w-4 h-4" />}
+            >
+              برنامه‌ی روزانه
+            </Button>
             {canEditSchedule && onNewProject && (
               <Button variant="primary" size="sm" onClick={() => onNewProject()} icon={<Plus className="w-4 h-4" />}>
                 پروژه جدید
@@ -868,27 +881,40 @@ export const MonthPlanner: React.FC<Props> = ({
                       </div>
                     )}
                   </div>
-                  {canAdd &&
-                    (onContinueProject ? (
-                      <OverflowMenu
-                        size="sm"
-                        label={`افزودن کار برای ${day.persianDayName}`}
-                        trigger={<Plus className="w-4 h-4" />}
-                        items={[
-                          { label: 'پروژه‌ی جدید در این روز', icon: <Plus className="w-4 h-4" />, onClick: () => onNewProject?.(day.dateKey) },
-                          { label: 'ادامه‌ی کار تمام‌شده', icon: <CalendarPlus className="w-4 h-4" />, onClick: () => onContinueProject(day.dateKey) },
-                        ]}
-                      />
-                    ) : (
+                  <div className="flex items-center gap-1 shrink-0">
+                    {dayProjects.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => onNewProject?.(day.dateKey)}
-                        aria-label={`افزودن پروژه برای ${day.persianDayName}`}
-                        className="w-8 h-8 rounded-lg border border-line text-ink-2 hover:text-ink hover:bg-raised transition-colors flex items-center justify-center cursor-pointer"
+                        onClick={() => setPosterDateKey(day.dateKey)}
+                        title={`پوستر برنامه‌ی نصب ${day.persianDayName}`}
+                        aria-label={`پوستر برنامه‌ی نصب ${day.persianDayName}`}
+                        className="w-8 h-8 rounded-lg border border-line text-ink-2 hover:text-brand-ink hover:border-brand/50 hover:bg-raised transition-colors flex items-center justify-center cursor-pointer"
                       >
-                        <Plus className="w-4 h-4" />
+                        <Share2 className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                    )}
+                    {canAdd &&
+                      (onContinueProject ? (
+                        <OverflowMenu
+                          size="sm"
+                          label={`افزودن کار برای ${day.persianDayName}`}
+                          trigger={<Plus className="w-4 h-4" />}
+                          items={[
+                            { label: 'پروژه‌ی جدید در این روز', icon: <Plus className="w-4 h-4" />, onClick: () => onNewProject?.(day.dateKey) },
+                            { label: 'ادامه‌ی کار تمام‌شده', icon: <CalendarPlus className="w-4 h-4" />, onClick: () => onContinueProject(day.dateKey) },
+                          ]}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onNewProject?.(day.dateKey)}
+                          aria-label={`افزودن پروژه برای ${day.persianDayName}`}
+                          className="w-8 h-8 rounded-lg border border-line text-ink-2 hover:text-ink hover:bg-raised transition-colors flex items-center justify-center cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      ))}
+                  </div>
                 </div>
 
                 {/* کارهای این روز */}
@@ -1309,6 +1335,15 @@ export const MonthPlanner: React.FC<Props> = ({
             );
             setAssigningBooking(null);
           }}
+        />
+      )}
+      {posterDateKey && (
+        <DailySchedulePosterModal
+          projects={projects}
+          users={users}
+          initialDateKey={posterDateKey}
+          issuerName={currentUser?.name}
+          onClose={() => setPosterDateKey(null)}
         />
       )}
     </div>
