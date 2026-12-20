@@ -259,23 +259,29 @@ export async function renderDailySchedulePng(
   customNotes: Record<string, string> = {},
   issuerName?: string
 ): Promise<Blob> {
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
-    await document.fonts.ready;
+  if (typeof document !== 'undefined' && document.fonts) {
+    await Promise.allSettled([
+      document.fonts.load('500 16px Vazirmatn'),
+      document.fonts.load('700 16px Vazirmatn'),
+      document.fonts.load('800 24px Vazirmatn'),
+      document.fonts.ready,
+    ]);
   }
 
+  const FONT = '"TalaeiDigits", "Vazirmatn", Tahoma, sans-serif';
   const techCount = data.technicians.length;
-  const techColW = techCount > 12 ? 44 : techCount > 8 ? 50 : 58;
-  const dateStripW = 76;
-  const projectColW = 240;
-  const typeColW = 128;
-  const detailsColW = 290;
-  const timeColW = 66;
-  const leadColW = 136;
-  const notesColW = 170;
-  const paddingX = 36;
-  const paddingTop = 28;
-  const headerH = 112;
-  const tableHeaderH = 56;
+  const techColW = techCount > 12 ? 48 : techCount > 8 ? 54 : 62;
+  const dateStripW = 78;
+  const projectColW = 235;
+  const typeColW = 122;
+  const detailsColW = 275;
+  const timeColW = 64;
+  const leadColW = 132;
+  const notesColW = 158;
+  const paddingX = 24;
+  const paddingTop = 22;
+  const headerH = 114;
+  const tableHeaderH = 62;
   const footerH = 44;
 
   const tableW =
@@ -287,56 +293,59 @@ export async function renderDailySchedulePng(
     leadColW +
     techCount * techColW +
     notesColW;
-  const width = Math.max(1240, tableW + paddingX * 2);
+  const width = Math.max(1140, tableW + paddingX * 2);
   // اگر عرض کل بزرگ‌تر از جدول شد، فضای اضافه به ستون توضیحات نصب اضافه شود
   const extraW = width - paddingX * 2 - tableW;
   const finalDetailsColW = detailsColW + Math.max(0, extraW);
 
-  // محاسبه ارتفاع هر ردیف بر اساس طول متن
+  // محاسبه ارتفاع هر ردیف بر اساس طول متن با فونت درشت و خوانا
   const measureCanvas = document.createElement('canvas');
   const mctx = measureCanvas.getContext('2d')!;
-  mctx.font = '500 13px Vazirmatn, Tahoma, sans-serif';
+  mctx.font = `700 15px ${FONT}`;
   const rowHeights = data.rows.map((r) => {
     const detailLines = wrapTextLines(mctx, r.installDetails, finalDetailsColW - 20, 4);
     const titleLines = wrapTextLines(mctx, r.title, projectColW - 20, 3);
     const noteText = (customNotes[r.projectId] ?? r.defaultNote).trim();
-    const noteLines = wrapTextLines(mctx, noteText, notesColW - 18, 3);
+    const noteLines = wrapTextLines(mctx, noteText, notesColW - 16, 3);
     const maxLines = Math.max(detailLines.length, titleLines.length + (r.multiDayBadge ? 1 : 0), noteLines.length, 1);
-    return Math.max(54, 24 + maxLines * 20);
+    return Math.max(62, 26 + maxLines * 24);
   });
 
-  const bodyH = data.rows.length > 0 ? rowHeights.reduce((a, b) => a + b, 0) : 84;
-  const summaryRowH = data.rows.length > 0 ? 40 : 0;
-  const height = paddingTop + headerH + 16 + tableHeaderH + bodyH + summaryRowH + footerH + 24;
+  const bodyH = data.rows.length > 0 ? rowHeights.reduce((a, b) => a + b, 0) : 92;
+  const summaryRowH = data.rows.length > 0 ? 46 : 0;
+  const height = paddingTop + headerH + 14 + tableHeaderH + bodyH + summaryRowH + footerH + 20;
 
-  const dpr = 2;
+  // رندر ۳ برابر (3x HD) برای حفظ شفافیت و خوانایی کامل پس از فشرده‌سازی واتساپ و تلگرام
+  const dpr = 3;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.scale(dpr, dpr);
   ctx.direction = 'rtl';
   ctx.textBaseline = 'middle';
 
-  // پس‌زمینه‌ی کرِم بسیار ملایم
-  ctx.fillStyle = '#FCFBF8';
+  // پس‌زمینه‌ی سفید-کرِم روشن با کنتراست بالا
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, width, height);
 
-  // نوار طلایی باریک بالای صفحه
+  // نوار طلایی بالای صفحه
   const goldGrad = ctx.createLinearGradient(0, 0, width, 0);
-  goldGrad.addColorStop(0, '#A67C2E');
+  goldGrad.addColorStop(0, '#9A7222');
   goldGrad.addColorStop(0.5, '#D4AF37');
-  goldGrad.addColorStop(1, '#A67C2E');
+  goldGrad.addColorStop(1, '#9A7222');
   ctx.fillStyle = goldGrad;
-  ctx.fillRect(0, 0, width, 6);
+  ctx.fillRect(0, 0, width, 8);
 
   // کادر سربرگ
   const hY = paddingTop;
   const hX = paddingX;
   const hW = width - paddingX * 2;
-  ctx.fillStyle = '#FFFFFF';
-  ctx.strokeStyle = '#E5DCC5';
-  ctx.lineWidth = 1.5;
+  ctx.fillStyle = '#FCFBF7';
+  ctx.strokeStyle = '#C9B37E';
+  ctx.lineWidth = 1.75;
   ctx.beginPath();
   ctx.roundRect(hX, hY, hW, headerH, 14);
   ctx.fill();
@@ -344,8 +353,8 @@ export async function renderDailySchedulePng(
 
   // لوگوی گالری طلایی در سمت راست سربرگ
   const logo = await loadImage(LOGO_GOLD);
-  const logoSize = 68;
-  const logoX = width - paddingX - 20 - logoSize;
+  const logoSize = 74;
+  const logoX = width - paddingX - 18 - logoSize;
   const logoY = hY + (headerH - logoSize) / 2;
   if (logo) {
     ctx.drawImage(logo, logoX, logoY, logoSize, logoSize);
@@ -354,12 +363,12 @@ export async function renderDailySchedulePng(
   // عنوان اصلی در کنار لوگو
   const titleX = logoX - 16;
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#7A5B14';
-  ctx.font = '900 24px Vazirmatn, Tahoma, sans-serif';
-  ctx.fillText('برنامه‌ی نصب روزانه — گالری طلایی', titleX, hY + 40);
+  ctx.fillStyle = '#6B4D0E';
+  ctx.font = `800 27px ${FONT}`;
+  ctx.fillText('برنامه‌ی نصب روزانه — گالری طلایی', titleX, hY + 38);
 
-  ctx.fillStyle = '#5C574D';
-  ctx.font = '600 13px Vazirmatn, Tahoma, sans-serif';
+  ctx.fillStyle = '#2B2720';
+  ctx.font = `700 15px ${FONT}`;
   const summaryParts = [
     `${toPersianDigits(data.totals.projects)} پروژه`,
     `${toPersianDigits(data.totals.activeTechs)} نفر اعزامی`,
@@ -367,28 +376,28 @@ export async function renderDailySchedulePng(
     data.totals.curtains > 0 ? `${toPersianDigits(data.totals.curtains)} پرده` : '',
     data.totals.rails > 0 ? `${toPersianDigits(data.totals.rails)} ریل` : '',
   ].filter(Boolean);
-  ctx.fillText(summaryParts.join('  •  '), titleX, hY + 74);
+  ctx.fillText(summaryParts.join('  •  '), titleX, hY + 78);
 
   // کادر تاریخ در سمت چپ سربرگ
-  const dateBoxW = 220;
-  const dateBoxH = 72;
-  const dateBoxX = hX + 20;
+  const dateBoxW = 224;
+  const dateBoxH = 76;
+  const dateBoxX = hX + 18;
   const dateBoxY = hY + (headerH - dateBoxH) / 2;
-  ctx.fillStyle = '#1E1B16';
+  ctx.fillStyle = '#14120E';
   ctx.beginPath();
   ctx.roundRect(dateBoxX, dateBoxY, dateBoxW, dateBoxH, 12);
   ctx.fill();
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#E6C267';
-  ctx.font = '800 18px Vazirmatn, Tahoma, sans-serif';
-  ctx.fillText(data.dayName || 'برنامه روز', dateBoxX + dateBoxW / 2, dateBoxY + 25);
+  ctx.fillStyle = '#F0CC6B';
+  ctx.font = `800 20px ${FONT}`;
+  ctx.fillText(data.dayName || 'برنامه روز', dateBoxX + dateBoxW / 2, dateBoxY + 26);
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 15px Vazirmatn, Tahoma, sans-serif';
-  ctx.fillText(data.jalaliDateNumeric, dateBoxX + dateBoxW / 2, dateBoxY + 51);
+  ctx.font = `800 17px ${FONT}`;
+  ctx.fillText(data.jalaliDateNumeric, dateBoxX + dateBoxW / 2, dateBoxY + 54);
 
   // مختصات ستون‌ها از راست به چپ
-  const tTop = hY + headerH + 16;
+  const tTop = hY + headerH + 14;
   const tRight = width - paddingX;
   const tLeft = paddingX;
   const tW = tRight - tLeft;
@@ -412,13 +421,13 @@ export async function renderDailySchedulePng(
     return { ...c, left, right: left + c.w, cx: left + c.w / 2 };
   });
 
-  // سرستون جدول (طلایی لوکس)
-  ctx.fillStyle = '#D4A838';
+  // سرستون جدول (طلایی پررنگ با متن مشکی خوانا)
+  ctx.fillStyle = '#D9AE3B';
   ctx.fillRect(tLeft, tTop, tW, tableHeaderH);
 
   // خط جداکننده‌ی سرستون‌ها و متن سرستون‌ها
-  ctx.strokeStyle = '#9C7821';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#8C6A19';
+  ctx.lineWidth = 1.5;
   for (const col of cols) {
     if (col.key === 'date') continue;
     ctx.beginPath();
@@ -426,17 +435,17 @@ export async function renderDailySchedulePng(
     ctx.lineTo(col.left, tTop + tableHeaderH);
     ctx.stroke();
 
-    ctx.fillStyle = '#1A160D';
+    ctx.fillStyle = '#110F0A';
     ctx.textAlign = 'center';
     ctx.font = col.isTech
-      ? '800 11.5px Vazirmatn, Tahoma, sans-serif'
-      : '800 13.5px Vazirmatn, Tahoma, sans-serif';
+      ? `800 13.5px ${FONT}`
+      : `800 15.5px ${FONT}`;
     const hLines = wrapTextLines(ctx, col.label, col.w - 8, 2);
     if (hLines.length <= 1) {
       ctx.fillText(col.label, col.cx, tTop + tableHeaderH / 2);
     } else {
-      ctx.fillText(hLines[0], col.cx, tTop + tableHeaderH / 2 - 9);
-      ctx.fillText(hLines[1], col.cx, tTop + tableHeaderH / 2 + 9);
+      ctx.fillText(hLines[0], col.cx, tTop + tableHeaderH / 2 - 10);
+      ctx.fillText(hLines[1], col.cx, tTop + tableHeaderH / 2 + 10);
     }
   }
 
@@ -445,20 +454,20 @@ export async function renderDailySchedulePng(
   if (data.rows.length === 0) {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(tLeft, y, tW, bodyH);
-    ctx.fillStyle = '#6B665C';
+    ctx.fillStyle = '#4A463E';
     ctx.textAlign = 'center';
-    ctx.font = '600 15px Vazirmatn, Tahoma, sans-serif';
+    ctx.font = `700 17px ${FONT}`;
     ctx.fillText('برای این روز پروژه‌ای برنامه‌ریزی نشده است.', tLeft + tW / 2, y + bodyH / 2);
     y += bodyH;
   } else {
     data.rows.forEach((row, idx) => {
       const rh = rowHeights[idx];
-      ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#FAF7F0';
+      ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#F8F4EA';
       ctx.fillRect(tLeft, y, tW - dateStripW, rh);
 
-      // خطوط عمودی و افقی ردیف
-      ctx.strokeStyle = '#DDD5C3';
-      ctx.lineWidth = 1;
+      // خطوط افقی ردیف
+      ctx.strokeStyle = '#C4B697';
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.moveTo(tLeft, y + rh);
       ctx.lineTo(tRight - dateStripW, y + rh);
@@ -468,7 +477,8 @@ export async function renderDailySchedulePng(
 
       for (const col of cols) {
         if (col.key === 'date') continue;
-        ctx.strokeStyle = '#E5DEC9';
+        ctx.strokeStyle = '#D4C8AE';
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.moveTo(col.left, y);
         ctx.lineTo(col.left, y + rh);
@@ -476,71 +486,71 @@ export async function renderDailySchedulePng(
 
         if (col.key === 'project') {
           ctx.textAlign = 'right';
-          ctx.fillStyle = '#181612';
-          ctx.font = '700 13.5px Vazirmatn, Tahoma, sans-serif';
+          ctx.fillStyle = '#0F0E0C';
+          ctx.font = `800 15.5px ${FONT}`;
           const lines = wrapTextLines(ctx, row.title, col.w - 18, 2);
           const hasBadge = Boolean(row.multiDayBadge || row.phaseBadge);
-          const totalH = lines.length * 19 + (hasBadge ? 18 : 0);
-          let ly = y + (rh - totalH) / 2 + 9;
+          const totalH = lines.length * 22 + (hasBadge ? 20 : 0);
+          let ly = y + (rh - totalH) / 2 + 10;
           for (const line of lines) {
             ctx.fillText(line, col.right - 10, ly);
-            ly += 19;
+            ly += 22;
           }
           if (hasBadge) {
             const badgeText = [row.multiDayBadge, row.phaseBadge].filter(Boolean).join(' · ');
             ctx.fillStyle = '#0F766E';
-            ctx.font = '700 11px Vazirmatn, Tahoma, sans-serif';
+            ctx.font = `800 12.5px ${FONT}`;
             ctx.fillText(badgeText, col.right - 10, ly + 1);
           }
         } else if (col.key === 'type') {
           ctx.textAlign = 'center';
-          ctx.fillStyle = '#332F28';
-          ctx.font = '700 13px Vazirmatn, Tahoma, sans-serif';
+          ctx.fillStyle = '#181612';
+          ctx.font = `800 14.5px ${FONT}`;
           ctx.fillText(row.installType, col.cx, y + rh / 2);
         } else if (col.key === 'details') {
           ctx.textAlign = 'right';
-          ctx.fillStyle = '#2B2823';
-          ctx.font = '500 12.5px Vazirmatn, Tahoma, sans-serif';
+          ctx.fillStyle = '#181612';
+          ctx.font = `700 14.5px ${FONT}`;
           const lines = wrapTextLines(ctx, row.installDetails || '—', col.w - 18, 4);
-          const startY = y + (rh - (lines.length - 1) * 19) / 2;
-          lines.forEach((line, li) => ctx.fillText(line, col.right - 10, startY + li * 19));
+          const startY = y + (rh - (lines.length - 1) * 22) / 2;
+          lines.forEach((line, li) => ctx.fillText(line, col.right - 10, startY + li * 22));
         } else if (col.key === 'time') {
           ctx.textAlign = 'center';
-          ctx.fillStyle = '#181612';
-          ctx.font = '800 14px Vazirmatn, Tahoma, sans-serif';
+          ctx.fillStyle = '#0F0E0C';
+          ctx.font = `800 16.5px ${FONT}`;
           ctx.fillText(toPersianDigits(row.time), col.cx, y + rh / 2);
         } else if (col.key === 'lead') {
           ctx.textAlign = 'center';
-          ctx.fillStyle = '#181612';
-          ctx.font = '700 13px Vazirmatn, Tahoma, sans-serif';
+          ctx.fillStyle = '#0F0E0C';
+          ctx.font = `800 14.5px ${FONT}`;
           const lines = wrapTextLines(ctx, row.leadName, col.w - 10, 2);
           if (lines.length <= 1) {
             ctx.fillText(row.leadName, col.cx, y + rh / 2);
           } else {
-            ctx.fillText(lines[0], col.cx, y + rh / 2 - 9);
-            ctx.fillText(lines[1], col.cx, y + rh / 2 + 9);
+            ctx.fillText(lines[0], col.cx, y + rh / 2 - 10);
+            ctx.fillText(lines[1], col.cx, y + rh / 2 + 10);
           }
         } else if (col.isTech) {
           const techId = col.key.slice(5);
           if (assignedSet.has(techId)) {
-            ctx.fillStyle = '#1E1B16';
+            ctx.fillStyle = '#14120E';
             ctx.beginPath();
-            ctx.arc(col.cx, y + rh / 2, 6.5, 0, Math.PI * 2);
+            ctx.arc(col.cx, y + rh / 2, 8, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = '#E6C267';
+            ctx.fillStyle = '#F0CC6B';
             ctx.beginPath();
-            ctx.arc(col.cx, y + rh / 2, 2.5, 0, Math.PI * 2);
+            ctx.arc(col.cx, y + rh / 2, 3.2, 0, Math.PI * 2);
             ctx.fill();
           }
         } else if (col.key === 'notes') {
           const noteText = (customNotes[row.projectId] ?? row.defaultNote).trim();
           if (noteText) {
             ctx.textAlign = 'right';
-            ctx.fillStyle = '#5C4A1C';
-            ctx.font = '600 12px Vazirmatn, Tahoma, sans-serif';
-            const lines = wrapTextLines(ctx, noteText, col.w - 16, 3);
-            const startY = y + (rh - (lines.length - 1) * 18) / 2;
-            lines.forEach((line, li) => ctx.fillText(line, col.right - 8, startY + li * 18));
+            ctx.fillStyle = '#4A380F';
+            ctx.font = `700 13.5px ${FONT}`;
+            const lines = wrapTextLines(ctx, noteText, col.w - 14, 3);
+            const startY = y + (rh - (lines.length - 1) * 20) / 2;
+            lines.forEach((line, li) => ctx.fillText(line, col.right - 8, startY + li * 20));
           }
         }
       }
@@ -549,10 +559,10 @@ export async function renderDailySchedulePng(
     });
 
     // ردیف جمع پایین جدول (تعداد کار هر نصاب)
-    ctx.fillStyle = '#F3ECD8';
+    ctx.fillStyle = '#EFE6CE';
     ctx.fillRect(tLeft, y, tW - dateStripW, summaryRowH);
-    ctx.strokeStyle = '#C9B789';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#9C7821';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(tLeft, y);
     ctx.lineTo(tRight - dateStripW, y);
@@ -562,21 +572,22 @@ export async function renderDailySchedulePng(
       if (col.key === 'date') continue;
       if (col.key === 'lead') {
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#5C4510';
-        ctx.font = '800 12.5px Vazirmatn, Tahoma, sans-serif';
+        ctx.fillStyle = '#4A3608';
+        ctx.font = `800 14px ${FONT}`;
         ctx.fillText('جمع مأموریت‌ها', col.cx, y + summaryRowH / 2);
       } else if (col.isTech) {
         const techId = col.key.slice(5);
         const tech = data.technicians.find((t) => t.id === techId);
         const count = tech?.jobCount || 0;
-        ctx.strokeStyle = '#DDD3B8';
+        ctx.strokeStyle = '#C9B789';
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.moveTo(col.left, y);
         ctx.lineTo(col.left, y + summaryRowH);
         ctx.stroke();
         ctx.textAlign = 'center';
-        ctx.fillStyle = count > 1 ? '#B45309' : count === 1 ? '#1E1B16' : '#A8A29E';
-        ctx.font = '800 13px Vazirmatn, Tahoma, sans-serif';
+        ctx.fillStyle = count > 1 ? '#B45309' : count === 1 ? '#0F0E0C' : '#9CA3AF';
+        ctx.font = `800 15.5px ${FONT}`;
         ctx.fillText(count > 0 ? toPersianDigits(count) : '—', col.cx, y + summaryRowH / 2);
       }
     }
@@ -585,31 +596,31 @@ export async function renderDailySchedulePng(
 
   // نوار عمودی تاریخ سمت راست (ادغام‌شده در کل ارتفاع جدول)
   const fullTableH = tableHeaderH + bodyH + summaryRowH;
-  ctx.fillStyle = '#D4A838';
+  ctx.fillStyle = '#D9AE3B';
   ctx.fillRect(tRight - dateStripW, tTop, dateStripW, fullTableH);
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#1A160D';
-  ctx.font = '900 16px Vazirmatn, Tahoma, sans-serif';
-  ctx.fillText(data.dayName || '', tRight - dateStripW / 2, tTop + fullTableH / 2 - 12);
-  ctx.font = '800 13px Vazirmatn, Tahoma, sans-serif';
-  ctx.fillText(data.jalaliDateNumeric, tRight - dateStripW / 2, tTop + fullTableH / 2 + 12);
+  ctx.fillStyle = '#110F0A';
+  ctx.font = `800 18px ${FONT}`;
+  ctx.fillText(data.dayName || '', tRight - dateStripW / 2, tTop + fullTableH / 2 - 14);
+  ctx.font = `800 14.5px ${FONT}`;
+  ctx.fillText(data.jalaliDateNumeric, tRight - dateStripW / 2, tTop + fullTableH / 2 + 14);
 
   // کادر بیرونی جدول
-  ctx.strokeStyle = '#9C7821';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#8C6A19';
+  ctx.lineWidth = 2;
   ctx.strokeRect(tLeft, tTop, tW, fullTableH);
 
   // پاورقی
   const fY = tTop + fullTableH + 22;
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#6B665C';
-  ctx.font = '600 12px Vazirmatn, Tahoma, sans-serif';
+  ctx.fillStyle = '#3D382F';
+  ctx.font = `700 13.5px ${FONT}`;
   const issuer = issuerName ? `تنظیم‌کننده: ${getDisplayName(issuerName)}` : 'واحد برنامه‌ریزی و کنترل کیفیت';
   ctx.fillText(`${issuer}  •  گالری طلایی`, tRight, fY);
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#8C8578';
-  ctx.font = '500 11.5px Vazirmatn, Tahoma, sans-serif';
+  ctx.fillStyle = '#5C5549';
+  ctx.font = `700 13px ${FONT}`;
   ctx.fillText('سامانه‌ی عملیات فنی گالری طلایی | talaei.ir', tLeft, fY);
 
   return new Promise((resolve, reject) => {
