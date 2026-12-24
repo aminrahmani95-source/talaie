@@ -36,6 +36,7 @@ import { useToday } from '../../hooks/useToday';
 import { calculateActivityProgress } from '../../utils/planProgress';
 import { FigureLine, type FigureItem } from '../ui/FigureLine';
 import { DashboardTitle } from '../ui/DashboardTitle';
+import { UnresolvedTriageCard } from './UnresolvedTriageCard';
 import { matchesFilter, openTicketsByProject, projectFlags, type ProjectFilter } from '../project/projectFilters';
 
 // صفحه آرام است: رنگ فقط در خط باریک کنار هر کار («لت») و نقطه‌ی وضعیت. فقط اولین (فوری‌ترین) کار دکمه‌ی طلایی دارد.
@@ -108,6 +109,10 @@ export interface OperationsControlCenterProps {
   onNewProject?: () => void;
   /** کاشی‌های عدد: فهرست پروژه‌ها با همان فیلتر */
   onOpenProjectsFilter?: (filter: ProjectFilter) => void;
+  /** میز تصفیه کارهای بلاتکلیف: انتقال سریع تاریخ، بستن سریع و برگشت به رزرو */
+  onRescheduleProject?: (project: Project, targetDateKey: string) => Promise<void>;
+  onQuickCloseProject?: (project: Project) => Promise<void>;
+  onReturnToBooking?: (project: Project) => Promise<void>;
 }
 
 /**
@@ -131,6 +136,9 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
   onOpenBooking,
   onNewProject,
   onOpenProjectsFilter,
+  onRescheduleProject,
+  onQuickCloseProject,
+  onReturnToBooking,
 }) => {
   const [filter, setFilter] = useState<Filter>('ALL');
   const todayKey = useToday();
@@ -478,6 +486,18 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
 
       {/* عددهای امروز در یک خط */}
       <FigureLine items={figures} ariaLabel="عددهای امروز" className="-mt-1" />
+
+      {/* میز تصفیه ۱-کلیکی کارهای بلاتکلیف (بازمانده، نرسیدن برن، شروع‌نشده) */}
+      {onRescheduleProject && onQuickCloseProject && (
+        <UnresolvedTriageCard
+          projects={projects}
+          todayKey={todayKey}
+          onOpenProject={onOpenProject}
+          onRescheduleProject={onRescheduleProject}
+          onQuickCloseProject={onQuickCloseProject}
+          onReturnToBooking={onReturnToBooking}
+        />
+      )}
 
       {pendingScheduleRequests > 0 && onOpenScheduleRequests && (
         <button

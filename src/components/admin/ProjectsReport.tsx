@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, CalendarPlus, ChevronLeft, FileSpreadsheet, Printer, Search, AlertOctagon, Users, Layers } from 'lucide-react';
-import type { Project } from '../../types';
+import { BarChart3, CalendarPlus, ChevronLeft, FileSpreadsheet, Printer, Search, AlertOctagon, Users, Layers, ShieldCheck } from 'lucide-react';
+import type { Project, User } from '../../types';
 import { formatJalali, formatJalaliDateTime, localDateKey, toPersianDigits } from '../../utils/jalali';
+import { computeTeamDisciplineStats } from '../../utils/triageAndDiscipline';
 import { getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
 import { formatProductCounts } from '../../utils/productCounts';
 import { historyRangeBounds, HistoryRange } from '../../utils/warehouseHistory';
@@ -41,10 +42,11 @@ const cardTitle = 'text-sm font-black text-ink flex items-center gap-2 mb-3';
  */
 export const ProjectsReport: React.FC<{
   projects: Project[];
+  users?: User[];
   onOpenProject?: (project: Project) => void;
   canContinueProject?: (project: Project) => boolean;
   onStartContinuationPhase?: (project: Project) => void;
-}> = ({ projects, onOpenProject, canContinueProject, onStartContinuationPhase }) => {
+}> = ({ projects, users = [], onOpenProject, canContinueProject, onStartContinuationPhase }) => {
   const todayKey = localDateKey();
   const [range, setRange] = useState<Range>('MONTH');
   const [group, setGroup] = useState<ReportGroup>('ALL');
@@ -61,6 +63,10 @@ export const ProjectsReport: React.FC<{
   const rows = useMemo(() => (group === 'ALL' ? rangeRows : rangeRows.filter((r) => r.group === group)), [rangeRows, group]);
   const rangeSummary = useMemo(() => summarizeReport(rangeRows), [rangeRows]);
   const summary = useMemo(() => summarizeReport(rows), [rows]);
+  const disciplineStats = useMemo(
+    () => computeTeamDisciplineStats(projects, users, todayKey),
+    [projects, users, todayKey]
+  );
   const teamOptions = useMemo(() => {
     const m = new Map<string, string>();
     for (const r of buildProjectReport(projects, { from: bounds.from, to: bounds.to })) m.set(r.teamKey, r.teamName);
@@ -271,6 +277,71 @@ export const ProjectsReport: React.FC<{
           }
         />
       </div>
+
+      {/* انضباط ثبت اکیپ‌ها (فراموشی شروع / پایان / نرسیدن به محل) */}
+      {disciplineStats.length > 0 && (
+        <section className={card}>
+          <h3 className={cardTitle}>
+            <ShieldCheck className="w-4 h-4 text-brand-ink" />
+            انضباط ثبت اکیپ‌ها (شروع، پایان و نرسیدن به محل)
+          </h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-right border-collapse min-w-[540px]">
+              <thead>
+                <tr className="border-b border-line text-ink-3">
+                  <th className="py-2 px-2 font-bold">اکیپ / سرپرست</th>
+                  <th className="py-2 px-2 font-bold text-center">کل کارها</th>
+                  <th className="py-2 px-2 font-bold text-center">فراموشی شروع</th>
+                  <th className="py-2 px-2 font-bold text-center">فراموشی پایان</th>
+                  <th className="py-2 px-2 font-bold text-center">نرسیدن به محل</th>
+                  <th className="py-2 px-2 font-bold text-center">امتیاز انضباط</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {disciplineStats.map((st) => {
+                  const scoreTone =
+                    st.scorePercent >= 85
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : st.scorePercent >= 65
+                        ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                        : 'bg-rose-500/15 text-rose-700 dark:text-rose-300';
+                  return (
+                    <tr key={st.teamKey} className="hover:bg-raised/60">
+                      <td className="py-2 px-2">
+                        <div className="font-bold text-ink">{st.teamName}</div>
+                        {st.leadName && <div className="text-[11px] text-ink-3">{st.leadName}</div>}
+                      </td>
+                      <td className="py-2 px-2 text-center font-mono tabular-nums text-ink-2">
+                        {toPersianDigits(st.totalTracked)}
+                      </td>
+                      <td className="py-2 px-2 text-center font-mono tabular-nums">
+                        <span className={st.forgotStartCount > 0 ? 'text-amber-700 dark:text-amber-300 font-bold' : 'text-ink-3'}>
+                          {toPersianDigits(st.forgotStartCount)}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-center font-mono tabular-nums">
+                        <span className={st.forgotEndCount > 0 ? 'text-rose-700 dark:text-rose-300 font-bold' : 'text-ink-3'}>
+                          {toPersianDigits(st.forgotEndCount)}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-center font-mono tabular-nums">
+                        <span className={st.missedVisitCount > 0 ? 'text-sky-700 dark:text-sky-300 font-bold' : 'text-ink-3'}>
+                          {toPersianDigits(st.missedVisitCount)}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-center">
+                        <span className={`inline-block px-2 py-0.5 rounded-full font-black tabular-nums ${scoreTone}`}>
+                          {toPersianDigits(st.scorePercent)}٪
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 @min-[900px]:grid-cols-2 gap-3">
         {/* محصولات */}

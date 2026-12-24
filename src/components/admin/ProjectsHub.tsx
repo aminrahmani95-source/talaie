@@ -119,6 +119,7 @@ export const ProjectsHub: React.FC<{
           />
           <ProjectsReport
             projects={projects}
+            users={users}
             onOpenProject={onOpenProject}
             canContinueProject={
               onStartContinuationPhase

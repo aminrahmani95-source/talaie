@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   Project,
+  ProjectStatus,
   User,
   Ticket,
   SystemSettings,
@@ -57,6 +58,7 @@ import {
   validateEvaluationRoleGuards,
   validateProjectDeleteRoleGuards,
   isValidStatusTransition,
+  isHandoverGatePassed,
 } from './utils/roleGuards';
 import {
   createConfirmTransferReceiptPayload,
@@ -136,6 +138,7 @@ import {
 } from './app/lazyScreens';
 import type { InstallationReportSubmitPayload } from './components/technician/InstallationReportModal';
 import { formatInstallationReportSummary } from './utils/installationReport';
+import { getStaleOpenDateKey } from './utils/triageAndDiscipline';
 
 import type { ProjectWorkspaceTab } from './components/admin/ProjectManagerSheet';
 import type { ProjectFilter } from './components/project/projectFilters';
@@ -1118,6 +1121,7 @@ export const App: React.FC = () => {
   const [installationReportModal, setInstallationReportModal] = useState<{
     project: Project;
     initialStatus: 'COMPLETED' | 'CONTINUING' | 'STOPPED';
+    forgotStart?: boolean;
   } | null>(null);
   const [certificateModalProject, setCertificateModalProject] = useState<Project | null>(null);
   const [printingPassportProject, setPrintingPassportProject] = useState<Project | null>(null);
@@ -1807,7 +1811,60 @@ export const App: React.FC = () => {
   const handleSubmitInstallationReport = async (payload: InstallationReportSubmitPayload) => {
     if (!installationReportModal || !currentUser) return;
     const projectId = installationReportModal.project.id;
-    const latestProject = projectsRef.current.find((p) => p.id === projectId) || installationReportModal.project;
+    let latestProject = projectsRef.current.find((p) => p.id === projectId) || installationReportModal.project;
+    const isForgotStartFlow = Boolean(installationReportModal.forgotStart);
+
+    // اگر سرپرست دیروز یادش رفته شروع بزند، به‌صورت خودکار و مجاز مراحل SCHEDULED -> EN_ROUTE -> IN_PROGRESS را عبور می‌دهیم
+    if (latestProject.status === 'SCHEDULED' && isForgotStartFlow) {
+      if (!isHandoverGatePassed(latestProject)) {
+        showToast('warning', 'کالای این کار هنوز در انبار تأیید نشده؛ با مدیر یا انبار هماهنگ کنید.');
+        return;
+      }
+      const step1Ok = await commit(
+        {
+          type: 'PATCH_PROJECT',
+          orderingKey: `project:${projectId}`,
+          payload: { id: projectId, patch: { status: 'EN_ROUTE', updatedAt: new Date().toISOString() } },
+        },
+        () => {
+          const next = projectsRef.current.map((p) =>
+            p.id === projectId ? { ...p, status: 'EN_ROUTE' as ProjectStatus } : p
+          );
+          setProjects(next);
+          projectsRef.current = next;
+        }
+      );
+      if (!step1Ok) throw new Error('ثبت مرحله حرکت انجام نشد.');
+      latestProject = projectsRef.current.find((p) => p.id === projectId) || { ...latestProject, status: 'EN_ROUTE' };
+    }
+
+    if (latestProject.status === 'EN_ROUTE' && isForgotStartFlow) {
+      const startIso = new Date().toISOString();
+      const step2Patch: Partial<Project> = {
+        status: 'IN_PROGRESS',
+        startedAt: latestProject.startedAt || startIso,
+        beforePhotos: payload.beforePhotos,
+        preInstallPhotosConfirmed: true,
+        updatedAt: startIso,
+      };
+      const step2Ok = await commit(
+        {
+          type: 'PATCH_PROJECT',
+          orderingKey: `project:${projectId}`,
+          payload: { id: projectId, patch: step2Patch },
+        },
+        () => {
+          const next = projectsRef.current.map((p) =>
+            p.id === projectId ? { ...p, ...step2Patch } : p
+          );
+          setProjects(next);
+          projectsRef.current = next;
+        }
+      );
+      if (!step2Ok) throw new Error('ثبت مرحله شروع نصب انجام نشد.');
+      latestProject = projectsRef.current.find((p) => p.id === projectId) || { ...latestProject, ...step2Patch };
+    }
+
     if (latestProject.status !== 'IN_PROGRESS') {
       setInstallationReportModal(null);
       showToast('error', 'فقط پروژه‌ی در حال اجرا را می‌توان گزارش نصب ثبت کرد.');
@@ -1816,6 +1873,7 @@ export const App: React.FC = () => {
 
     const nowIso = new Date().toISOString();
     const todayKey = localDateKey();
+    const isStaleForgotEnd = !isForgotStartFlow && Boolean(getStaleOpenDateKey(latestProject, todayKey));
 
     const existingSessions = latestProject.workSessions || [];
     let updatedSessions = existingSessions;
@@ -1844,6 +1902,11 @@ export const App: React.FC = () => {
           ? payload.report.projectIssues
           : undefined,
       installationReport: payload.report,
+      ...(isForgotStartFlow
+        ? { disciplineFlag: 'FORGOT_START' as const }
+        : isStaleForgotEnd
+          ? { disciplineFlag: 'FORGOT_END' as const }
+          : {}),
       photos: payload.afterPhotos,
       ...(remaining.hasIncomplete
         ? {
@@ -1968,6 +2031,113 @@ export const App: React.FC = () => {
       throw new Error('ثبت گزارش نصب انجام نشد. پیام خطا را بررسی کنید.');
     }
     showToast('success', successMsg);
+  };
+
+  // اعلام سرپرست برای کارهای شروع‌نشده‌ی دیروز: «نرسیدیم بریم»
+  const handleReportMissedVisit = async (project: Project) => {
+    if (!currentUser) return;
+    const latest = projectsRef.current.find((p) => p.id === project.id) || project;
+    const nowIso = new Date().toISOString();
+    const todayKey = localDateKey();
+    const isLeadCaller =
+      currentUser.role === 'LEAD_TECHNICIAN' || latest.leadTechnicianId === currentUser.id;
+    const missedLog: DailyLog = {
+      id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `missed-${Date.now()}`,
+      date: todayKey,
+      note: 'اعلام سرپرست: نرسیدیم به محل پروژه برویم (نیاز به انتقال تاریخ)',
+      disciplineFlag: 'MISSED_VISIT',
+      photos: [],
+      ...(isLeadCaller
+        ? { supervisorConfirmed: true, supervisorConfirmedBy: currentUser.name, supervisorConfirmedAt: nowIso }
+        : { supervisorConfirmed: false }),
+      byUserId: currentUser.id,
+      byUserName: currentUser.name,
+      phaseNumber: latest.currentPhase && latest.currentPhase > 1 ? latest.currentPhase : 1,
+      createdAt: nowIso,
+    };
+    const patch: Partial<Project> = {
+      dailyLogs: [...(latest.dailyLogs || []), missedLog],
+      updatedAt: nowIso,
+    };
+    const ok = await commit(
+      {
+        type: 'PATCH_PROJECT',
+        orderingKey: `project:${project.id}`,
+        payload: { id: project.id, patch },
+      },
+      () => {
+        const next = projectsRef.current.map((p) => (p.id === project.id ? { ...p, ...patch } : p));
+        setProjects(next);
+        projectsRef.current = next;
+      }
+    );
+    if (ok) {
+      showToast('info', 'ثبت شد که نرسیدید بروید؛ برای مدیر در میز تصفیه نمایش داده می‌شود.');
+    }
+  };
+
+  // میز تصفیه کارهای بلاتکلیف مدیر: انتقال ۱-کلیکی به فردا یا تاریخ دلخواه
+  const handleTriageReschedule = async (project: Project, targetDateKey: string) => {
+    if (!currentUser) return;
+    const nowIso = new Date().toISOString();
+    const patch: Partial<Project> = {
+      scheduledDate: targetDateKey,
+      endDate: targetDateKey,
+      scheduledDays: null,
+      status: 'SCHEDULED',
+      updatedAt: nowIso,
+    };
+    const ok = await commit(
+      {
+        type: 'PATCH_PROJECT',
+        orderingKey: `project:${project.id}`,
+        payload: { id: project.id, patch },
+      },
+      () => {
+        const next = projectsRef.current.map((p) => (p.id === project.id ? { ...p, ...patch } : p));
+        setProjects(next);
+        projectsRef.current = next;
+      }
+    );
+    if (ok) {
+      showToast('success', `پروژه «${project.title || project.customerName}» به تاریخ جدید منتقل شد.`);
+    }
+  };
+
+  // میز تصفیه کارهای بلاتکلیف مدیر: بستن سریع (انجام شده) و ارسال به QC
+  const handleTriageQuickClose = async (project: Project) => {
+    if (!currentUser) return;
+    const nowIso = new Date().toISOString();
+    const existingSessions = project.workSessions || [];
+    const updatedSessions =
+      existingSessions.length > 0 && !existingSessions[existingSessions.length - 1].endedAt
+        ? existingSessions.map((s, idx) =>
+            idx === existingSessions.length - 1 ? { ...s, endedAt: nowIso } : s
+          )
+        : existingSessions;
+    const patch: Partial<Project> = {
+      status: 'COMPLETED',
+      qcStatus: 'PENDING',
+      completedAt: nowIso,
+      completionNotes: project.completionNotes || 'بستن سریع از میز تصفیه کارهای بلاتکلیف توسط مدیر',
+      workSessions: updatedSessions,
+      updatedAt: nowIso,
+    };
+    const ok = await commit(
+      {
+        type: 'PATCH_PROJECT',
+        orderingKey: `project:${project.id}`,
+        payload: { id: project.id, patch },
+      },
+      () => {
+        const next = projectsRef.current.map((p) => (p.id === project.id ? { ...p, ...patch } : p));
+        setProjects(next);
+        projectsRef.current = next;
+      }
+    );
+    if (ok) {
+      showToast('success', `پروژه «${project.title || project.customerName}» بسته شد و به QC ارسال گردید.`);
+    }
   };
 
   // کارهای دولتی/اداری: کارشناس فروش امضای تحویل را از کارفرما می‌گیرد
@@ -3309,6 +3479,9 @@ export const App: React.FC = () => {
                       setPlannerFocus((f) => ({ bookingId, nonce: f.nonce + 1 }));
                     }}
                     onNewProject={handleOpenNewProject}
+                    onRescheduleProject={isQcManager || isCoordinator ? handleTriageReschedule : undefined}
+                    onQuickCloseProject={isQcManager || isCoordinator ? handleTriageQuickClose : undefined}
+                    onReturnToBooking={isQcManager || isCoordinator ? handleReturnToBooking : undefined}
                   />
                 )}
 
@@ -3511,6 +3684,10 @@ export const App: React.FC = () => {
               onOpenDailyLogModal={(p) =>
                 setInstallationReportModal({ project: p, initialStatus: 'CONTINUING' })
               }
+              onOpenForgotStartReport={(p) =>
+                setInstallationReportModal({ project: p, initialStatus: 'COMPLETED', forgotStart: true })
+              }
+              onReportMissedVisit={handleReportMissedVisit}
               onUpdateStatus={transitionStatus}
               onSavePreInstallPhotosAndStart={handleSavePreInstallPhotosAndStart}
               inFlightTransitions={inFlightTransitions}

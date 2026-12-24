@@ -12,6 +12,7 @@ import {
   getCalendarDayDiff,
   scheduleDayLabel,
 } from '../../utils/multiDay';
+import { getLatestMissedVisitLog } from '../../utils/triageAndDiscipline';
 
 /**
  * Returns the YYYY-MM-DD date of the forgotten open session/start/schedule
@@ -70,6 +71,10 @@ interface Props {
   onOpenTicketModal: (project: Project) => void;
   onOpenCompletionModal: (project: Project) => void;
   onOpenDailyLogModal?: (project: Project) => void;
+  /** دیروز انجام دادیم (یادمون رفت شروع بزنیم) ← باز کردن مستقیم گزارش نصب با ثبت فراموشی شروع */
+  onOpenForgotStartReport?: (project: Project) => void;
+  /** اعلام سرپرست: نرسیدیم به محل پروژه برویم (رفع قفل و نمایش در میز تصفیه مدیر) */
+  onReportMissedVisit?: (project: Project) => Promise<void> | void;
   onUpdateStatus: (projectId: string, from: ProjectStatus, to: ProjectStatus) => void;
   onSavePreInstallPhotosAndStart?: (projectId: string, photos: string[]) => Promise<void> | void;
   onOpenCertificate?: (project: Project) => void;
@@ -95,6 +100,8 @@ export const TechnicianDashboard: React.FC<Props> = ({
   onOpenTicketModal,
   onOpenCompletionModal,
   onOpenDailyLogModal,
+  onOpenForgotStartReport,
+  onReportMissedVisit,
   onUpdateStatus,
   onSavePreInstallPhotosAndStart,
   onOpenCertificate,
@@ -221,8 +228,13 @@ export const TechnicianDashboard: React.FC<Props> = ({
   const staleOpenEntries = activeTodayProjects
     .map((p) => ({ project: p, staleDate: getStaleOpenProjectDate(p, todayKey) }))
     .filter((entry): entry is { project: Project; staleDate: string } => Boolean(entry.staleDate));
-  const primaryStaleJob = staleOpenEntries[0]?.project;
+  // کارهای شروع‌نشده‌ی روز قبل که هنوز توسط سرپرست تعیین تکلیف («نرسیدیم بریم») نشده‌اند
+  const unresolvedOverdueScheduled = overdueScheduledProjects.filter(
+    (p) => !getLatestMissedVisitLog(p)
+  );
+  const primaryStaleJob = staleOpenEntries[0]?.project || unresolvedOverdueScheduled[0];
   const staleDateByProjectId = new Map(staleOpenEntries.map((e) => [e.project.id, e.staleDate]));
+  const [missedVisitSubmitting, setMissedVisitSubmitting] = useState(false);
 
   // فقط وقتی چیزی واقعاً گیر دارد (توقف، رد QC، ایراد باز) بخش بالا قرمز می‌شود؛
   const needsAttention = activeTodayProjects.some(hasUrgentIssue);
@@ -573,7 +585,11 @@ export const TechnicianDashboard: React.FC<Props> = ({
                     پروژه <span className="font-bold text-ink">«{staleModalProject.customerName || staleModalProject.title}»</span> ({staleModalProject.code})
                     {staleModalDate ? ` از ${formatStaleDateLabel(staleModalDate)}` : ''} هنوز در وضعیت{' '}
                     <span className="font-bold text-amber-700 dark:text-amber-300">
-                      {staleModalProject.status === 'EN_ROUTE' ? 'در مسیر' : 'در حال نصب'}
+                      {staleModalProject.status === 'SCHEDULED'
+                        ? 'شروع‌نشده (برنامه‌ریزی‌شده از روز قبل)'
+                        : staleModalProject.status === 'EN_ROUTE'
+                          ? 'در مسیر'
+                          : 'در حال نصب'}
                     </span>{' '}
                     مانده است. برای شروع کار جدید یکی از گزینه‌های زیر را انتخاب کنید:
                   </p>
@@ -590,7 +606,62 @@ export const TechnicianDashboard: React.FC<Props> = ({
             </div>
 
             <div className="space-y-2.5">
-              {staleModalProject.status === 'EN_ROUTE' ? (
+              {staleModalProject.status === 'SCHEDULED' ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={missedVisitSubmitting}
+                    onClick={() => {
+                      const target = staleModalProject;
+                      setStaleModalProject(null);
+                      if (onOpenForgotStartReport) onOpenForgotStartReport(target);
+                      else onOpenCompletionModal(target);
+                    }}
+                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>دیروز انجام دادیم (یادمون رفت شروع بزنیم)</span>
+                  </button>
+
+                  {onReportMissedVisit && (
+                    <button
+                      type="button"
+                      disabled={missedVisitSubmitting}
+                      onClick={async () => {
+                        const target = staleModalProject;
+                        setMissedVisitSubmitting(true);
+                        try {
+                          await onReportMissedVisit(target);
+                          setStaleModalProject(null);
+                        } finally {
+                          setMissedVisitSubmitting(false);
+                        }
+                      }}
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 border border-amber-500/40 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    >
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>
+                        {missedVisitSubmitting
+                          ? 'در حال ثبت...'
+                          : 'نرسیدیم بریم (اعلام به مدیر برای انتقال تاریخ)'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={missedVisitSubmitting}
+                    onClick={() => {
+                      const target = staleModalProject;
+                      setStaleModalProject(null);
+                      onUpdateStatus(target.id, 'SCHEDULED', 'EN_ROUTE');
+                    }}
+                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-brand hover:opacity-95 text-[#14110B] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    <span>امروز میریم (شروع حرکت برای همین کار)</span>
+                  </button>
+                </>
+              ) : staleModalProject.status === 'EN_ROUTE' ? (
                 <>
                   <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 leading-relaxed">
                     این پروژه هنوز در وضعیت <strong>در مسیر</strong> است و پیش از شروع نصب نمی‌توان اتمام یا توقف موقت برایش ثبت کرد. اگر به محل رسیده‌اید، روی کارت همین پروژه در بخش بالا دکمه‌ی <strong>«رسیدم / شروع نصب»</strong> را بزنید.
@@ -635,7 +706,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
                 </>
               )}
 
-              {onReportStuck && (
+              {onReportStuck && staleModalProject.status !== 'SCHEDULED' && (
                 <button
                   type="button"
                   onClick={() => {

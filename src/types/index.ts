@@ -466,6 +466,8 @@ export interface DailyLog {
   equipmentIssues?: string; // کسری یا نقص ابزار و متریال
   /** گزارش ساختاریافته‌ی ۷ ستونی نصب (نسخه‌ی ساده و یکپارچه) */
   installationReport?: InstallationReportData;
+  /** برچسب انضباط ثبت سرپرست برای پیگیری فراموشی شروع/پایان یا نرسیدن به محل */
+  disciplineFlag?: 'FORGOT_START' | 'FORGOT_END' | 'MISSED_VISIT';
   photos: string[]; // تصاویر ارسالی از پیشرفت امروز (اختیاری در عملیات عادی)
   plannedContinuationDate?: string; // تاریخ پیشنهادی برای ادامه کار (YYYY-MM-DD)
   byUserId: string;
