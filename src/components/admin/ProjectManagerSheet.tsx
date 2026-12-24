@@ -43,6 +43,7 @@ import { isAwaitingQc } from '../../utils/qcWorkflow';
 import { canUserStartContinuationPhase, getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { ProjectDetailReport } from '../common/ProjectDetailReport';
+import { InstallationReportSection } from '../common/InstallationReportSection';
 import { movePhotoBetweenGroups, PHOTO_GROUP_LABEL } from '../../utils/photoGroups';
 import { MaterialRequest, Project, ProjectAuditRecord, ProjectStatus, QCStatus, Ticket, User, InstallationTeam } from '../../types';
 import { Sheet, Button, StatusPill, SegmentedControl, Badge } from '../ui';
@@ -658,6 +659,14 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
         )}
       </div>
 
+      {/* گزارش نصب ۷ ستونی سرپرست (مشاهده برای همه، خروجی فقط برای مدیر QC) */}
+      <InstallationReportSection
+        project={project}
+        canExport={isQcManager}
+        issuerName={currentUser.name}
+        compact
+      />
+
       {/* Team Transfer History (Phase P2.2) */}
       {(project.teamTransfers || []).length > 0 && (
         <div className={sectionCls}>
@@ -709,6 +718,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
           users={users}
           audience="MANAGER"
           currentUserName={currentUser.name}
+          canExportInstallationReport={isQcManager}
           onClose={() => setReportOpen(false)}
           onShareWithSales={
             restricted || readOnlyReason

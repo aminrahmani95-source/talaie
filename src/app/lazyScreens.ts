@@ -133,17 +133,17 @@ export const MaterialRequestModal = lazyWithReload(() =>
 export const ToolChecklistDrawer = lazyWithReload(() =>
   import('../components/technician/ToolChecklistDrawer').then((m) => ({ default: m.ToolChecklistDrawer }))
 );
-export const ReportCompletionModal = lazyWithReload(() =>
-  import('../components/technician/ReportCompletionModal').then((m) => ({ default: m.ReportCompletionModal }))
+export const InstallationReportModal = lazyWithReload(() =>
+  import('../components/technician/InstallationReportModal').then((m) => ({ default: m.InstallationReportModal }))
+);
+export const InstallationReportsExportModal = lazyWithReload(() =>
+  import('../components/admin/InstallationReportsExportModal').then((m) => ({ default: m.InstallationReportsExportModal }))
 );
 export const HandoverCertificateModal = lazyWithReload(() =>
   import('../components/HandoverCertificateModal').then((m) => ({ default: m.HandoverCertificateModal }))
 );
 export const ReportStuckModal = lazyWithReload(() =>
   import('../components/technician/ReportStuckModal').then((m) => ({ default: m.ReportStuckModal }))
-);
-export const DailyLogModal = lazyWithReload(() =>
-  import('../components/technician/DailyLogModal').then((m) => ({ default: m.DailyLogModal }))
 );
 export const ProjectManagerSheet = lazyWithReload(() =>
   import('../components/admin/ProjectManagerSheet').then((m) => ({ default: m.ProjectManagerSheet }))

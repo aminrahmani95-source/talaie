@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { BarChart3, FileCheck2, FileText, List, Plus } from 'lucide-react';
+import { BarChart3, ClipboardList, FileCheck2, FileText, List, Plus } from 'lucide-react';
 import type { InstallationTeam, MaterialRequest, Project, ProjectAuditRecord, Ticket, User } from '../../types';
 import { ProjectsReport } from './ProjectsReport';
+import { InstallationReportsExportModal } from './InstallationReportsExportModal';
 import { ExecutiveAnalytics } from './ExecutiveAnalytics';
 import { CeoMasterRegistry } from '../ceo/CeoMasterRegistry';
 import { toPersianDigits } from '../../utils/jalali';
@@ -54,6 +55,8 @@ export const ProjectsHub: React.FC<{
   lettersCount,
 }) => {
   const [tab, setTab] = useState<HubTab>('list');
+  const [groupExportOpen, setGroupExportOpen] = useState(false);
+  const isQcManager = currentUser.role === 'QC_MANAGER';
 
   return (
     <div className="space-y-4">
@@ -62,10 +65,25 @@ export const ProjectsHub: React.FC<{
         showDate={false}
         meta={`${toPersianDigits(projects.length)} پروژه`}
         action={
-          onNewProject ? (
-            <Button size="sm" icon={<Plus className="w-4 h-4" />} onClick={() => onNewProject()} className="shrink-0">
-              پروژه جدید
-            </Button>
+          isQcManager || onNewProject ? (
+            <div className="flex items-center gap-2 shrink-0">
+              {isQcManager && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<ClipboardList className="w-4 h-4" />}
+                  onClick={() => setGroupExportOpen(true)}
+                  className="shrink-0"
+                >
+                  خروجی گزارش نصب
+                </Button>
+              )}
+              {onNewProject && (
+                <Button size="sm" icon={<Plus className="w-4 h-4" />} onClick={() => onNewProject()} className="shrink-0">
+                  پروژه جدید
+                </Button>
+              )}
+            </div>
           ) : undefined
         }
       />
@@ -119,6 +137,14 @@ export const ProjectsHub: React.FC<{
           fetchAudit={fetchAudit}
           onStartContinuationPhase={onStartContinuationPhase}
           tickets={tickets}
+        />
+      )}
+
+      {groupExportOpen && isQcManager && (
+        <InstallationReportsExportModal
+          projects={projects}
+          issuerName={currentUser.name}
+          onClose={() => setGroupExportOpen(false)}
         />
       )}
     </div>

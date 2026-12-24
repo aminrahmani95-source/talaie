@@ -128,13 +128,14 @@ import {
   TicketModal,
   MaterialRequestModal,
   ToolChecklistDrawer,
-  ReportCompletionModal,
+  InstallationReportModal,
   HandoverCertificateModal,
   ReportStuckModal,
-  DailyLogModal,
   ProjectManagerSheet,
   ContinuationPhaseModal,
 } from './app/lazyScreens';
+import type { InstallationReportSubmitPayload } from './components/technician/InstallationReportModal';
+import { formatInstallationReportSummary } from './utils/installationReport';
 
 import type { ProjectWorkspaceTab } from './components/admin/ProjectManagerSheet';
 import type { ProjectFilter } from './components/project/projectFilters';
@@ -1100,13 +1101,15 @@ export const App: React.FC = () => {
   const [toolChecklistProject, setToolChecklistProject] = useState<Project | null>(null);
   const [ticketModalProject, setTicketModalProject] = useState<Project | null>(null);
   const [materialModalProject, setMaterialModalProject] = useState<Project | null>(null);
-  const [completionModalProject, setCompletionModalProject] = useState<Project | null>(null);
+  const [installationReportModal, setInstallationReportModal] = useState<{
+    project: Project;
+    initialStatus: 'COMPLETED' | 'CONTINUING' | 'STOPPED';
+  } | null>(null);
   const [certificateModalProject, setCertificateModalProject] = useState<Project | null>(null);
   const [printingPassportProject, setPrintingPassportProject] = useState<Project | null>(null);
   const [preInspectionProject, setPreInspectionProject] = useState<Project | null>(null);
   const [evaluationProject, setEvaluationProject] = useState<Project | null>(null);
   const [stuckModalProject, setStuckModalProject] = useState<Project | null>(null);
-  const [dailyLogModalProject, setDailyLogModalProject] = useState<Project | null>(null);
   const [continuationModalProject, setContinuationModalProject] = useState<Project | null>(null);
   // تاریخ/اکیپ پیش‌فرض پنجره‌ی «ادامه کار» (مثلاً روزی که در تقویم انتخاب شد)
   const [continuationPreset, setContinuationPreset] = useState<{ date?: string; teamId?: string }>({});
@@ -1786,28 +1789,19 @@ export const App: React.FC = () => {
     }
   };
 
-  // Completion report from field (P1 Task 4)
-  const handleReportCompletion = async (completionData: {
-    completionNotes: string;
-    beforePhotos: string[];
-    afterPhotos: string[];
-    completionPhotos: string[];
-    handoverChecklist: HandoverChecklist;
-    handoverSigneeType?: any;
-    customerSignature?: string;
-    customerSatisfaction?: number;
-    representativeName?: string;
-    representativeRole?: string;
-    representativePhone?: string;
-    unavailabilityReason?: string;
-    unavailabilityPhotos?: string[];
-    isExceptionalCompletion?: boolean;
-    exceptionalCompletionDetails?: any;
-  }) => {
-    if (!completionModalProject || !currentUser) return;
-    const projectId = completionModalProject.id;
-    const latestProject = projectsRef.current.find((p) => p.id === projectId) || completionModalProject;
+  // فرم واحد و ساده‌شده‌ی گزارش نصب سرپرست (تمام شد / ادامه دارد / متوقف شد)
+  const handleSubmitInstallationReport = async (payload: InstallationReportSubmitPayload) => {
+    if (!installationReportModal || !currentUser) return;
+    const projectId = installationReportModal.project.id;
+    const latestProject = projectsRef.current.find((p) => p.id === projectId) || installationReportModal.project;
+    if (latestProject.status !== 'IN_PROGRESS') {
+      setInstallationReportModal(null);
+      showToast('error', 'فقط پروژه‌ی در حال اجرا را می‌توان گزارش نصب ثبت کرد.');
+      return;
+    }
+
     const nowIso = new Date().toISOString();
+    const todayKey = localDateKey();
 
     const existingSessions = latestProject.workSessions || [];
     let updatedSessions = existingSessions;
@@ -1817,78 +1811,129 @@ export const App: React.FC = () => {
       );
     }
 
-    // «همه اقلام امروز نصب شد»: the remaining units are recorded as today's work,
-    // otherwise the card and the dossier keep showing e.g. «0 / 8 لت» for a finished job.
-    const remaining = getIncompleteActivitiesSummary(latestProject);
-    const finalDayLogs: DailyLog[] =
-      !completionData.isExceptionalCompletion && remaining.hasIncomplete
-        ? [
-            {
-              id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `log-${Date.now()}`,
-              date: localDateKey(),
-              activityProgress: remaining.remainingItems.map((item) => ({
-                activityId: item.activityId,
-                activityTitle: item.title,
-                completedQuantity: item.remainingQuantity,
-                unit: item.unit,
-              })),
-              note: 'اتمام کار: نصب اقلام باقیمانده در روز آخر',
-              photos: [],
-              // only the team's lead may confirm a log; a technician finishing the job used to be
-              // refused here ("confirming daily logs is the lead's job") and could not complete it
-              ...(currentUser.role === 'LEAD_TECHNICIAN' || latestProject.leadTechnicianId === currentUser.id
-                ? { supervisorConfirmed: true, supervisorConfirmedBy: currentUser.name, supervisorConfirmedAt: nowIso }
-                : { supervisorConfirmed: false }),
-              byUserId: currentUser.id,
-              byUserName: currentUser.name,
-              phaseNumber:
-                latestProject.currentPhase && latestProject.currentPhase > 1
-                  ? latestProject.currentPhase
-                  : 1,
-              createdAt: nowIso,
-            },
-          ]
-        : [];
+    const isLeadCaller =
+      currentUser.role === 'LEAD_TECHNICIAN' ||
+      latestProject.leadTechnicianId === currentUser.id;
 
-    const isUnavailable = completionData.handoverSigneeType === 'UNAVAILABLE_EXEMPT';
-    const isSalesSignoff = completionData.handoverSigneeType === 'SALES_REP_SIGNOFF';
-    const customerAcceptance: CustomerAcceptanceRecord = {
-      status: isUnavailable ? 'UNAVAILABLE' : isSalesSignoff ? 'PENDING_SALES' : 'ACCEPTED',
-      representativeName: completionData.representativeName || undefined,
-      representativeRole: completionData.representativeRole || undefined,
-      signature: completionData.customerSignature || undefined,
-      customerSatisfaction: completionData.customerSatisfaction || undefined,
-      unavailabilityReason: completionData.unavailabilityReason || undefined,
-      unavailabilityPhotos: completionData.unavailabilityPhotos || undefined,
-      acceptedAt: isSalesSignoff ? undefined : nowIso,
-    };
+    const summaryText = formatInstallationReportSummary(payload.report);
+    const remaining =
+      payload.report.reportStatus === 'COMPLETED'
+        ? getIncompleteActivitiesSummary(latestProject)
+        : { hasIncomplete: false, remainingItems: [], totalRemainingUnits: 0 };
 
-    const patch: Partial<Project> = {
-      status: 'COMPLETED',
-      qcStatus: 'PENDING',
-      completionNotes: completionData.completionNotes,
-      beforePhotos: completionData.beforePhotos,
-      afterPhotos: completionData.afterPhotos,
-      completionPhotos: completionData.completionPhotos,
-      handoverChecklist: completionData.handoverChecklist,
-      handoverSigneeType: completionData.handoverSigneeType,
-      customerSignature: completionData.customerSignature,
-      customerSatisfaction: completionData.customerSatisfaction,
-      representativeName: completionData.representativeName,
-      representativeRole: completionData.representativeRole,
-      representativePhone: completionData.representativePhone,
-      unavailabilityReason: completionData.unavailabilityReason,
-      unavailabilityPhotos: completionData.unavailabilityPhotos,
-      isExceptionalCompletion: completionData.isExceptionalCompletion,
-      exceptionalCompletionDetails: completionData.exceptionalCompletionDetails,
-      customerAcceptance,
-      completedAt: nowIso,
-      updatedAt: nowIso,
-      workSessions: updatedSessions,
-      ...(finalDayLogs.length > 0
-        ? { dailyLogs: [...(latestProject.dailyLogs || []), ...finalDayLogs] }
+    const newDailyLog: DailyLog = {
+      id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `log-${Date.now()}`,
+      date: todayKey,
+      note: payload.report.actionsTaken,
+      obstacles:
+        payload.report.projectIssues && payload.report.projectIssues !== '-'
+          ? payload.report.projectIssues
+          : undefined,
+      installationReport: payload.report,
+      photos: payload.afterPhotos,
+      ...(remaining.hasIncomplete
+        ? {
+            activityProgress: remaining.remainingItems.map((item) => ({
+              activityId: item.activityId,
+              activityTitle: item.title,
+              completedQuantity: item.remainingQuantity,
+              unit: item.unit,
+            })),
+          }
         : {}),
+      ...(isLeadCaller
+        ? {
+            supervisorConfirmed: true,
+            supervisorConfirmedBy: currentUser.name,
+            supervisorConfirmedAt: nowIso,
+          }
+        : { supervisorConfirmed: false }),
+      byUserId: currentUser.id,
+      byUserName: currentUser.name,
+      phaseNumber:
+        latestProject.currentPhase && latestProject.currentPhase > 1
+          ? latestProject.currentPhase
+          : 1,
+      createdAt: nowIso,
     };
+
+    const nextDailyLogs = [...(latestProject.dailyLogs || []), newDailyLog];
+    let patch: Partial<Project>;
+    let successMsg: string;
+
+    if (payload.report.reportStatus === 'COMPLETED') {
+      const isUnavailable = payload.handoverSigneeType === 'UNAVAILABLE_EXEMPT';
+      const isSalesSignoff = payload.handoverSigneeType === 'SALES_REP_SIGNOFF';
+      const customerAcceptance: CustomerAcceptanceRecord = {
+        status: isUnavailable ? 'UNAVAILABLE' : isSalesSignoff ? 'PENDING_SALES' : 'ACCEPTED',
+        representativeName: payload.representativeName || undefined,
+        signature: payload.customerSignature || undefined,
+        unavailabilityReason: payload.unavailabilityReason || undefined,
+        acceptedAt: isSalesSignoff ? undefined : nowIso,
+      };
+      patch = {
+        status: 'COMPLETED',
+        qcStatus: 'PENDING',
+        completionNotes: summaryText,
+        beforePhotos: payload.beforePhotos,
+        afterPhotos: payload.afterPhotos,
+        completionPhotos: payload.afterPhotos,
+        handoverSigneeType: payload.handoverSigneeType,
+        customerSignature: payload.customerSignature,
+        representativeName: payload.representativeName,
+        unavailabilityReason: payload.unavailabilityReason,
+        customerAcceptance,
+        completedAt: nowIso,
+        updatedAt: nowIso,
+        workSessions: updatedSessions,
+        dailyLogs: nextDailyLogs,
+      };
+      successMsg = 'گزارش نصب ثبت شد و پروژه به کنترل کیفی (QC) ارسال گردید.';
+    } else if (payload.report.reportStatus === 'CONTINUING') {
+      patch = {
+        status: 'PAUSED',
+        beforePhotos: payload.beforePhotos,
+        afterPhotos: payload.afterPhotos,
+        workSessions: updatedSessions,
+        dailyLogs: nextDailyLogs,
+        updatedAt: nowIso,
+      };
+      successMsg = 'گزارش نصب ثبت شد و پروژه در وضعیت «ادامه دارد» قرار گرفت.';
+    } else {
+      const currentIncidents = Array.isArray(latestProject.stuckIncidents)
+        ? latestProject.stuckIncidents
+        : latestProject.stuckIncident
+          ? [latestProject.stuckIncident]
+          : [];
+      const newIncident: StuckIncident = {
+        id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `stuck-${Date.now()}`,
+        stuckAt: nowIso,
+        category: 'OTHER',
+        description:
+          payload.report.projectIssues && payload.report.projectIssues !== '-'
+            ? payload.report.projectIssues
+            : payload.report.actionsTaken,
+        reportedBy: currentUser.name,
+        photos: payload.afterPhotos,
+        resolutionStatus: 'OPEN',
+        targetMaxHours: 72,
+        previousStatus: latestProject.status,
+        phaseNumber:
+          latestProject.currentPhase && latestProject.currentPhase > 1
+            ? latestProject.currentPhase
+            : 1,
+      };
+      patch = {
+        status: 'STUCK',
+        beforePhotos: payload.beforePhotos,
+        afterPhotos: payload.afterPhotos,
+        workSessions: updatedSessions,
+        dailyLogs: nextDailyLogs,
+        stuckIncidents: [...currentIncidents, newIncident],
+        updatedAt: nowIso,
+      };
+      successMsg = 'گزارش توقف پروژه ثبت شد و برای پیگیری ارسال گردید.';
+    }
 
     const ok = await commit(
       {
@@ -1902,13 +1947,13 @@ export const App: React.FC = () => {
         );
         setProjects(next);
         projectsRef.current = next;
-        setCompletionModalProject(null);
+        setInstallationReportModal(null);
       }
     );
     if (!ok) {
-      throw new Error('گزارش اتمام کار ثبت نشد. پیام خطا را بررسی کنید.');
+      throw new Error('ثبت گزارش نصب انجام نشد. پیام خطا را بررسی کنید.');
     }
-    showToast('success', 'گزارش اتمام کار با موفقیت ثبت شد و به بررسی QC ارسال گردید.');
+    showToast('success', successMsg);
   };
 
   // کارهای دولتی/اداری: کارشناس فروش امضای تحویل را از کارفرما می‌گیرد
@@ -1929,101 +1974,6 @@ export const App: React.FC = () => {
     );
     if (ok) showToast('success', `امضای تحویل «${project.title}» ثبت شد.`);
     return ok;
-  };
-
-  // Daily log (temporary pause for multi-day project - P1 Task 5 & P2.1)
-  const handleEndDailyWork = async (data: {
-    note?: string;
-    photos: string[];
-    startTime?: string;
-    endTime?: string;
-    completedQuantity?: number;
-    remainingQuantity?: number;
-    quantityUnit?: string;
-    activityProgress?: DailyActivityProgress[];
-    obstacles?: string;
-    equipmentIssues?: string;
-    plannedContinuationDate?: string;
-    supervisorConfirmed?: boolean;
-  }) => {
-    if (!dailyLogModalProject || !currentUser) return;
-    // Use the freshest copy (realtime may have changed it while the modal was open)
-    const project = projectsRef.current.find((p) => p.id === dailyLogModalProject.id);
-    if (!project) {
-      setDailyLogModalProject(null);
-      showToast('error', 'این پروژه توسط مدیر تغییر کرده یا حذف شده است.');
-      return;
-    }
-    if (project.status !== 'IN_PROGRESS') {
-      setDailyLogModalProject(null);
-      showToast('error', 'فقط پروژه‌ی در حال اجرا را می‌توان برای امروز متوقف کرد.');
-      return;
-    }
-    const nowIso = new Date().toISOString();
-    const todayKey = localDateKey();
-
-    const existingSessions = project.workSessions || [];
-    let updatedSessions = existingSessions;
-    if (existingSessions.length > 0 && !existingSessions[existingSessions.length - 1].endedAt) {
-      updatedSessions = existingSessions.map((s, idx) =>
-        idx === existingSessions.length - 1 ? { ...s, endedAt: nowIso } : s
-      );
-    }
-
-    const isSupervisor =
-      currentUser.role === 'LEAD_TECHNICIAN' ||
-      currentUser.role === 'QC_MANAGER' ||
-      project.leadTechnicianId === currentUser.id;
-
-    const newDailyLog: DailyLog = {
-      id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `log-${Date.now()}`,
-      date: todayKey,
-      startTime: data.startTime,
-      endTime: data.endTime,
-      completedQuantity: data.completedQuantity,
-      remainingQuantity: data.remainingQuantity,
-      quantityUnit: data.quantityUnit,
-      activityProgress: data.activityProgress,
-      note: data.note || 'ثبت پیشرفت کاری روزانه',
-      obstacles: data.obstacles,
-      equipmentIssues: data.equipmentIssues,
-      photos: data.photos,
-      plannedContinuationDate: data.plannedContinuationDate,
-      supervisorConfirmed: data.supervisorConfirmed ?? isSupervisor,
-      supervisorConfirmedBy: isSupervisor ? currentUser.name : undefined,
-      supervisorConfirmedAt: isSupervisor ? nowIso : undefined,
-      byUserId: currentUser.id,
-      byUserName: currentUser.name,
-      phaseNumber: project.currentPhase && project.currentPhase > 1 ? project.currentPhase : 1,
-      createdAt: nowIso,
-    };
-
-    const patch: Partial<Project> = {
-      status: 'PAUSED',
-      workSessions: updatedSessions,
-      dailyLogs: [...(project.dailyLogs || []), newDailyLog],
-      updatedAt: nowIso,
-    };
-
-    const ok = await commit(
-      {
-        type: 'PATCH_PROJECT',
-        orderingKey: `project:${project.id}`,
-        payload: { id: project.id, patch },
-      },
-      () => {
-        const next = projectsRef.current.map((p) =>
-          p.id === project.id ? { ...p, ...patch } : p
-        );
-        setProjects(next);
-        projectsRef.current = next;
-        setDailyLogModalProject(null);
-      }
-    );
-    if (!ok) {
-      throw new Error('گزارش پایان شیفت ثبت نشد. پیام خطا را بررسی کنید.');
-    }
-    showToast('success', 'پایان کار امروز ثبت شد و پروژه در وضعیت نیمه‌کاره قرار گرفت.');
   };
 
   // Pre-Installation site readiness inspection handler (Task 4)
@@ -3541,8 +3491,12 @@ export const App: React.FC = () => {
               onViewProposal={(p) => setProposalModalProject(p)}
               onOpenToolChecklist={(p) => setToolChecklistProject(p)}
               onOpenTicketModal={(p) => setTicketModalProject(p)}
-              onOpenCompletionModal={(p) => setCompletionModalProject(p)}
-              onOpenDailyLogModal={(p) => setDailyLogModalProject(p)}
+              onOpenCompletionModal={(p) =>
+                setInstallationReportModal({ project: p, initialStatus: 'COMPLETED' })
+              }
+              onOpenDailyLogModal={(p) =>
+                setInstallationReportModal({ project: p, initialStatus: 'CONTINUING' })
+              }
               onUpdateStatus={transitionStatus}
               onSavePreInstallPhotosAndStart={handleSavePreInstallPhotosAndStart}
               inFlightTransitions={inFlightTransitions}
@@ -3622,12 +3576,12 @@ export const App: React.FC = () => {
           />
         )}
 
-        {completionModalProject && (
-          <ReportCompletionModal
-            project={completionModalProject}
-            currentUser={currentUser || undefined}
-            onClose={() => setCompletionModalProject(null)}
-            onSubmit={handleReportCompletion}
+        {installationReportModal && (
+          <InstallationReportModal
+            project={installationReportModal.project}
+            initialStatus={installationReportModal.initialStatus}
+            onClose={() => setInstallationReportModal(null)}
+            onSubmit={handleSubmitInstallationReport}
           />
         )}
 
@@ -3772,16 +3726,6 @@ export const App: React.FC = () => {
             />
           );
         })()}
-
-        {dailyLogModalProject && (
-          <DailyLogModal
-            project={dailyLogModalProject}
-            currentUser={currentUser}
-            isOpen={!!dailyLogModalProject}
-            onClose={() => setDailyLogModalProject(null)}
-            onSubmit={handleEndDailyWork}
-          />
-        )}
 
         {continuePicker && currentUser && (
           <ContinuePickerModal

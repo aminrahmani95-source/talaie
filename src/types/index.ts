@@ -430,6 +430,27 @@ export interface WorkSession {
   phaseNumber?: number;
 }
 
+export type InstallationReportStatus = 'COMPLETED' | 'CONTINUING' | 'STOPPED';
+export type InstallationReportProjectType = 'NORMAL' | 'CORRECTIVE' | 'COMPLEMENTARY';
+
+/** فرم ساده‌شده ۷ ستونی گزارش نصب سرپرست اکیپ */
+export interface InstallationReportData {
+  /** ۱. آیتم نصب شده */
+  installedItem: string;
+  /** ۲. اقدامات انجام شده */
+  actionsTaken: string;
+  /** ۳. مشکلات پروژه */
+  projectIssues: string;
+  /** ۴. موارد جا مانده در پروژه */
+  leftoverItems: string;
+  /** ۵. اقدامات بعدی پروژه */
+  nextActions: string;
+  /** ۶. وضعیت پروژه: تمام شد | ادامه دارد | متوقف شد */
+  reportStatus: InstallationReportStatus;
+  /** ۷. نوع پروژه: عادی | اصلاحی | تکمیلی */
+  projectType: InstallationReportProjectType;
+}
+
 // گزارش پیشرفت روزانه برای پروژه‌های چندروزه و تک‌روزه
 export interface DailyLog {
   id: string;
@@ -443,6 +464,8 @@ export interface DailyLog {
   note?: string; // شرح گزارش کار امروز (اختیاری در عملیات عادی)
   obstacles?: string; // موانع، تاخیرات یا چالش‌های فیزیکی بستر
   equipmentIssues?: string; // کسری یا نقص ابزار و متریال
+  /** گزارش ساختاریافته‌ی ۷ ستونی نصب (نسخه‌ی ساده و یکپارچه) */
+  installationReport?: InstallationReportData;
   photos: string[]; // تصاویر ارسالی از پیشرفت امروز (اختیاری در عملیات عادی)
   plannedContinuationDate?: string; // تاریخ پیشنهادی برای ادامه کار (YYYY-MM-DD)
   byUserId: string;

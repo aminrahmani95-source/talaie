@@ -1067,47 +1067,14 @@ export const ProjectCard: React.FC<Props> = ({
 
             {isInProgress && (
               <div className="space-y-2">
-                {isBeforeEndDate ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onOpenDailyLogModal?.(project)}
-                      className="w-full py-2.5 px-4 bg-surface hover:bg-raised text-brand-ink border border-brand rounded-xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-2 active:scale-[0.99] min-h-[46px] cursor-pointer"
-                    >
-                      <Moon className="w-4 h-4 text-brand-ink" />
-                      <span>{`پایان شیفت امروز (ثبت پیشرفت و ادامه در ${nextWorkDayText})`}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenCompletionModal(project)}
-                      className="w-full py-3 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-2 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-on-brand" />
-                      <span>نصب کل پروژه امروز تمام شد؟ ثبت اتمام کامل و ارسال به QC</span>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onOpenCompletionModal(project)}
-                      className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-2 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
-                    >
-                      <CheckCircle2 className="w-5 h-5 text-on-brand" />
-                      <span>ثبت اتمام کار و ارسال به QC</span>
-                    </button>
-                    {onOpenDailyLogModal && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenDailyLogModal(project)}
-                        className="w-full py-2.5 px-3 bg-sunken hover:bg-raised text-ink-2 hover:text-ink border border-line rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-1.5 min-h-[42px] cursor-pointer"
-                      >
-                        <Moon className="w-4 h-4 text-ink-3" />
-                        <span>کار امروز تمام نشد؟ ثبت پیشرفت و ادامه در روز بعد</span>
-                      </button>
-                    )}
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenCompletionModal(project)}
+                  className="w-full py-3.5 px-4 bg-brand hover:bg-brand-hover text-on-brand rounded-xl text-sm font-black transition-colors flex items-center justify-center gap-2 active:scale-[0.99] min-h-[48px] cursor-pointer border border-brand"
+                >
+                  <CheckCircle2 className="w-5 h-5 text-on-brand" />
+                  <span>ثبت گزارش نصب</span>
+                </button>
               </div>
             )}
           </>

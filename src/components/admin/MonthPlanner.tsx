@@ -50,6 +50,7 @@ import { useSalesBookings } from '../../hooks/useSalesBookings';
 import { isBookingAwaitingAssignment } from '../../utils/actionQueue';
 import { AssignSalesBookingModal } from './AssignSalesBookingModal';
 import { DailySchedulePosterModal } from './DailySchedulePosterModal';
+import { InstallationReportsExportModal } from './InstallationReportsExportModal';
 import { triggerToast } from '../Toast';
 import { SalesProjectBooking } from '../../types';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -208,6 +209,7 @@ export const MonthPlanner: React.FC<Props> = ({
   const [confirmReturnId, setConfirmReturnId] = useState<string | null>(null);
   // پوستر/برگه‌ی برنامه‌ی نصب روزانه برای اشتراک‌گذاری در شبکه‌های اجتماعی
   const [posterDateKey, setPosterDateKey] = useState<string | null>(null);
+  const [installReportExportDate, setInstallReportExportDate] = useState<string | null>(null);
   // نیمه‌شب خودش جلو می‌رود (قبلاً صفحه‌ی بازمانده «امروز» را دیروز نشان می‌داد)
   const todayTick = useToday();
   const days = useMemo(() => getUpcomingDays(365), [todayTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -472,6 +474,9 @@ export const MonthPlanner: React.FC<Props> = ({
               label="نمایش‌های دیگر و کارهای بیشتر"
               items={[
                 { label: 'برنامه‌ی روزانه (عکس / PDF)', icon: <Share2 className="w-4 h-4" />, onClick: () => setPosterDateKey(days[startIndex]?.dateKey || localDateKey()) },
+                ...(currentUser?.role === 'QC_MANAGER'
+                  ? [{ label: 'خروجی گزارش‌های نصب (گروهی)', icon: <CalendarDays className="w-4 h-4" />, onClick: () => setInstallReportExportDate(days[startIndex]?.dateKey || localDateKey()) }]
+                  : []),
                 { label: 'نمای هفتگی (7 روز)', icon: <CalendarDays className="w-4 h-4" />, onClick: () => { setViewMode('7DAYS'); setStartIndex(0); } },
                 { label: 'خط سیر اکیپ‌ها', icon: <Users className="w-4 h-4" />, onClick: () => { setViewMode('TIMELINE'); setStartIndex(0); } },
                 ...(canEditSchedule && onContinueProject
@@ -479,6 +484,16 @@ export const MonthPlanner: React.FC<Props> = ({
                   : []),
               ]}
             />
+            {currentUser?.role === 'QC_MANAGER' && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setInstallReportExportDate(days[startIndex]?.dateKey || localDateKey())}
+                icon={<CalendarDays className="w-4 h-4" />}
+              >
+                گزارش‌های نصب
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="sm"
@@ -1346,6 +1361,14 @@ export const MonthPlanner: React.FC<Props> = ({
           initialDateKey={posterDateKey}
           issuerName={currentUser?.name}
           onClose={() => setPosterDateKey(null)}
+        />
+      )}
+      {installReportExportDate && currentUser?.role === 'QC_MANAGER' && (
+        <InstallationReportsExportModal
+          projects={projects}
+          initialDateKey={installReportExportDate}
+          issuerName={currentUser?.name}
+          onClose={() => setInstallReportExportDate(null)}
         />
       )}
     </div>

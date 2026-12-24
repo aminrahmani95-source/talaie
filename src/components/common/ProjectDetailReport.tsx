@@ -9,6 +9,7 @@ import { faDigits } from '../../utils/clientLetter';
 import { buildProjectDetail, formatEventTime, type EventTone, type ReportAudience } from '../../utils/projectDetail';
 import { getDisplayName } from '../../utils/technicianName';
 import { CloudImage } from './CloudImage';
+import { InstallationReportSection } from './InstallationReportSection';
 import { ReferralLettersList } from './ReferralLettersList';
 import { collectReferralLetters } from '../../utils/referralLetters';
 import { ISSUE_CATEGORY_LABELS } from '../../utils/sla';
@@ -28,6 +29,8 @@ interface Props {
   showTicketsAndLetters?: boolean;
   /** کارشناس فروش: ثبت بازخورد یا ایراد کارفرما برای همین پروژه */
   onReportFeedback?: () => void;
+  /** فقط مدیر QC (امین رحمانی) اجازه‌ی خروجی گرفتن از گزارش ۷ ستونی نصب را دارد */
+  canExportInstallationReport?: boolean;
 }
 
 const TONE: Record<EventTone, { dot: string; text: string; bg: string }> = {
@@ -61,6 +64,7 @@ export const ProjectDetailReport: React.FC<Props> = ({
   currentUserName,
   showTicketsAndLetters = false,
   onReportFeedback,
+  canExportInstallationReport = false,
 }) => {
   const [letterOpen, setLetterOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{ items: { src: string; caption: string }[]; index: number } | null>(null);
@@ -457,6 +461,14 @@ export const ProjectDetailReport: React.FC<Props> = ({
             )}
           </div>
         )}
+
+        <div className="no-print px-3 sm:px-4 pt-3">
+          <InstallationReportSection
+            project={project}
+            canExport={canExportInstallationReport}
+            issuerName={currentUserName}
+          />
+        </div>
 
         <div className="p-2 sm:p-4">
           <div
