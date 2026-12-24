@@ -15,7 +15,7 @@ import {
 import type { InstallationReportStatus, Project } from '../../types';
 import { Portal } from '../ui/Portal';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
-import { formatJalali, localDateKey, toPersianDigits } from '../../utils/jalali';
+import { formatJalali, getDayInfoFromDateKey, localDateKey, toPersianDigits } from '../../utils/jalali';
 import { addDaysToKey } from '../../utils/warehouseLists';
 import {
   buildGroupInstallationReportRows,
@@ -55,6 +55,28 @@ export const InstallationReportsExportModal: React.FC<Props> = ({
 
   const todayKey = useMemo(() => localDateKey(), []);
   const yesterdayKey = useMemo(() => addDaysToKey(todayKey, -1), [todayKey]);
+
+  // لیست ۹۰ روز اخیر + ۷ روز آینده به صورت کاملاً شمسی برای انتخاب تاریخ
+  const shamsiDateOptions = useMemo(() => {
+    const list: { dateKey: string; label: string }[] = [];
+    for (let offset = 7; offset >= -90; offset--) {
+      const dk = addDaysToKey(todayKey, offset);
+      const info = getDayInfoFromDateKey(dk);
+      const dayLabel =
+        offset === 0
+          ? 'امروز'
+          : offset === -1
+            ? 'دیروز'
+            : offset === 1
+              ? 'فردا'
+              : info?.persianDayName || '';
+      const dateStr = info
+        ? `${toPersianDigits(info.persianDayNum)} ${info.persianMonthName} (${toPersianDigits(formatJalali(dk))})`
+        : toPersianDigits(formatJalali(dk));
+      list.push({ dateKey: dk, label: dayLabel ? `${dayLabel} - ${dateStr}` : dateStr });
+    }
+    return list;
+  }, [todayKey]);
 
   const [dateMode, setDateMode] = useState<'SINGLE' | 'RANGE' | 'ALL'>('SINGLE');
   const [singleDate, setSingleDate] = useState<string>(initialDateKey || todayKey);
@@ -384,14 +406,19 @@ export const InstallationReportsExportModal: React.FC<Props> = ({
                     دیروز
                   </button>
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-line bg-canvas text-xs">
-                    <Calendar className="w-3.5 h-3.5 text-ink-3" />
-                    <input
-                      type="date"
+                    <Calendar className="w-3.5 h-3.5 text-ink-3 shrink-0" />
+                    <select
                       value={singleDate}
                       onChange={(e) => setSingleDate(e.target.value)}
-                      className="bg-transparent text-ink text-xs focus:outline-none"
-                    />
-                    <span className="text-[11px] text-ink-3">({toPersianDigits(formatJalali(singleDate))})</span>
+                      aria-label="انتخاب تاریخ شمسی"
+                      className="bg-transparent text-ink text-xs focus:outline-none cursor-pointer"
+                    >
+                      {shamsiDateOptions.map((opt) => (
+                        <option key={opt.dateKey} value={opt.dateKey}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
               )}
@@ -400,21 +427,33 @@ export const InstallationReportsExportModal: React.FC<Props> = ({
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-line bg-canvas">
                     <span className="text-ink-3">از:</span>
-                    <input
-                      type="date"
+                    <select
                       value={dateFrom}
                       onChange={(e) => setDateFrom(e.target.value)}
-                      className="bg-transparent text-ink text-xs focus:outline-none"
-                    />
+                      aria-label="از تاریخ شمسی"
+                      className="bg-transparent text-ink text-xs focus:outline-none cursor-pointer"
+                    >
+                      {shamsiDateOptions.map((opt) => (
+                        <option key={opt.dateKey} value={opt.dateKey}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-line bg-canvas">
                     <span className="text-ink-3">تا:</span>
-                    <input
-                      type="date"
+                    <select
                       value={dateTo}
                       onChange={(e) => setDateTo(e.target.value)}
-                      className="bg-transparent text-ink text-xs focus:outline-none"
-                    />
+                      aria-label="تا تاریخ شمسی"
+                      className="bg-transparent text-ink text-xs focus:outline-none cursor-pointer"
+                    >
+                      {shamsiDateOptions.map((opt) => (
+                        <option key={opt.dateKey} value={opt.dateKey}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                 </div>
               )}

@@ -10,7 +10,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import type { Project } from '../../types';
-import { toPersianDigits } from '../../utils/jalali';
+import { getUpcomingDays, toPersianDigits } from '../../utils/jalali';
 import { addDaysToKey } from '../../utils/warehouseLists';
 import {
   getUnresolvedTriageItems,
@@ -60,6 +60,7 @@ export const UnresolvedTriageCard: React.FC<Props> = ({
     [projects, todayKey]
   );
   const tomorrowKey = useMemo(() => addDaysToKey(todayKey, 1), [todayKey]);
+  const upcomingDays = useMemo(() => getUpcomingDays(60), [todayKey]);
 
   const [expanded, setExpanded] = useState<boolean>(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -199,23 +200,27 @@ export const UnresolvedTriageCard: React.FC<Props> = ({
                   </button>
 
                   <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-canvas px-2 min-h-[36px]">
-                    <input
-                      type="date"
+                    <select
                       value={targetDate}
-                      min={todayKey}
                       onChange={(e) =>
                         setCustomDates((prev) => ({ ...prev, [item.project.id]: e.target.value }))
                       }
-                      aria-label="انتخاب تاریخ انتقال"
-                      className="bg-transparent text-xs text-ink focus:outline-none w-[112px]"
-                    />
+                      aria-label="انتخاب تاریخ شمسی انتقال"
+                      className="bg-transparent text-xs text-ink focus:outline-none max-w-[175px] cursor-pointer"
+                    >
+                      {upcomingDays.map((d) => (
+                        <option key={d.dateKey} value={d.dateKey}>
+                          {d.isToday ? 'امروز' : d.dayOffset === 1 ? 'فردا' : d.persianDayName} - {toPersianDigits(d.persianDayNum)} {d.persianMonthName}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() =>
                         void runAction(item, () => onRescheduleProject(item.project, targetDate))
                       }
-                      className="text-[11px] font-bold text-brand-ink hover:underline cursor-pointer px-1"
+                      className="text-[11px] font-bold text-brand-ink hover:underline cursor-pointer px-1 shrink-0"
                     >
                       انتقال
                     </button>
