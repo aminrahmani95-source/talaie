@@ -1,0 +1,8 @@
+import{m as e}from"./jalali-DuJfGmYl.js";var t=t=>e(t),n=e=>t(e).replace(/&/g,`&amp;`).replace(/</g,`&lt;`).replace(/>/g,`&gt;`).replace(/"/g,`&quot;`);function r(e,t,r){let i=r.map(e=>{let t=[];if(e.title&&t.push(`<h2>${n(e.title)}</h2>`),e.lines?.length&&t.push(`<ul>${e.lines.map(e=>`<li>${n(e)}</li>`).join(``)}</ul>`),e.table){let r=e.table.headers.map(e=>`<th>${n(e)}</th>`).join(``),i=e.table.rows.length?e.table.rows.map(e=>`<tr>${e.map(e=>`<td>${n(e)}</td>`).join(``)}</tr>`).join(``):`<tr><td colspan="${e.table.headers.length}">موردی نیست</td></tr>`;t.push(`<table><thead><tr>${r}</tr></thead><tbody>${i}</tbody></table>`)}return t.join(``)}).join(``),a=`<!DOCTYPE html><html dir="rtl" lang="fa"><head><meta charset="utf-8"/><title>${n(e)}</title>
+  <style>
+    body{font-family:Vazirmatn,Tahoma,sans-serif;margin:16px;color:#111;font-size:11px}
+    h1{font-size:16px;margin:0 0 4px} h2{font-size:13px;margin:14px 0 6px} p{margin:0 0 10px;color:#555}
+    ul{margin:0 0 10px;padding-right:18px} li{margin:2px 0}
+    table{width:100%;border-collapse:collapse;margin-bottom:8px} th,td{border:1px solid #bbb;padding:4px 6px;text-align:right;vertical-align:top}
+    th{background:#eee} tr{page-break-inside:avoid}
+  </style></head><body><h1>${n(e)}</h1><p>${n(t)}</p>${i}</body></html>`,o=document.createElement(`iframe`);o.style.cssText=`position:fixed;left:0;bottom:0;width:0;height:0;border:0;`,document.body.appendChild(o);let s=o.contentDocument;return!s||!o.contentWindow?(o.remove(),!1):(s.open(),s.write(a),s.close(),setTimeout(()=>{try{o.contentWindow?.focus(),o.contentWindow?.print()}finally{setTimeout(()=>o.remove(),2e3)}},300),!0)}export{r as t};
