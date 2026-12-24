@@ -211,6 +211,62 @@ function getCachedProfile(): User | null {
   }
 }
 
+/**
+ * Checks whether Supabase Auth still has a persisted session in localStorage.
+ * Prevents transient mobile refresh / lock / network hiccups from falsely dropping
+ * an authenticated user back to the login screen when their session is still stored.
+ */
+function hasStoredAuthSession(): boolean {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith('sb-') || !key.endsWith('-auth-token')) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (parsed && (parsed.refresh_token || parsed.access_token || parsed?.currentSession?.refresh_token)) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return false;
+}
+
+function isFatalAuthSessionError(err: any): boolean {
+  if (!err) return false;
+  const msg = String(err?.message || err?.error_description || '').toLowerCase();
+  const code = String(err?.code || '').toLowerCase();
+  return (
+    code === 'refresh_token_not_found' ||
+    code === 'invalid_grant' ||
+    msg.includes('invalid refresh token') ||
+    msg.includes('refresh token not found') ||
+    msg.includes('refresh token already used') ||
+    msg.includes('invalid_grant')
+  );
+}
+
+/**
+ * In-process mutex lock for Supabase GoTrue auth operations.
+ * Avoids the well-known iOS Safari / Android Chrome PWA bug where navigator.locks
+ * deadlocks or throws AbortError across rapid page refreshes, causing alternating
+ * logged-out / logged-in states on mobile.
+ */
+const authLockQueues = new Map<string, Promise<unknown>>();
+function inProcessAuthLock<R>(name: string, _acquireTimeout: number, fn: () => Promise<R>): Promise<R> {
+  const prev = authLockQueues.get(name) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(() => fn());
+  authLockQueues.set(name, next);
+  next.finally(() => {
+    if (authLockQueues.get(name) === next) {
+      authLockQueues.delete(name);
+    }
+  });
+  return next;
+}
+
 let supabaseInstance: SupabaseClient | null = null;
 let currentUrl = '';
 let currentKey = '';
@@ -365,6 +421,7 @@ export const SupabaseSyncService = {
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: true,
+          lock: inProcessAuthLock,
         },
         global: {
           fetch: createCustomFetch(),
@@ -531,23 +588,61 @@ export const SupabaseSyncService = {
     const client = this.getClient();
     if (!client) return null;
 
+    const cached = getCachedProfile();
+
     try {
-      const { data: { session }, error: sessionError } = await client.auth.getSession();
-      if (sessionError || !session?.user) {
-        saveCachedProfile(null);
+      let { data: { session }, error: sessionError } = await client.auth.getSession();
+
+      // If mobile reload hit a transient getSession error while a stored session still exists,
+      // retry once briefly before giving up, and never wipe cached profile on non-fatal errors.
+      if ((sessionError || !session?.user) && !isFatalAuthSessionError(sessionError) && hasStoredAuthSession()) {
+        await new Promise((r) => setTimeout(r, 250));
+        const retryRes = await client.auth.getSession();
+        session = retryRes.data?.session ?? null;
+        sessionError = retryRes.error ?? null;
+      }
+
+      if (sessionError) {
+        if (isFatalAuthSessionError(sessionError)) {
+          saveCachedProfile(null);
+          return null;
+        }
+        // Transient network/timeout error during boot refresh: keep cached profile if session is still stored
+        if (cached && cached.active && hasStoredAuthSession()) {
+          return cached;
+        }
+        return null;
+      }
+
+      if (!session?.user) {
+        // Truly no stored session -> clear cached profile and show login
+        if (!hasStoredAuthSession()) {
+          saveCachedProfile(null);
+          return null;
+        }
+        // Edge case: stored token exists in localStorage (e.g. offline expired access token)
+        if (cached && cached.active) {
+          return cached;
+        }
         return null;
       }
 
       try {
-        const profile = await this.fetchProfileById(session.user.id);
+        let profile = await this.fetchProfileById(session.user.id);
+        // Guard against RLS returning 0 rows if JWT was momentarily stale on mobile wake/refresh
         if (!profile) {
-          // Explicitly not in database (404/deleted)
+          const refreshed = await this.refreshSessionSafe();
+          if (refreshed) {
+            profile = await this.fetchProfileById(session.user.id);
+          }
+        }
+        if (!profile) {
+          // Only sign out if we confirmed with a fresh session that the profile is genuinely absent
           saveCachedProfile(null);
           await client.auth.signOut();
           return null;
         }
         if (!profile.active) {
-          // Explicitly deactivated
           saveCachedProfile(null);
           await client.auth.signOut();
           return null;
@@ -557,7 +652,6 @@ export const SupabaseSyncService = {
       } catch (networkErr) {
         // Network failure: preserve session with last valid cached profile
         console.warn('Network error fetching profile in session check, using cached profile:', networkErr);
-        const cached = getCachedProfile();
         if (cached && cached.id === session.user.id && cached.active) {
           return cached;
         }
@@ -565,8 +659,10 @@ export const SupabaseSyncService = {
       }
     } catch (err) {
       console.warn('Error fetching current session user:', err);
-      const cached = getCachedProfile();
-      return cached && cached.active ? cached : null;
+      if (cached && cached.active && hasStoredAuthSession()) {
+        return cached;
+      }
+      return null;
     }
   },
 
@@ -576,15 +672,19 @@ export const SupabaseSyncService = {
 
     // Synchronous callback wrapper with setTimeout(..., 0) to prevent auth state deadlock
     const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
-      // INITIAL_SESSION is already handled by getCurrentSessionUser() at boot; skipping prevents double fetch & race
-      if (event === 'INITIAL_SESSION') return;
       if (event === 'TOKEN_REFRESHED' && typeof window !== 'undefined') {
         window.dispatchEvent(new Event('talaie-token-refreshed'));
       }
       setTimeout(async () => {
         if (session?.user) {
           try {
-            const profile = await this.fetchProfileById(session.user.id);
+            let profile = await this.fetchProfileById(session.user.id);
+            if (!profile) {
+              const refreshed = await this.refreshSessionSafe();
+              if (refreshed) {
+                profile = await this.fetchProfileById(session.user.id);
+              }
+            }
             if (!profile) {
               saveCachedProfile(null);
               await client.auth.signOut();

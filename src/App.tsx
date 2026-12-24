@@ -460,15 +460,25 @@ export const App: React.FC = () => {
 
   // Check Supabase Auth session on initial load and listen to auth changes
   useEffect(() => {
+    let active = true;
     SupabaseSyncService.getCurrentSessionUser()
       .then((user) => {
-        setCurrentUser(user);
+        if (!active) return;
+        setCurrentUser((prev) => {
+          // Never overwrite an already-authenticated user if onAuthStateChange won the race
+          if (!user && prev) return prev;
+          if (user && prev && prev.id === user.id) {
+            return { ...prev, ...user, teamId: user.teamId ?? prev.teamId };
+          }
+          return user;
+        });
       })
       .finally(() => {
-        setAuthChecking(false);
+        if (active) setAuthChecking(false);
       });
 
     const unsubscribeAuth = SupabaseSyncService.onAuthStateChange((user) => {
+      if (!active) return;
       setCurrentUser((prevUser) => {
         // Keep impersonated view intact when TOKEN_REFRESHED delivers the real CEO's profile
         if (impersonatorCeoRef.current && user && prevUser && user.id === impersonatorCeoRef.current.id) {
@@ -482,9 +492,13 @@ export const App: React.FC = () => {
         }
         return user;
       });
+      if (user) {
+        setAuthChecking(false);
+      }
     });
 
     return () => {
+      active = false;
       unsubscribeAuth();
     };
   }, []);
