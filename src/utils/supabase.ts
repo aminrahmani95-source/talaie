@@ -236,16 +236,34 @@ function hasStoredAuthSession(): boolean {
 
 function isFatalAuthSessionError(err: any): boolean {
   if (!err) return false;
+  const name = String(err?.name || '');
+  const status = Number(err?.status || err?.statusCode || 0);
   const msg = String(err?.message || err?.error_description || '').toLowerCase();
   const code = String(err?.code || '').toLowerCase();
+  if (name === 'AuthSessionMissingError') return true;
+  if (status === 400 || status === 401 || status === 403) return true;
   return (
     code === 'refresh_token_not_found' ||
     code === 'invalid_grant' ||
     msg.includes('invalid refresh token') ||
     msg.includes('refresh token not found') ||
     msg.includes('refresh token already used') ||
+    msg.includes('auth session missing') ||
     msg.includes('invalid_grant')
   );
+}
+
+function clearStoredAuthTokens(): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) keys.push(k);
+    }
+    for (const k of keys) localStorage.removeItem(k);
+  } catch {
+    // ignore
+  }
 }
 
 // Use Supabase's built-in processLock (handles acquireTimeout=0 ticks cleanly without mobile navigator.locks deadlocks)
@@ -558,12 +576,49 @@ export const SupabaseSyncService = {
     return { user: profile, authUser };
   },
 
+  /**
+   * Verifies whether the current browser actually holds a valid, usable Supabase session.
+   * Returns 'VALID' if online JWT is good, 'EXPIRED' if refresh token is dead/missing while online,
+   * or 'OFFLINE' if the device is offline / network failed transiently.
+   */
+  async verifySessionHealth(): Promise<'VALID' | 'EXPIRED' | 'OFFLINE'> {
+    const client = this.getClient();
+    if (!client) return 'VALID';
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'OFFLINE';
+    try {
+      const { data: { session }, error } = await client.auth.getSession();
+      if (error) {
+        return isFatalAuthSessionError(error) ? 'EXPIRED' : 'OFFLINE';
+      }
+      if (session?.access_token) {
+        const expiresAtMs = (session.expires_at || 0) * 1000;
+        if (expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000) {
+          const { data: refData, error: refErr } = await client.auth.refreshSession();
+          if (refErr) return isFatalAuthSessionError(refErr) ? 'EXPIRED' : 'OFFLINE';
+          return refData?.session?.access_token ? 'VALID' : 'EXPIRED';
+        }
+        return 'VALID';
+      }
+      // No active session in memory — try refreshing once before declaring expired
+      const { data: refData, error: refErr } = await client.auth.refreshSession();
+      if (refErr) return isFatalAuthSessionError(refErr) ? 'EXPIRED' : 'OFFLINE';
+      return refData?.session?.access_token ? 'VALID' : 'EXPIRED';
+    } catch (err) {
+      return isFatalAuthSessionError(err) ? 'EXPIRED' : 'OFFLINE';
+    }
+  },
+
   async signOut(): Promise<void> {
     Outbox.abortActiveProcessing();
     saveCachedProfile(null);
+    clearStoredAuthTokens();
     const client = this.getClient();
     if (client) {
-      await client.auth.signOut();
+      try {
+        await client.auth.signOut();
+      } catch {
+        // ignore network errors during local signOut cleanup
+      }
     }
   },
 
@@ -572,25 +627,30 @@ export const SupabaseSyncService = {
     if (!client) return null;
 
     const cached = getCachedProfile();
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
     try {
       let { data: { session }, error: sessionError } = await client.auth.getSession();
 
-      // If mobile reload hit a transient getSession error while a stored session still exists,
-      // retry once briefly before giving up, and never wipe cached profile on non-fatal errors.
-      if ((sessionError || !session?.user) && !isFatalAuthSessionError(sessionError) && hasStoredAuthSession()) {
-        await new Promise((r) => setTimeout(r, 250));
-        const retryRes = await client.auth.getSession();
-        session = retryRes.data?.session ?? null;
-        sessionError = retryRes.error ?? null;
+      // If mobile reload returned no session while a stored token exists and we're online,
+      // actively try refreshing once to distinguish a transient hiccup from a dead/revoked token.
+      if ((sessionError || !session?.user) && !isFatalAuthSessionError(sessionError) && hasStoredAuthSession() && !isOffline) {
+        const { data: refData, error: refErr } = await client.auth.refreshSession();
+        if (!refErr && refData?.session?.user) {
+          session = refData.session;
+          sessionError = null;
+        } else if (refErr) {
+          sessionError = refErr;
+        }
       }
 
       if (sessionError) {
         if (isFatalAuthSessionError(sessionError)) {
           saveCachedProfile(null);
+          clearStoredAuthTokens();
           return null;
         }
-        // Transient network/timeout error during boot refresh: keep cached profile if session is still stored
+        // Pure transient network/timeout error: preserve cached profile if session is still stored
         if (cached && cached.active && hasStoredAuthSession()) {
           return cached;
         }
@@ -598,15 +658,13 @@ export const SupabaseSyncService = {
       }
 
       if (!session?.user) {
-        // Truly no stored session -> clear cached profile and show login
-        if (!hasStoredAuthSession()) {
-          saveCachedProfile(null);
-          return null;
-        }
-        // Edge case: stored token exists in localStorage (e.g. offline expired access token)
-        if (cached && cached.active) {
+        // Offline with a stored session -> allow cached profile so field staff can view/work offline
+        if (isOffline && cached && cached.active && hasStoredAuthSession()) {
           return cached;
         }
+        // Online with no valid session -> clear stale cache so the app never enters a zombie offline state
+        saveCachedProfile(null);
+        clearStoredAuthTokens();
         return null;
       }
 

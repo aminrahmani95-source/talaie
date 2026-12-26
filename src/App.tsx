@@ -637,6 +637,21 @@ export const App: React.FC = () => {
       } catch (err) {
         if (currentSeq !== fetchSeqRef.current || sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
         console.warn('Initial cloud fetch error (running in offline mode with cached data):', err);
+
+        // If online and the Supabase session itself is dead/expired, break out of the zombie offline state
+        // by signing out cleanly so the user can sign in once and immediately return online.
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          const health = await SupabaseSyncService.verifySessionHealth();
+          if (currentSeq !== fetchSeqRef.current || sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+          if (health === 'EXPIRED') {
+            await SupabaseSyncService.signOut();
+            setCurrentUser(null);
+            setIsOfflineMode(false);
+            showToast('warning', 'نشست ورود روی این گوشی منقضی شده بود؛ لطفاً یک‌بار دیگر وارد شوید.');
+            return;
+          }
+        }
+
         setIsSyncedWithServer(false);
         setIsOfflineMode(true);
         // Fast auto-retry on mobile wake-up (3s then 8s) instead of staying stuck on "آفلاین" for 30s
