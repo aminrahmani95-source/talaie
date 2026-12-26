@@ -1,4 +1,4 @@
-import { createClient, SupabaseClient, User as SupabaseAuthUser } from '@supabase/supabase-js';
+import { createClient, processLock, SupabaseClient, User as SupabaseAuthUser } from '@supabase/supabase-js';
 import { Project, Ticket, User, SystemSettings, PersonnelEvaluation, ProjectAuditRecord, InstallationTeam, TeamManagementMode, TeamMember, MaterialRequest } from '../types';
 import { toEnglishDigits } from './jalali';
 import { Outbox, OutboxOperation, PendingUpload, PermanentError, isTransientError, type ProjectSnapshotResult } from './offlineQueue';
@@ -248,24 +248,7 @@ function isFatalAuthSessionError(err: any): boolean {
   );
 }
 
-/**
- * In-process mutex lock for Supabase GoTrue auth operations.
- * Avoids the well-known iOS Safari / Android Chrome PWA bug where navigator.locks
- * deadlocks or throws AbortError across rapid page refreshes, causing alternating
- * logged-out / logged-in states on mobile.
- */
-const authLockQueues = new Map<string, Promise<unknown>>();
-function inProcessAuthLock<R>(name: string, _acquireTimeout: number, fn: () => Promise<R>): Promise<R> {
-  const prev = authLockQueues.get(name) ?? Promise.resolve();
-  const next = prev.catch(() => undefined).then(() => fn());
-  authLockQueues.set(name, next);
-  next.finally(() => {
-    if (authLockQueues.get(name) === next) {
-      authLockQueues.delete(name);
-    }
-  });
-  return next;
-}
+// Use Supabase's built-in processLock (handles acquireTimeout=0 ticks cleanly without mobile navigator.locks deadlocks)
 
 let supabaseInstance: SupabaseClient | null = null;
 let currentUrl = '';
@@ -421,7 +404,7 @@ export const SupabaseSyncService = {
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: true,
-          lock: inProcessAuthLock,
+          lock: processLock,
         },
         global: {
           fetch: createCustomFetch(),

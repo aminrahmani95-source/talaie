@@ -384,6 +384,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     isSyncedWithServerRef.current = isSyncedWithServer;
   }, [isSyncedWithServer]);
+  const manualReconnectRef = useRef<(() => void) | null>(null);
 
   // Subscribe to user-scoped offline operations queue counts & per-project sync state
   useEffect(() => {
@@ -530,23 +531,28 @@ export const App: React.FC = () => {
 
     setIsSyncedWithServer(false);
 
+    let quickRetryTimer: number | null = null;
+    let quickRetryAttempts = 0;
+
     // 1. Fetch initial server data after login
-    const loadCloudData = async () => {
+    const loadCloudData = async (isManualRetry = false) => {
       const client = SupabaseSyncService.getClient();
       if (!client) {
         setIsSyncedWithServer(true);
         setIsOfflineMode(false);
         return;
       }
+      if (isManualRetry) {
+        setIsOfflineMode(false);
+      }
       const currentSeq = ++fetchSeqRef.current;
       const fetchStartedAt = Date.now();
       try {
         await SupabaseSyncService.ensureFreshSession();
-        const [cloudProjects, cloudTickets, cloudUsers, cloudSettings, cloudTeams, cloudTeamMembers, cloudScheduleChanges, cloudMaterials] = await Promise.all([
-          SupabaseSyncService.fetchProjects(),
-          // Non-fatal: a slow tickets query must never discard projects or lock the app offline
+
+        // Start secondary queries in parallel, but NEVER let a slow secondary query block online status
+        const secondaryPromise = Promise.all([
           SupabaseSyncService.fetchTickets().catch(() => null),
-          // null = the request failed (keep what we have); [] = the server really has none
           SupabaseSyncService.fetchProfiles().catch(() => null),
           SupabaseSyncService.fetchSettings().catch(() => null),
           SupabaseSyncService.fetchInstallationTeams().catch(() => null),
@@ -555,24 +561,50 @@ export const App: React.FC = () => {
           SupabaseSyncService.fetchMaterialRequests({ strict: true }).catch(() => null),
         ]);
 
+        // Fetch projects with 1x automatic recovery if mobile network/JWT just woke up
+        let cloudProjects: Project[];
+        try {
+          cloudProjects = await SupabaseSyncService.fetchProjects();
+        } catch (firstErr) {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) throw firstErr;
+          if (SupabaseSyncService.isAuthOrJwtError(firstErr)) {
+            await SupabaseSyncService.refreshSessionSafe();
+          } else {
+            await new Promise((r) => setTimeout(r, 700));
+          }
+          cloudProjects = await SupabaseSyncService.fetchProjects();
+        }
+
         if (currentSeq !== fetchSeqRef.current || sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
 
-        // Material requests: the server list when it answered (this device's unsent requests
-        // are added back by applyPendingToMaterialRequests below); the cache only if it failed.
-        // Merging in the whole cache kept requests other devices had already closed or removed.
-        const baseTickets = cloudTickets ?? StorageService.getTickets(currentUser.id);
-        const baseMaterials = cloudMaterials ?? StorageService.getMaterialRequests(currentUser.id);
-
-        // Merge any pending outbox operations for current user so unsent local mutations don't vanish
-        // A change this phone saved on the server while this reload was on its way is newer
-        // than the reloaded copy: keep what is on screen for those records (otherwise a job
-        // jumped back a step a few seconds after "arrived + photos" was sent).
+        // Flip to online immediately once projects arrive (don't stay stuck on "آفلاین" waiting for slow secondary tables)
         const mergedProjects = keepNewerLocal(
           await Outbox.applyPendingToProjects(cloudProjects, undefined, currentUser.id),
           projectsRef.current,
           'project',
           fetchStartedAt,
         );
+
+        if (currentSeq !== fetchSeqRef.current || sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+
+        setProjects(mergedProjects);
+        projectsRef.current = mergedProjects;
+        setIsSyncedWithServer(true);
+        setIsOfflineMode(false);
+        quickRetryAttempts = 0;
+
+        // Attempt processing any pending offline operations
+        SupabaseSyncService.processOfflineQueue(currentUser.id, () => sessionEpochRef.current);
+
+        // Apply secondary tables as soon as they finish
+        const [cloudTickets, cloudUsers, cloudSettings, cloudTeams, cloudTeamMembers, cloudScheduleChanges, cloudMaterials] =
+          await secondaryPromise;
+
+        if (currentSeq !== fetchSeqRef.current || sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+
+        const baseTickets = cloudTickets ?? StorageService.getTickets(currentUser.id);
+        const baseMaterials = cloudMaterials ?? StorageService.getMaterialRequests(currentUser.id);
+
         const mergedTickets = keepNewerLocal(
           await Outbox.applyPendingToTickets(baseTickets, undefined, currentUser.id),
           ticketsRef.current,
@@ -591,15 +623,10 @@ export const App: React.FC = () => {
 
         if (currentSeq !== fetchSeqRef.current || sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
 
-        setProjects(mergedProjects);
-        projectsRef.current = mergedProjects;
         setTickets(mergedTickets);
         ticketsRef.current = mergedTickets;
         setMaterialRequests(mergedMaterialRequests);
         materialRequestsRef.current = mergedMaterialRequests;
-        // People, teams and memberships: the server's answer replaces the local copy.
-        // (It used to be merged with whatever this device had cached, so each device
-        // kept its own extra/stale people and the lists differed between phone and PC.)
         applyServerPeople(cloudUsers, cloudTeams, cloudTeamMembers);
         if (cloudScheduleChanges !== null) {
           setScheduleChangeRequests(cloudScheduleChanges);
@@ -607,18 +634,28 @@ export const App: React.FC = () => {
         if (mergedSettings) {
           setSettings((prev) => ({ ...prev, ...mergedSettings }));
         }
-        setIsSyncedWithServer(true);
-        setIsOfflineMode(false);
-
-        // Attempt processing any pending offline operations
-        SupabaseSyncService.processOfflineQueue(currentUser.id, () => sessionEpochRef.current);
       } catch (err) {
         if (currentSeq !== fetchSeqRef.current || sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
         console.warn('Initial cloud fetch error (running in offline mode with cached data):', err);
-        // Retain existing cached projects & tickets in state
         setIsSyncedWithServer(false);
         setIsOfflineMode(true);
+        // Fast auto-retry on mobile wake-up (3s then 8s) instead of staying stuck on "آفلاین" for 30s
+        if (quickRetryAttempts < 2 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          const delayMs = quickRetryAttempts === 0 ? 3000 : 8000;
+          quickRetryAttempts += 1;
+          if (quickRetryTimer !== null) window.clearTimeout(quickRetryTimer);
+          quickRetryTimer = window.setTimeout(() => {
+            if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+            if (!isSyncedWithServerRef.current) void loadCloudData();
+          }, delayMs);
+        }
       }
+    };
+
+    manualReconnectRef.current = () => {
+      quickRetryAttempts = 0;
+      void loadCloudData(true);
+      SupabaseSyncService.processOfflineQueue(currentUser.id, () => sessionEpochRef.current);
     };
 
     loadCloudData();
@@ -876,6 +913,8 @@ export const App: React.FC = () => {
       window.removeEventListener(SERVER_COPY_EVENT, handleServerCopy);
       window.clearTimeout(failReloadTimer);
       unsubMaterials();
+      manualReconnectRef.current = null;
+      if (quickRetryTimer !== null) window.clearTimeout(quickRetryTimer);
       window.clearTimeout(slowSyncTimer);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('talaie-trigger-offline-sync', handleSyncTrigger);
@@ -3356,6 +3395,7 @@ export const App: React.FC = () => {
         currentUser={currentUser}
         isOfflineMode={isOfflineMode}
         isSyncing={!isSyncedWithServer && !isOfflineMode}
+        onRetryConnect={() => manualReconnectRef.current?.()}
         pendingQueueCount={pendingQueueCount}
         failedQueueCount={failedQueueCount}
         onOpenFailedOperations={() => setIsFailedOpsModalOpen(true)}
@@ -3369,7 +3409,7 @@ export const App: React.FC = () => {
         hasSidebar={isManagerOrCoordinator}
       />
 
-      <OfflineBanner visible={isOfflineMode} />
+      <OfflineBanner visible={isOfflineMode} onRetry={() => manualReconnectRef.current?.()} />
 
       {/* Main Body */}
       <main key={homeNonce} id="main-content" className="@container flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 focus:outline-none">

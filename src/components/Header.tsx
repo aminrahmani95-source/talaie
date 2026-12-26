@@ -13,6 +13,7 @@ interface Props {
   currentUser: User;
   isOfflineMode?: boolean;
   isSyncing?: boolean;
+  onRetryConnect?: () => void;
   pendingQueueCount?: number;
   failedQueueCount?: number;
   onOpenFailedOperations?: () => void;
@@ -32,6 +33,7 @@ export const Header: React.FC<Props> = ({
   currentUser,
   isOfflineMode = false,
   isSyncing = false,
+  onRetryConnect,
   pendingQueueCount = 0,
   failedQueueCount = 0,
   onOpenFailedOperations,
@@ -98,13 +100,15 @@ export const Header: React.FC<Props> = ({
                 <span>{failedQueueCount} ناموفق</span>
               </button>
             ) : isOfflineMode ? (
-              <div
-                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold"
-                title="سامانه در حالت آفلاین کار می‌کند"
+              <button
+                type="button"
+                onClick={onRetryConnect}
+                className="flex items-center gap-1.5 px-2.5 py-1 min-h-[34px] bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold cursor-pointer active:scale-95 transition-colors"
+                title="برای تلاش مجدد اتصال کلیک کنید"
               >
                 <CloudOff className="w-3.5 h-3.5 text-amber-400" />
                 <span className="hidden xs:inline">آفلاین</span>
-              </div>
+              </button>
             ) : isSyncing ? (
               <div
                 role="status"
