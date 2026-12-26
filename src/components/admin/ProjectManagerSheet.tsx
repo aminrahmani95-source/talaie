@@ -73,6 +73,7 @@ import {
   canTransferProjectTeam,
   createTeamTransferPayload,
 } from '../../utils/teamTransfer';
+import { isHandoverGatePassed } from '../../utils/roleGuards';
 
 export type ProjectSheetTab = 'info' | 'status' | 'docs' | 'history';
 /** زبانه‌های صفحه‌ی کامل پروژه (حالت workspace) */
@@ -755,13 +756,37 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
           <Button
             variant="secondary"
             disabled={busy}
-            onClick={() =>
-              run(
-                { status: revert.nextStatus, ...revert.extraPatch },
+            onClick={() => {
+              const nowIso = new Date().toISOString();
+              const needsWarehouseConfirm =
+                (revert.nextStatus === 'IN_PROGRESS' || revert.nextStatus === 'EN_ROUTE') &&
+                !isHandoverGatePassed(project);
+              const handoverPatch: Partial<Project> = needsWarehouseConfirm
+                ? {
+                    technicalHandover: {
+                      isHandoverComplete: true,
+                      officialHandoverDate: project.technicalHandover?.officialHandoverDate || nowIso,
+                      unlockedAt: project.technicalHandover?.unlockedAt || nowIso,
+                      warehouseConfirmation: {
+                        ...(project.technicalHandover?.warehouseConfirmation || {}),
+                        confirmed: true,
+                        confirmedBy: currentUser.name,
+                        confirmedByUserId: currentUser.id,
+                        confirmedAt: nowIso,
+                        manualEntry: true,
+                        notes:
+                          project.technicalHandover?.warehouseConfirmation?.notes ||
+                          'تأیید خودکار مدیر هنگام برگرداندن پروژه به مرحله اجرا',
+                      },
+                    },
+                  }
+                : {};
+              void run(
+                { status: revert.nextStatus, ...revert.extraPatch, ...handoverPatch },
                 `وضعیت به «${getStatusPersianLabel(revert.nextStatus)}» برگشت.`,
                 revert.description
-              )
-            }
+              );
+            }}
           >
             یک مرحله به عقب
           </Button>
