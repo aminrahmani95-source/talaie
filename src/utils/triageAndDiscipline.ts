@@ -257,3 +257,35 @@ export function computeTeamDisciplineStats(
     }))
     .sort((a, b) => a.scorePercent - b.scorePercent || b.totalTracked - a.totalTracked);
 }
+
+/**
+ * وقتی مدیر تاریخ یک پروژه‌ی بازمانده از روزهای قبل (IN_PROGRESS / EN_ROUTE) را به امروز یا روز جدیدی
+ * منتقل می‌کند، جلسه‌ی کاری باز قبلی را می‌بندد و وضعیت را به SCHEDULED برمی‌گرداند تا پروژه برای روز جدید
+ * تمیز شروع شود و دیگر در «میز تصفیه» به عنوان بازمانده گیر نکند.
+ */
+export function buildRescheduleCleanupPatch(
+  project: Project,
+  targetDateKey: string,
+  todayKey: string = localDateKey(),
+  nowIso: string = new Date().toISOString(),
+  forceResetToScheduled = false
+): Partial<Project> {
+  const normalizedTarget = normalizeDateKey(targetDateKey);
+  const isStaleOpen = Boolean(getStaleOpenDateKey(project, todayKey));
+  const shouldReset =
+    forceResetToScheduled ||
+    (isStaleOpen && Boolean(normalizedTarget && normalizedTarget >= todayKey));
+
+  if (!shouldReset) return {};
+
+  const existingSessions = Array.isArray(project.workSessions) ? project.workSessions : [];
+  const hasOpenSession = existingSessions.some((s) => !s.endedAt);
+  const closedSessions = hasOpenSession
+    ? existingSessions.map((s) => (s.endedAt ? s : { ...s, endedAt: nowIso }))
+    : existingSessions;
+
+  return {
+    status: 'SCHEDULED',
+    ...(hasOpenSession ? { workSessions: closedSessions } : {}),
+  };
+}

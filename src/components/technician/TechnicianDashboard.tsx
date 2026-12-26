@@ -251,13 +251,20 @@ export const TechnicianDashboard: React.FC<Props> = ({
       ).length
     : 0;
 
-  // SCHEDULED JOBS for selected date (strictly excluding projects already displayed in top sections)
+  // SCHEDULED JOBS for selected date — شامل کارهای باز/بازمانده‌ای که تاریخشان همین روز است
+  // تا بخش «مأموریت‌های امروز» هیچ‌وقت خالی و گمراه‌کننده نشود.
   const filteredScheduledProjects = activeProjects.filter((p) => {
     if (!isProjectScheduledOnDate(p, selectedDateKey)) return false;
-    if (topListedIds.has(p.id)) return false;
     if (isLead && viewScope === 'ALL_DAY_JOBS') return true;
     return isProjectAssignedToMe(p);
   });
+
+  // برای جلوگیری از نمایش تکراری کارت، پروژه‌هایی که همین الان در بخش «مأموریت‌های روز انتخاب‌شده»
+  // نمایش داده می‌شوند، از لیست کارت‌های بخش بالا حذف می‌شوند (ولی هشدار بازماندگی و قفل الزامی حفظ می‌شود).
+  const shownInSelectedDayIds = new Set(filteredScheduledProjects.map((p) => p.id));
+  const visibleTopActiveProjects = activeTodayProjects.filter((p) => !shownInSelectedDayIds.has(p.id));
+  const visibleTopPausedProjects = pausedMultiDayProjects.filter((p) => !shownInSelectedDayIds.has(p.id));
+  const visibleTopOverdueProjects = overdueScheduledProjects.filter((p) => !shownInSelectedDayIds.has(p.id));
 
   const openProjectsCount = activeTodayProjects.length + pausedMultiDayProjects.length;
   const selectedDayInfo = visibleDays.find((d) => d.dateKey === selectedDateKey);
@@ -356,33 +363,35 @@ export const TechnicianDashboard: React.FC<Props> = ({
       />
 
       {/* 1) کارهای فوری / فعال امروز */}
-      {activeTodayProjects.length > 0 && (
+      {(visibleTopActiveProjects.length > 0 || staleOpenEntries.length > 0) && (
         <section
           className={`space-y-3 sm:bg-surface sm:p-4 sm:rounded-[20px] sm:border ${
             needsAttention ? 'sm:border-rose-500/40' : 'sm:border-line'
           }`}
         >
-          <div className="flex items-center justify-between px-1">
-            <div
-              className={`flex items-center gap-2 text-xs font-bold ${
-                needsAttention ? 'text-rose-600 dark:text-rose-300' : 'text-ink'
-              }`}
-            >
-              <span className="relative flex h-2 w-2">
-                <span
-                  className={`relative inline-flex rounded-full h-2 w-2 ${needsAttention ? 'bg-rose-500' : 'bg-emerald-500'}`}
-                ></span>
-              </span>
-              <span className="text-base font-semibold">
-                {needsAttention ? 'نیاز به پیگیری و کارهای فعال' : 'کارهای فوری / فعال امروز'}
-              </span>
+          {visibleTopActiveProjects.length > 0 && (
+            <div className="flex items-center justify-between px-1">
+              <div
+                className={`flex items-center gap-2 text-xs font-bold ${
+                  needsAttention ? 'text-rose-600 dark:text-rose-300' : 'text-ink'
+                }`}
+              >
+                <span className="relative flex h-2 w-2">
+                  <span
+                    className={`relative inline-flex rounded-full h-2 w-2 ${needsAttention ? 'bg-rose-500' : 'bg-emerald-500'}`}
+                  ></span>
+                </span>
+                <span className="text-base font-semibold">
+                  {needsAttention ? 'نیاز به پیگیری و کارهای فعال' : 'کارهای فوری / فعال'}
+                </span>
+              </div>
+              {visibleTopActiveProjects.length > 1 && (
+                <span className="text-xs bg-raised text-ink px-2 py-0.5 rounded font-bold tabular-nums">
+                  {toPersianDigits(visibleTopActiveProjects.length)}
+                </span>
+              )}
             </div>
-            {activeTodayProjects.length > 1 && (
-              <span className="text-xs bg-raised text-ink px-2 py-0.5 rounded font-bold tabular-nums">
-                {toPersianDigits(activeTodayProjects.length)}
-              </span>
-            )}
-          </div>
+          )}
 
           {staleOpenEntries.length > 0 && (
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
@@ -404,20 +413,22 @@ export const TechnicianDashboard: React.FC<Props> = ({
             </div>
           )}
 
-          <div className="space-y-3">
-            {activeTodayProjects.map((proj) => {
-              const staleDate = staleDateByProjectId.get(proj.id);
-              return renderProjectCard(proj, {
-                key: `active-${proj.id}`,
-                staleDateLabel: staleDate ? formatStaleDateLabel(staleDate) : undefined,
-              });
-            })}
-          </div>
+          {visibleTopActiveProjects.length > 0 && (
+            <div className="space-y-3">
+              {visibleTopActiveProjects.map((proj) => {
+                const staleDate = staleDateByProjectId.get(proj.id);
+                return renderProjectCard(proj, {
+                  key: `active-${proj.id}`,
+                  staleDateLabel: staleDate ? formatStaleDateLabel(staleDate) : undefined,
+                });
+              })}
+            </div>
+          )}
         </section>
       )}
 
       {/* 2) ادامه کارهای چندروزه (نیمه‌کاره / PAUSED) */}
-      {pausedMultiDayProjects.length > 0 && (
+      {visibleTopPausedProjects.length > 0 && (
         <section className="space-y-3 sm:bg-surface sm:p-4 sm:rounded-[20px] sm:border sm:border-indigo-500/35">
           <div className="flex items-center justify-between px-1">
             <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-300">
@@ -425,11 +436,11 @@ export const TechnicianDashboard: React.FC<Props> = ({
               <span className="text-base font-semibold">ادامه کارهای چندروزه (نیمه‌کاره)</span>
             </div>
             <span className="text-xs bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded font-bold tabular-nums">
-              {toPersianDigits(pausedMultiDayProjects.length)}
+              {toPersianDigits(visibleTopPausedProjects.length)}
             </span>
           </div>
           <div className="space-y-3">
-            {pausedMultiDayProjects.map((proj) =>
+            {visibleTopPausedProjects.map((proj) =>
               renderProjectCard(proj, {
                 key: `paused-${proj.id}`,
                 viewDateKey: todayKey,
@@ -440,7 +451,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
       )}
 
       {/* 3) کارهای عقب‌افتاده (شروع‌نشده از روزهای قبل) */}
-      {overdueScheduledProjects.length > 0 && (
+      {visibleTopOverdueProjects.length > 0 && (
         <section className="space-y-3 sm:bg-surface sm:p-4 sm:rounded-[20px] sm:border sm:border-amber-500/35">
           <div className="flex items-center justify-between px-1">
             <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
@@ -448,11 +459,11 @@ export const TechnicianDashboard: React.FC<Props> = ({
               <span className="text-base font-semibold">کارهای عقب‌افتاده (شروع‌نشده از روزهای قبل)</span>
             </div>
             <span className="text-xs bg-amber-500/15 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded font-bold tabular-nums">
-              {toPersianDigits(overdueScheduledProjects.length)}
+              {toPersianDigits(visibleTopOverdueProjects.length)}
             </span>
           </div>
           <div className="space-y-3">
-            {overdueScheduledProjects.map((proj) =>
+            {visibleTopOverdueProjects.map((proj) =>
               renderProjectCard(proj, {
                 key: `overdue-${proj.id}`,
                 isOverdue: true,
@@ -554,12 +565,14 @@ export const TechnicianDashboard: React.FC<Props> = ({
               : 'برای این روز مأموریتی ثبت نشده است.'}
           </div>
         ) : (
-          filteredScheduledProjects.map((proj) =>
-            renderProjectCard(proj, {
+          filteredScheduledProjects.map((proj) => {
+            const staleDate = staleDateByProjectId.get(proj.id);
+            return renderProjectCard(proj, {
               key: proj.id,
               viewDateKey: selectedDateKey,
-            })
-          )
+              staleDateLabel: staleDate ? formatStaleDateLabel(staleDate) : undefined,
+            });
+          })
         )}
       </div>
 

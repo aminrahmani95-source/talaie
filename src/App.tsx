@@ -138,7 +138,7 @@ import {
 } from './app/lazyScreens';
 import type { InstallationReportSubmitPayload } from './components/technician/InstallationReportModal';
 import { formatInstallationReportSummary } from './utils/installationReport';
-import { getStaleOpenDateKey } from './utils/triageAndDiscipline';
+import { buildRescheduleCleanupPatch, getStaleOpenDateKey } from './utils/triageAndDiscipline';
 
 import type { ProjectWorkspaceTab } from './components/admin/ProjectManagerSheet';
 import type { ProjectFilter } from './components/project/projectFilters';
@@ -1500,7 +1500,13 @@ export const App: React.FC = () => {
         setEditingProject(null);
         return;
       }
-      const cleanPatch = { ...patch, updatedAt: new Date().toISOString() };
+      const nowIso = new Date().toISOString();
+      const existing = projectsRef.current.find((p) => p.id === id);
+      const rescheduleCleanup =
+        existing && patch.scheduledDate && patch.scheduledDate !== existing.scheduledDate
+          ? buildRescheduleCleanupPatch(existing, patch.scheduledDate, localDateKey(), nowIso)
+          : {};
+      const cleanPatch = { ...rescheduleCleanup, ...patch, updatedAt: nowIso };
       const saved = await commit(
         {
           type: 'PATCH_PROJECT',
@@ -2134,7 +2140,9 @@ export const App: React.FC = () => {
   const handleTriageReschedule = async (project: Project, targetDateKey: string) => {
     if (!currentUser) return;
     const nowIso = new Date().toISOString();
+    const cleanup = buildRescheduleCleanupPatch(project, targetDateKey, localDateKey(), nowIso, true);
     const patch: Partial<Project> = {
+      ...cleanup,
       scheduledDate: targetDateKey,
       endDate: targetDateKey,
       scheduledDays: null,

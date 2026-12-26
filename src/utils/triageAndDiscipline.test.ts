@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../types';
 import {
+  buildRescheduleCleanupPatch,
   computeTeamDisciplineStats,
   getLatestMissedVisitLog,
   getUnresolvedTriageItems,
@@ -117,5 +118,35 @@ describe('triageAndDiscipline', () => {
     expect(stats[0].forgotEndCount).toBe(1);
     expect(stats[0].cleanCount).toBe(1);
     expect(stats[0].scorePercent).toBe(33);
+  });
+
+  it('closes open stale workSession and resets status to SCHEDULED when rescheduling to today or future', () => {
+    const staleProject = makeProject({
+      id: 'p-1031',
+      status: 'IN_PROGRESS',
+      scheduledDate: '2026-12-21',
+      startedAt: '2026-12-21T07:38:41.349Z',
+      workSessions: [
+        {
+          date: '2026-12-21',
+          startedAt: '2026-12-21T07:38:41.349Z',
+          byUserId: 'u-1',
+          byUserName: 'فرخ نقدعلیان',
+        },
+      ],
+    });
+
+    const cleanup = buildRescheduleCleanupPatch(
+      staleProject,
+      '2026-12-26',
+      '2026-12-26',
+      '2026-12-26T09:00:00.000Z'
+    );
+    expect(cleanup.status).toBe('SCHEDULED');
+    expect(cleanup.workSessions?.[0].endedAt).toBe('2026-12-26T09:00:00.000Z');
+
+    // Once cleaned up & rescheduled to today, it is no longer flagged in Triage Desk
+    const updated: Project = { ...staleProject, ...cleanup, scheduledDate: '2026-12-26' };
+    expect(getUnresolvedTriageItems([updated], '2026-12-26')).toEqual([]);
   });
 });
