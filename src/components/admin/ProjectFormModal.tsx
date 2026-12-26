@@ -182,6 +182,7 @@ export const ProjectFormModal: React.FC<Props> = ({
     effective?.approximateArea ? String(effective.approximateArea) : ''
   );
   const [specialNotes, setSpecialNotes] = useState(effective?.specialNotes || '');
+  const [phaseNotes, setPhaseNotes] = useState(effective?.phaseNotes || '');
 
   // Scheduled date & time
   const [scheduledDate, setScheduledDate] = useState(
@@ -1182,6 +1183,22 @@ export const ProjectFormModal: React.FC<Props> = ({
                   <option value="ریل برقی پرده" />
                 </datalist>
               </div>
+
+              {project && (project.currentPhase || 1) > 1 && (
+                <div className="col-span-2 sm:col-span-4">
+                  <label htmlFor="phase-notes" className={labelCls}>
+                    شرح کار مرحله {toPersianDigits(project.currentPhase || 2)}
+                  </label>
+                  <textarea
+                    id="phase-notes"
+                    rows={2}
+                    placeholder="شرح دقیق کار این مرحله (اگر خالی بگذارید نمایش داده نمی‌شود)..."
+                    value={phaseNotes}
+                    onChange={(e) => setPhaseNotes(e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+              )}
 
               <div className="col-span-2 sm:col-span-4">
                 <label htmlFor="special-notes" className={labelCls}>

@@ -369,15 +369,26 @@ export const ProjectCard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Continuation Phase Scope Note (if phase >= 2) */}
-      {getProjectPhaseNumber(project) > 1 && project.phaseNotes && (
-        <div className="bg-brand-soft/60 border border-brand/30 rounded-xl p-2.5 text-xs text-ink space-y-0.5">
-          <span className="font-black text-brand-ink block">
-            شرح کار مرحله {toPersianDigits(getProjectPhaseNumber(project))}:
-          </span>
-          <p className="leading-relaxed">{project.phaseNotes}</p>
+      {/* توضیحات و نکات کلیدی کار (ثبت‌شده توسط مدیر/فروش) */}
+      {project.specialNotes && project.specialNotes.trim() && (
+        <div className="bg-brand-soft/70 border border-brand/35 rounded-xl p-2.5 text-xs text-ink space-y-0.5">
+          <span className="font-black text-brand-ink block">توضیحات و نکات کار:</span>
+          <p className="leading-relaxed whitespace-pre-wrap">{project.specialNotes.trim()}</p>
         </div>
       )}
+
+      {/* Continuation Phase Scope Note (if phase >= 2 and different from specialNotes) */}
+      {getProjectPhaseNumber(project) > 1 &&
+        project.phaseNotes &&
+        project.phaseNotes.trim() &&
+        project.phaseNotes.trim() !== (project.specialNotes || '').trim() && (
+          <div className="bg-sunken border border-line rounded-xl p-2.5 text-xs text-ink-2 space-y-0.5">
+            <span className="font-bold text-ink block">
+              شرح کار مرحله {toPersianDigits(getProjectPhaseNumber(project))}:
+            </span>
+            <p className="leading-relaxed whitespace-pre-wrap">{project.phaseNotes.trim()}</p>
+          </div>
+        )}
 
       {/* QC Rejected Alert Strip (with notes immediately visible) */}
       {isRejected && (
