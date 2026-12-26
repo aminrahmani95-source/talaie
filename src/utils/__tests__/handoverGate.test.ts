@@ -145,6 +145,30 @@ describe('Official Technical Handover Gate (Gating & Verification)', () => {
       ).toThrow(PermanentError);
     });
 
+    it('allows QC_MANAGER and coordinator to revert a COMPLETED project back to IN_PROGRESS even without warehouse gate confirmation', () => {
+      const completedWithoutWh: Project = {
+        ...rawProject,
+        status: 'COMPLETED',
+        qcStatus: 'PENDING',
+        technicalHandover: {
+          isHandoverComplete: false,
+          warehouseConfirmation: { confirmed: false },
+        },
+      };
+      expect(() =>
+        validateProjectPatchRoleGuards(qcManager, completedWithoutWh, {
+          status: 'IN_PROGRESS',
+          qcStatus: 'NOT_STARTED',
+        })
+      ).not.toThrow();
+      expect(() =>
+        validateProjectPatchRoleGuards(coordinator, completedWithoutWh, {
+          status: 'IN_PROGRESS',
+          qcStatus: 'NOT_STARTED',
+        })
+      ).not.toThrow();
+    });
+
     it('permits planning stage: setting scheduledDate, team and SCHEDULED status before warehouse confirmation', () => {
       expect(() =>
         validateProjectPatchRoleGuards(coordinator, rawProject, {

@@ -287,10 +287,16 @@ export function validateProjectPatchRoleGuards(
   }
 
   // 0. بررسی گیت تحویل رسمی واحد فنی (اعزام اکیپ و شروع کار در کارگاه منوط به تایید ورود کالا به انبار است)
+  // استثناء: برگرداندن پروژه‌ی تمام‌شده/متوقف/نیمه‌کاره به «در حال نصب» توسط مدیر QC یا هماهنگ‌کننده
+  // (مثل «یک مرحله به عقب» یا «رد QC») نباید به‌خاطر گیت اولیه انبار مسدود شود.
   const isDispatching =
     Boolean(patch.status && ['EN_ROUTE', 'IN_PROGRESS'].includes(patch.status));
+  const isManagerRevertingToInProgress =
+    (user.role === 'QC_MANAGER' || user.role === 'SCHEDULING_COORDINATOR') &&
+    patch.status === 'IN_PROGRESS' &&
+    Boolean(project.status && ['COMPLETED', 'STUCK', 'PAUSED'].includes(project.status));
 
-  if (isDispatching && !isHandoverGatePassed(project, patch)) {
+  if (isDispatching && !isManagerRevertingToInProgress && !isHandoverGatePassed(project, patch)) {
     throw new PermanentError('دسترسی غیرمجاز: پروژه تا زمان ثبت و تأیید پیش‌نیاز تحویل و ورود کالا به انبار، قابل اعزام اکیپ و شروع کار نیست.');
   }
 
