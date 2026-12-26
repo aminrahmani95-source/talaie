@@ -487,6 +487,7 @@ export const ProjectFormModal: React.FC<Props> = ({
           mechanismType: mechanismType.trim(),
           approximateArea: approximateArea ? Number(approximateArea) : undefined,
           specialNotes: specialNotes.trim(),
+          ...((project.currentPhase || 1) > 1 ? { phaseNotes: phaseNotes.trim() || undefined } : {}),
           proposalImages,
           scheduledDate,
           endDate: endDateToSave,
