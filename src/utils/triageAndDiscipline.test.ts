@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../types';
 import {
+  buildPausedContinuationDayPatch,
   buildRescheduleCleanupPatch,
   computeTeamDisciplineStats,
   getLatestMissedVisitLog,
   getUnresolvedTriageItems,
+  isPausedProjectScheduledForTodayOrFuture,
 } from './triageAndDiscipline';
 
 function makeProject(overrides: Partial<Project> = {}): Project {
@@ -148,5 +150,25 @@ describe('triageAndDiscipline', () => {
     // Once cleaned up & rescheduled to today, it is no longer flagged in Triage Desk
     const updated: Project = { ...staleProject, ...cleanup, scheduledDate: '2026-12-26' };
     expect(getUnresolvedTriageItems([updated], '2026-12-26')).toEqual([]);
+  });
+
+  it('hides past unscheduled PAUSED jobs and appends a new continuation day via buildPausedContinuationDayPatch', () => {
+    const pastPaused = makeProject({
+      id: 'p-1110',
+      status: 'PAUSED',
+      scheduledDate: '2026-12-26',
+      endDate: undefined,
+      scheduledDays: null,
+    });
+    expect(isPausedProjectScheduledForTodayOrFuture(pastPaused, '2026-12-27')).toBe(false);
+
+    const patch = buildPausedContinuationDayPatch(pastPaused, '2026-12-29');
+    expect(patch.status).toBe('PAUSED');
+    expect(patch.scheduledDate).toBe('2026-12-26');
+    expect(patch.endDate).toBe('2026-12-29');
+    expect(patch.scheduledDays).toEqual(['2026-12-26', '2026-12-29']);
+
+    const scheduledAgain: Project = { ...pastPaused, ...patch };
+    expect(isPausedProjectScheduledForTodayOrFuture(scheduledAgain, '2026-12-27')).toBe(true);
   });
 });

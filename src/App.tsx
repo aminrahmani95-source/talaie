@@ -138,7 +138,11 @@ import {
 } from './app/lazyScreens';
 import type { InstallationReportSubmitPayload } from './components/technician/InstallationReportModal';
 import { formatInstallationReportSummary } from './utils/installationReport';
-import { buildRescheduleCleanupPatch, getStaleOpenDateKey } from './utils/triageAndDiscipline';
+import {
+  buildPausedContinuationDayPatch,
+  buildRescheduleCleanupPatch,
+  getStaleOpenDateKey,
+} from './utils/triageAndDiscipline';
 
 import type { ProjectWorkspaceTab } from './components/admin/ProjectManagerSheet';
 import type { ProjectFilter } from './components/project/projectFilters';
@@ -3983,7 +3987,7 @@ export const App: React.FC = () => {
 
         {continuePicker && currentUser && (
           <ContinuePickerModal
-            projects={viewProjects.filter((p) => p.status === 'COMPLETED')}
+            projects={viewProjects.filter((p) => p.status === 'PAUSED' || p.status === 'COMPLETED')}
             continueModeOf={(p) => continueModeFor(p, currentUser, teams)}
             dateKey={continuePicker.dateKey}
             teamName={teams.find((t) => t.id === continuePicker.teamId)?.name}
@@ -3991,6 +3995,51 @@ export const App: React.FC = () => {
             onPick={(p) => {
               const preset = { date: continuePicker.dateKey, teamId: continuePicker.teamId };
               setContinuePicker(null);
+
+              if (p.status === 'PAUSED') {
+                const targetDate = preset.date || localDateKey();
+                const pickedTeam = preset.teamId
+                  ? planningTeamsWithMembers.find((t) => t.id === preset.teamId)
+                  : undefined;
+                const patch = buildPausedContinuationDayPatch(
+                  p,
+                  targetDate,
+                  pickedTeam
+                    ? {
+                        id: pickedTeam.id,
+                        name: pickedTeam.name,
+                        leadTechnicianId: pickedTeam.supervisor?.id,
+                        assignedTechnicianIds: [
+                          ...(pickedTeam.supervisor ? [pickedTeam.supervisor.id] : []),
+                          ...pickedTeam.technicians.map((m) => m.id),
+                        ],
+                      }
+                    : undefined
+                );
+                void commit(
+                  {
+                    type: 'PATCH_PROJECT',
+                    orderingKey: `project:${p.id}`,
+                    payload: { id: p.id, patch },
+                  },
+                  () => {
+                    const next = projectsRef.current.map((x) =>
+                      x.id === p.id ? { ...x, ...patch } : x
+                    );
+                    setProjects(next);
+                    projectsRef.current = next;
+                  }
+                ).then((ok) => {
+                  if (ok) {
+                    showToast(
+                      'success',
+                      `روز ادامه‌ی کار (${formatJalali(targetDate)}) برای پروژه‌ی نیمه‌کاره «${p.title}» به برنامه اضافه شد.`
+                    );
+                  }
+                });
+                return;
+              }
+
               const mode = continueModeFor(p, currentUser, teams);
               if (mode === 'CONTINUE') {
                 setContinuationPreset(preset);

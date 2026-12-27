@@ -12,7 +12,10 @@ import {
   getCalendarDayDiff,
   scheduleDayLabel,
 } from '../../utils/multiDay';
-import { getLatestMissedVisitLog } from '../../utils/triageAndDiscipline';
+import {
+  getLatestMissedVisitLog,
+  isPausedProjectScheduledForTodayOrFuture,
+} from '../../utils/triageAndDiscipline';
 
 /**
  * Returns the YYYY-MM-DD date of the forgotten open session/start/schedule
@@ -193,11 +196,14 @@ export const TechnicianDashboard: React.FC<Props> = ({
     return isEnRouteOrInProgress || hasUrgentIssue(p);
   });
 
-  // 2) ادامه کارهای چندروزه (نیمه‌کاره / PAUSED)
+  // 2) ادامه کارهای چندروزه (نیمه‌کاره / PAUSED) — فقط اگر برای امروز برنامه‌ریزی داشته باشند.
+  // پروژه‌های یک‌روزه‌ی نیمه‌کاره‌ای که تاریخشان گذشته و هنوز روز ادامه‌ای از طرف مدیر نگرفته‌اند
+  // (مثل PRJ-1110 و PRJ-1108) در داشبورد سرپرست نمایش داده نمی‌شوند تا مدیر در تقویم برایشان تاریخ بگذارد.
   const pausedMultiDayProjects = activeProjects.filter((p) => {
     if (!isProjectAssignedToMe(p)) return false;
     if (hasUrgentIssue(p)) return false;
-    return p.status === 'PAUSED';
+    if (p.status !== 'PAUSED') return false;
+    return isPausedProjectScheduledForTodayOrFuture(p, todayKey) && isProjectScheduledOnDate(p, todayKey);
   });
 
   const openProjectIds = new Set([

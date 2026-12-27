@@ -289,3 +289,67 @@ export function buildRescheduleCleanupPatch(
     ...(hasOpenSession ? { workSessions: closedSessions } : {}),
   };
 }
+
+/**
+ * آیا یک پروژه‌ی نیمه‌کاره (PAUSED) برای امروز یا روزهای آینده تاریخ برنامه‌ریزی‌شده دارد؟
+ * اگر تاریخ آخرین روزش گذشته باشد (مثل کار یک‌روزه‌ی نیمه‌کاره‌ای که هنوز روز ادامه نگرفته)،
+ * نباید در داشبورد سرپرست مزاحم باشد تا مدیر از «ادامه‌ی کار» تقویم برایش روز جدید ثبت کند.
+ */
+export function isPausedProjectScheduledForTodayOrFuture(
+  project: Project,
+  todayKey: string = localDateKey()
+): boolean {
+  const days = getProjectScheduleDays(project);
+  if (days.length > 0) {
+    return days.some((d) => d >= todayKey);
+  }
+  const last = getLastScheduledDateKey(project);
+  return Boolean(last && last >= todayKey);
+}
+
+/**
+ * افزودن یک روز ادامه‌ی جدید به پروژه‌ی نیمه‌کاره (PAUSED) از تقویم نصب (۱ کلیک):
+ * تاریخ روز اول را حفظ می‌کند، روز جدید را به scheduledDays اضافه می‌کند و endDate را به‌روز می‌کند
+ * بدون اینکه پروژه بسته شود یا نیاز به QC داشته باشد.
+ */
+export function buildPausedContinuationDayPatch(
+  project: Project,
+  targetDateKey: string,
+  team?: {
+    id: string;
+    name: string;
+    leadTechnicianId?: string;
+    assignedTechnicianIds?: string[];
+  },
+  nowIso: string = new Date().toISOString()
+): Partial<Project> {
+  const normalizedTarget = normalizeDateKey(targetDateKey) || localDateKey();
+  const existingDays = getProjectScheduleDays(project)
+    .map((d) => normalizeDateKey(d))
+    .filter((d): d is string => Boolean(d));
+  const mergedDays = Array.from(new Set([...existingDays, normalizedTarget])).sort();
+
+  const firstDay = mergedDays[0] || normalizedTarget;
+  const lastDay = mergedDays[mergedDays.length - 1] || normalizedTarget;
+
+  const teamPatch: Partial<Project> =
+    team && team.id && team.id !== project.assignedTeamId
+      ? {
+          assignedTeamId: team.id,
+          assignedTeamName: team.name,
+          ...(team.leadTechnicianId ? { leadTechnicianId: team.leadTechnicianId } : {}),
+          ...(team.assignedTechnicianIds && team.assignedTechnicianIds.length > 0
+            ? { assignedTechnicianIds: team.assignedTechnicianIds }
+            : {}),
+        }
+      : {};
+
+  return {
+    scheduledDate: firstDay,
+    endDate: lastDay,
+    scheduledDays: mergedDays.length > 1 ? mergedDays : null,
+    status: 'PAUSED',
+    ...teamPatch,
+    updatedAt: nowIso,
+  };
+}
