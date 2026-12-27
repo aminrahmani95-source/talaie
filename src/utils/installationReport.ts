@@ -12,6 +12,7 @@ import type {
 } from '../types';
 import { LOGO_GOLD } from '../assets/logo';
 import { formatJalali, formatJalaliDateTime, localDateKey, toEnglishDigits, toPersianDigits } from './jalali';
+import { getMultiDayProgress, getProjectScheduleDays, isProjectMultiDay } from './multiDay';
 import { getDisplayName } from './technicianName';
 
 type Workbook = ExcelJSNs.Workbook;
@@ -95,9 +96,60 @@ export function buildDefaultProjectType(project: Project): InstallationReportPro
   return 'NORMAL';
 }
 
+export interface MultiDayReportContext {
+  isMultiDay: boolean;
+  isBeforeFinalDay: boolean;
+  currentDayIndex: number;
+  totalDays: number;
+  remainingDaysAfterToday: number;
+  defaultStatus: InstallationReportStatus;
+}
+
+/**
+ * تشخیص روز جاری در پروژه‌های چندروزه برای انتخاب پیش‌فرض هوشمند «ادامه دارد»
+ * و جلوگیری از بسته شدن اشتباهی کل پروژه در روز اول.
+ */
+export function getMultiDayReportContext(
+  project: Project,
+  todayKey: string = localDateKey()
+): MultiDayReportContext {
+  const multi = isProjectMultiDay(project);
+  if (!multi) {
+    return {
+      isMultiDay: false,
+      isBeforeFinalDay: false,
+      currentDayIndex: 1,
+      totalDays: 1,
+      remainingDaysAfterToday: 0,
+      defaultStatus: 'COMPLETED',
+    };
+  }
+
+  const days = getProjectScheduleDays(project);
+  const progress = getMultiDayProgress(project, todayKey);
+  const totalDays = Math.max(2, progress?.totalDays || days.length || 2);
+  const currentDayIndex = Math.min(totalDays, Math.max(1, progress?.currentDay || 1));
+  const lastDay = days.length > 0 ? days[days.length - 1] : (project.endDate || project.scheduledDate);
+  const normalizedLast = (lastDay || '').replace(/\//g, '-').slice(0, 10);
+  const isBeforeFinalDay = Boolean(normalizedLast && todayKey < normalizedLast);
+  const remainingDaysAfterToday = isBeforeFinalDay
+    ? Math.max(1, days.filter((d) => d > todayKey).length || totalDays - currentDayIndex)
+    : 0;
+
+  return {
+    isMultiDay: true,
+    isBeforeFinalDay,
+    currentDayIndex,
+    totalDays,
+    remainingDaysAfterToday,
+    defaultStatus: isBeforeFinalDay ? 'CONTINUING' : 'COMPLETED',
+  };
+}
+
 /** خلاصه متنی خوانا برای فیلد completionNotes (سازگاری با بخش‌های قدیمی و QC) */
 export function formatInstallationReportSummary(report: InstallationReportData): string {
   const lines = [
+    ...(report.unitOrFloor?.trim() ? [`طبقه / واحد: ${report.unitOrFloor.trim()}`] : []),
     `آیتم نصب‌شده: ${report.installedItem.trim() || '-'}`,
     `اقدامات انجام‌شده: ${report.actionsTaken.trim() || '-'}`,
   ];
@@ -137,6 +189,7 @@ export function extractProjectInstallationReports(project: Project): Installatio
       byUserName: getDisplayName(log.byUserName || ''),
       createdAt: log.createdAt || '',
       report: {
+        unitOrFloor: log.installationReport.unitOrFloor?.trim() || undefined,
         installedItem: log.installationReport.installedItem || '-',
         actionsTaken: log.installationReport.actionsTaken || '-',
         projectIssues: log.installationReport.projectIssues || '-',
@@ -294,7 +347,9 @@ export function buildInstallationReportWorkbook(
             idx + 1,
             `${row.projectTitle}${row.projectCode ? ` (${row.projectCode})` : ''}`,
             `${latin(row.dateJalali)}\n${row.teamName}${row.byUserName ? ` · ${row.byUserName}` : ''}`,
-            row.report.installedItem || '-',
+            row.report.unitOrFloor
+              ? `${row.report.installedItem || '-'}\n(${row.report.unitOrFloor})`
+              : row.report.installedItem || '-',
             row.report.actionsTaken || '-',
             row.report.projectIssues || '-',
             row.report.leftoverItems || '-',
@@ -304,7 +359,9 @@ export function buildInstallationReportWorkbook(
           ]
         : [
             `${latin(row.dateJalali)}${row.byUserName ? `\n${row.byUserName}` : ''}`,
-            row.report.installedItem || '-',
+            row.report.unitOrFloor
+              ? `${row.report.installedItem || '-'}\n(${row.report.unitOrFloor})`
+              : row.report.installedItem || '-',
             row.report.actionsTaken || '-',
             row.report.projectIssues || '-',
             row.report.leftoverItems || '-',
@@ -447,7 +504,15 @@ export async function renderInstallationReportPng(opts: {
             align: 'right',
             getValue: (r) => `${r.projectTitle}${r.projectCode ? ` (${r.projectCode})` : ''}\n${r.dateJalali} · ${r.teamName}`,
           },
-          { label: 'آیتم نصب شده', weight: 1.15, align: 'right', getValue: (r) => r.report.installedItem || '-' },
+          {
+            label: 'آیتم نصب شده',
+            weight: 1.15,
+            align: 'right',
+            getValue: (r) =>
+              r.report.unitOrFloor
+                ? `${r.report.installedItem || '-'}\n(${r.report.unitOrFloor})`
+                : r.report.installedItem || '-',
+          },
           { label: 'اقدامات انجام شده', weight: 2.3, align: 'right', getValue: (r) => r.report.actionsTaken || '-' },
           { label: 'مشکلات پروژه', weight: 1.85, align: 'right', getValue: (r) => r.report.projectIssues || '-' },
           { label: 'موارد جا مانده', weight: 1.35, align: 'right', getValue: (r) => r.report.leftoverItems || '-' },
@@ -473,7 +538,15 @@ export async function renderInstallationReportPng(opts: {
             align: 'center',
             getValue: (r) => `${r.dateJalali}${r.byUserName ? `\n${r.byUserName}` : ''}`,
           },
-          { label: 'آیتم نصب شده', weight: 1.2, align: 'right', getValue: (r) => r.report.installedItem || '-' },
+          {
+            label: 'آیتم نصب شده',
+            weight: 1.2,
+            align: 'right',
+            getValue: (r) =>
+              r.report.unitOrFloor
+                ? `${r.report.installedItem || '-'}\n(${r.report.unitOrFloor})`
+                : r.report.installedItem || '-',
+          },
           { label: 'اقدامات انجام شده', weight: 2.35, align: 'right', getValue: (r) => r.report.actionsTaken || '-' },
           { label: 'مشکلات پروژه', weight: 1.9, align: 'right', getValue: (r) => r.report.projectIssues || '-' },
           { label: 'موارد جا مانده', weight: 1.4, align: 'right', getValue: (r) => r.report.leftoverItems || '-' },
@@ -758,7 +831,7 @@ export function printInstallationReportHtml(opts: {
 
       return `<tr>
         ${firstCols}
-        <td>${esc(r.report.installedItem || '-')}</td>
+        <td>${esc(r.report.installedItem || '-')}${r.report.unitOrFloor ? `<div class="muted">${esc(r.report.unitOrFloor)}</div>` : ''}</td>
         <td class="pre">${esc(r.report.actionsTaken || '-')}</td>
         <td class="pre">${esc(r.report.projectIssues || '-')}</td>
         <td class="pre">${esc(r.report.leftoverItems || '-')}</td>

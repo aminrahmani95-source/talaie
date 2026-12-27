@@ -8,6 +8,7 @@ import {
   buildInstallationReportWorkbook,
   extractProjectInstallationReports,
   formatInstallationReportSummary,
+  getMultiDayReportContext,
 } from './installationReport';
 
 function makeProject(overrides: Partial<Project> = {}): Project {
@@ -190,5 +191,28 @@ describe('installationReport utilities', () => {
     expect(ws!.getRow(4).getCell(4).value).toBe('آیتم نصب شده');
     expect(ws!.getRow(4).getCell(10).value).toBe('نوع پروژه');
     expect(ws!.getRow(5).getCell(9).value).toBe('متوقف شد');
+  });
+
+  it('defaults multi-day projects before their final day to CONTINUING and final/single-day to COMPLETED', () => {
+    const multiDay = makeProject({
+      scheduledDate: '2026-12-27',
+      endDate: '2026-12-29',
+    });
+    const day1 = getMultiDayReportContext(multiDay, '2026-12-27');
+    expect(day1.isMultiDay).toBe(true);
+    expect(day1.isBeforeFinalDay).toBe(true);
+    expect(day1.defaultStatus).toBe('CONTINUING');
+    expect(day1.currentDayIndex).toBe(1);
+    expect(day1.totalDays).toBe(3);
+    expect(day1.remainingDaysAfterToday).toBe(2);
+
+    const day3 = getMultiDayReportContext(multiDay, '2026-12-29');
+    expect(day3.isBeforeFinalDay).toBe(false);
+    expect(day3.defaultStatus).toBe('COMPLETED');
+
+    const singleDay = makeProject({ scheduledDate: '2026-12-27', endDate: '2026-12-27' });
+    const single = getMultiDayReportContext(singleDay, '2026-12-27');
+    expect(single.isMultiDay).toBe(false);
+    expect(single.defaultStatus).toBe('COMPLETED');
   });
 });

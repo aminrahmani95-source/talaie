@@ -227,7 +227,12 @@ export const InstallationReportSection: React.FC<Props> = ({
                   <div className="font-bold text-ink">{r.dateJalali}</div>
                   {r.byUserName && <div className="text-[11px] text-ink-3 mt-0.5">{r.byUserName}</div>}
                 </td>
-                <td className="p-2.5 font-semibold text-ink">{r.report.installedItem}</td>
+                <td className="p-2.5 font-semibold text-ink">
+                  <div>{r.report.installedItem}</div>
+                  {r.report.unitOrFloor && (
+                    <div className="text-[11px] font-medium text-brand-ink mt-0.5">{r.report.unitOrFloor}</div>
+                  )}
+                </td>
                 <td className="p-2.5 text-ink whitespace-pre-wrap leading-relaxed">{r.report.actionsTaken}</td>
                 <td className="p-2.5 text-ink-2 whitespace-pre-wrap leading-relaxed">{r.report.projectIssues}</td>
                 <td className="p-2.5 text-ink-2 whitespace-pre-wrap leading-relaxed">{r.report.leftoverItems}</td>

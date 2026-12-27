@@ -1,10 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertOctagon,
+  AlertTriangle,
+  Building2,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
+  History,
   Landmark,
+  Layers,
   Loader2,
   PauseCircle,
   PenTool,
@@ -28,6 +34,8 @@ import { toPersianDigits } from '../../utils/jalali';
 import {
   buildDefaultInstalledItem,
   buildDefaultProjectType,
+  extractProjectInstallationReports,
+  getMultiDayReportContext,
   INSTALLATION_ITEM_PRESETS,
   INSTALLATION_REPORT_STATUS_LABELS,
   INSTALLATION_REPORT_TYPE_LABELS,
@@ -52,17 +60,25 @@ interface Props {
 
 export const InstallationReportModal: React.FC<Props> = ({
   project,
-  initialStatus = 'COMPLETED',
+  initialStatus,
   onClose,
   onSubmit,
 }) => {
   useEscapeKey(onClose, true);
 
-  // ۷ فیلد اصلی جدول گزارش نصب
-  const [reportStatus, setReportStatus] = useState<InstallationReportStatus>(initialStatus);
+  const multiDayCtx = useMemo(() => getMultiDayReportContext(project), [project]);
+  const previousReports = useMemo(() => extractProjectInstallationReports(project), [project]);
+  const [showPrevReports, setShowPrevReports] = useState<boolean>(previousReports.length > 0);
+  const [confirmEarlyComplete, setConfirmEarlyComplete] = useState<boolean>(false);
+
+  // ۷ فیلد اصلی جدول گزارش نصب (+ طبقه/واحد اختیاری برای ساختمان‌های چندواحدی)
+  const [reportStatus, setReportStatus] = useState<InstallationReportStatus>(
+    initialStatus ?? multiDayCtx.defaultStatus
+  );
   const [projectType, setProjectType] = useState<InstallationReportProjectType>(() =>
     buildDefaultProjectType(project)
   );
+  const [unitOrFloor, setUnitOrFloor] = useState<string>('');
   const [installedItem, setInstalledItem] = useState<string>(() =>
     buildDefaultInstalledItem(project)
   );
@@ -192,6 +208,13 @@ export const InstallationReportModal: React.FC<Props> = ({
       return;
     }
 
+    if (multiDayCtx.isBeforeFinalDay && reportStatus === 'COMPLETED' && !confirmEarlyComplete) {
+      setErrorMsg(
+        `هنوز ${toPersianDigits(multiDayCtx.remainingDaysAfterToday)} روز از برنامه‌ی این پروژه‌ی چندروزه باقی مانده؛ لطفاً تیک تأیید «اتمام کامل کل پروژه» را بزنید یا وضعیت را روی «ادامه دارد» بگذارید.`
+      );
+      return;
+    }
+
     if (reportStatus === 'COMPLETED' && !isSalesSignoff) {
       if (customerAbsent) {
         if (!unavailabilityReason.trim()) {
@@ -205,6 +228,7 @@ export const InstallationReportModal: React.FC<Props> = ({
     }
 
     const report: InstallationReportData = {
+      ...(unitOrFloor.trim() ? { unitOrFloor: unitOrFloor.trim() } : {}),
       installedItem: installedItem.trim(),
       actionsTaken: actionsTaken.trim(),
       projectIssues: projectIssues.trim() || '-',
@@ -277,7 +301,9 @@ export const InstallationReportModal: React.FC<Props> = ({
               </div>
               <div className="min-w-0">
                 <h3 className="text-sm sm:text-base font-black text-ink truncate">
-                  ثبت گزارش نصب
+                  {multiDayCtx.isMultiDay
+                    ? `ثبت گزارش نصب — روز ${toPersianDigits(multiDayCtx.currentDayIndex)} از ${toPersianDigits(multiDayCtx.totalDays)}`
+                    : 'ثبت گزارش نصب'}
                 </h3>
                 <p className="text-xs text-ink-3 truncate">
                   {project.title} {project.code ? `· ${project.code}` : ''}
@@ -297,6 +323,62 @@ export const InstallationReportModal: React.FC<Props> = ({
 
           {/* بدنه اسکرول‌دار یکپارچه و خلوت */}
           <div className="p-4 space-y-4 overflow-y-auto flex-1">
+            {/* راهنمای هوشمند پروژه چندروزه */}
+            {multiDayCtx.isBeforeFinalDay && reportStatus === 'CONTINUING' && (
+              <div className="rounded-xl border border-indigo-500/35 bg-indigo-500/10 p-3 text-xs text-indigo-900 dark:text-indigo-200 flex items-start gap-2 leading-relaxed">
+                <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                <span>
+                  این پروژه <strong>چندروزه</strong> است (روز {toPersianDigits(multiDayCtx.currentDayIndex)} از{' '}
+                  {toPersianDigits(multiDayCtx.totalDays)}). وضعیت به‌صورت پیش‌فرض روی <strong>«ادامه دارد»</strong> قرار گرفته تا در روزهای بعدی هم بتوانید گزارش و ایرادات جدید ثبت کنید.
+                </span>
+              </div>
+            )}
+
+            {/* خلاصه‌ی گزارش‌های روزهای قبل همین پروژه */}
+            {previousReports.length > 0 && (
+              <div className="rounded-xl border border-line bg-sunken/70 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowPrevReports((v) => !v)}
+                  className="w-full px-3 py-2.5 flex items-center justify-between text-xs font-bold text-ink hover:bg-raised/60 cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <History className="w-4 h-4 text-brand-ink" />
+                    <span>گزارش‌های روزهای قبل همین پروژه ({toPersianDigits(previousReports.length)} ثبت)</span>
+                  </span>
+                  {showPrevReports ? <ChevronUp className="w-4 h-4 text-ink-3" /> : <ChevronDown className="w-4 h-4 text-ink-3" />}
+                </button>
+                {showPrevReports && (
+                  <div className="px-3 pb-3 space-y-2 border-t border-line pt-2.5 max-h-44 overflow-y-auto">
+                    {previousReports.map((prev, idx) => (
+                      <div key={prev.id} className="rounded-lg bg-surface border border-line p-2.5 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-ink-3">
+                          <span className="font-bold text-ink">
+                            روز {toPersianDigits(idx + 1)} · {prev.dateJalali}
+                            {prev.report.unitOrFloor ? ` (${prev.report.unitOrFloor})` : ''}
+                          </span>
+                          <span>{INSTALLATION_REPORT_STATUS_LABELS[prev.report.reportStatus]}</span>
+                        </div>
+                        <p className="text-ink leading-relaxed">
+                          <strong className="text-ink-2">انجام‌شده:</strong> {prev.report.actionsTaken}
+                        </p>
+                        {prev.report.projectIssues && prev.report.projectIssues !== '-' && (
+                          <p className="text-rose-700 dark:text-rose-300 leading-relaxed">
+                            <strong>مشکلات:</strong> {prev.report.projectIssues}
+                          </p>
+                        )}
+                        {prev.report.nextActions && prev.report.nextActions !== '-' && (
+                          <p className="text-amber-800 dark:text-amber-300 leading-relaxed">
+                            <strong>اقدام بعدی:</strong> {prev.report.nextActions}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* وضعیت پروژه */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-ink block">
@@ -329,6 +411,7 @@ export const InstallationReportModal: React.FC<Props> = ({
                       type="button"
                       onClick={() => {
                         setReportStatus(id);
+                        setConfirmEarlyComplete(false);
                         setErrorMsg('');
                       }}
                       className={`min-h-[46px] px-2 py-2 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
@@ -344,6 +427,25 @@ export const InstallationReportModal: React.FC<Props> = ({
                 })}
               </div>
             </div>
+
+            {/* هشدار ضد بستن اشتباهی در روزهای میانی پروژه چندروزه */}
+            {multiDayCtx.isBeforeFinalDay && reportStatus === 'COMPLETED' && (
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-amber-500/45 bg-amber-500/10 text-xs text-amber-950 dark:text-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={confirmEarlyComplete}
+                  onChange={(e) => {
+                    setConfirmEarlyComplete(e.target.checked);
+                    setErrorMsg('');
+                  }}
+                  className="mt-0.5 w-4 h-4 accent-amber-600 shrink-0"
+                />
+                <span className="leading-relaxed">
+                  <AlertTriangle className="w-3.5 h-3.5 inline-block ml-1 text-amber-600 dark:text-amber-400" />
+                  هنوز <strong>{toPersianDigits(multiDayCtx.remainingDaysAfterToday)} روز</strong> از برنامه‌ی این پروژه باقی مانده است. تأیید می‌کنم <strong>کل پروژه امروز کامل تمام شده</strong> و برای QC ارسال شود (در غیر این صورت بالا «ادامه دارد» را بزنید).
+                </span>
+              </label>
+            )}
 
             {/* نوع پروژه */}
             <div className="space-y-1.5">
@@ -371,6 +473,24 @@ export const InstallationReportModal: React.FC<Props> = ({
                   }
                 )}
               </div>
+            </div>
+
+            {/* طبقه / واحد (اختیاری — برای پروژه‌های چندواحدی) */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-ink flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-brand-ink" />
+                  <span>طبقه / واحد</span>
+                </span>
+                <span className="text-[11px] font-normal text-ink-3">(اختیاری — برای ساختمان‌های چندواحدی)</span>
+              </label>
+              <input
+                type="text"
+                value={unitOrFloor}
+                onChange={(e) => setUnitOrFloor(e.target.value)}
+                placeholder="مثلاً: طبقه ۲ - واحد ۴"
+                className="w-full text-sm px-3 py-2 rounded-xl border border-line bg-canvas text-ink placeholder-ink-3 focus:border-brand focus:outline-none"
+              />
             </div>
 
             {/* ۱. آیتم نصب‌شده */}

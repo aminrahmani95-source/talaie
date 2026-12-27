@@ -435,6 +435,8 @@ export type InstallationReportProjectType = 'NORMAL' | 'CORRECTIVE' | 'COMPLEMEN
 
 /** فرم ساده‌شده ۷ ستونی گزارش نصب سرپرست اکیپ */
 export interface InstallationReportData {
+  /** طبقه / واحد (اختیاری — برای پروژه‌های چندواحدی و چندروزه) */
+  unitOrFloor?: string;
   /** ۱. آیتم نصب شده */
   installedItem: string;
   /** ۲. اقدامات انجام شده */

@@ -561,7 +561,12 @@ export const InstallationReportsExportModal: React.FC<Props> = ({
                               {r.dateJalali} · {r.teamName}
                             </div>
                           </td>
-                          <td className="p-2.5 font-semibold text-ink">{r.report.installedItem}</td>
+                          <td className="p-2.5 font-semibold text-ink">
+                            <div>{r.report.installedItem}</div>
+                            {r.report.unitOrFloor && (
+                              <div className="text-[11px] font-medium text-brand-ink mt-0.5">{r.report.unitOrFloor}</div>
+                            )}
+                          </td>
                           <td className="p-2.5 text-ink whitespace-pre-wrap leading-relaxed max-w-[260px]">
                             {r.report.actionsTaken}
                           </td>

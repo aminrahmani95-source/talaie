@@ -1174,7 +1174,7 @@ export const App: React.FC = () => {
   const [materialModalProject, setMaterialModalProject] = useState<Project | null>(null);
   const [installationReportModal, setInstallationReportModal] = useState<{
     project: Project;
-    initialStatus: 'COMPLETED' | 'CONTINUING' | 'STOPPED';
+    initialStatus?: 'COMPLETED' | 'CONTINUING' | 'STOPPED';
     forgotStart?: boolean;
   } | null>(null);
   const [certificateModalProject, setCertificateModalProject] = useState<Project | null>(null);
@@ -3742,7 +3742,7 @@ export const App: React.FC = () => {
               onOpenToolChecklist={(p) => setToolChecklistProject(p)}
               onOpenTicketModal={(p) => setTicketModalProject(p)}
               onOpenCompletionModal={(p) =>
-                setInstallationReportModal({ project: p, initialStatus: 'COMPLETED' })
+                setInstallationReportModal({ project: p })
               }
               onOpenDailyLogModal={(p) =>
                 setInstallationReportModal({ project: p, initialStatus: 'CONTINUING' })
