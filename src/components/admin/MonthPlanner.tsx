@@ -480,7 +480,7 @@ export const MonthPlanner: React.FC<Props> = ({
                 { label: 'نمای هفتگی (7 روز)', icon: <CalendarDays className="w-4 h-4" />, onClick: () => { setViewMode('7DAYS'); setStartIndex(0); } },
                 { label: 'خط سیر اکیپ‌ها', icon: <Users className="w-4 h-4" />, onClick: () => { setViewMode('TIMELINE'); setStartIndex(0); } },
                 ...(canEditSchedule && onContinueProject
-                  ? [{ label: 'ادامه‌ی کار تمام‌شده', icon: <CalendarPlus className="w-4 h-4" />, onClick: () => onContinueProject() }]
+                  ? [{ label: 'ادامه‌ی کار (نیمه‌کاره / تمام‌شده)', icon: <CalendarPlus className="w-4 h-4" />, onClick: () => onContinueProject() }]
                   : []),
               ]}
             />

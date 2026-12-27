@@ -3988,12 +3988,14 @@ export const App: React.FC = () => {
         {continuePicker && currentUser && (
           <ContinuePickerModal
             projects={viewProjects.filter((p) => p.status === 'PAUSED' || p.status === 'COMPLETED')}
+            teams={planningTeams}
             continueModeOf={(p) => continueModeFor(p, currentUser, teams)}
             dateKey={continuePicker.dateKey}
+            teamId={continuePicker.teamId}
             teamName={teams.find((t) => t.id === continuePicker.teamId)?.name}
             onClose={() => setContinuePicker(null)}
-            onPick={(p) => {
-              const preset = { date: continuePicker.dateKey, teamId: continuePicker.teamId };
+            onPick={(p, selection) => {
+              const preset = { date: selection.dateKey || continuePicker.dateKey, teamId: selection.teamId ?? continuePicker.teamId };
               setContinuePicker(null);
 
               if (p.status === 'PAUSED') {
@@ -4033,7 +4035,7 @@ export const App: React.FC = () => {
                   if (ok) {
                     showToast(
                       'success',
-                      `روز ادامه‌ی کار (${formatJalali(targetDate)}) برای پروژه‌ی نیمه‌کاره «${p.title}» به برنامه اضافه شد.`
+                      `روز ادامه‌ی کار (${formatJalali(targetDate)}${pickedTeam ? ` · ${pickedTeam.name}` : ''}) برای پروژه‌ی نیمه‌کاره «${p.title}» ثبت شد.`
                     );
                   }
                 });

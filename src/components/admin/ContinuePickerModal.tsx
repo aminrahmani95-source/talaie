@@ -1,18 +1,21 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarPlus, PauseCircle, Search } from 'lucide-react';
-import type { Project } from '../../types';
+import { Calendar, CalendarPlus, PauseCircle, Search, Users } from 'lucide-react';
+import type { InstallationTeam, Project } from '../../types';
 import { Sheet } from '../ui/Sheet';
-import { formatJalali, toPersianDigits } from '../../utils/jalali';
+import { formatJalali, getUpcomingDays, localDateKey, toPersianDigits } from '../../utils/jalali';
 import { continueLabel, type ContinueMode } from '../../utils/continueWork';
 import { getProjectPhaseNumber } from '../../utils/workPhases';
 
 interface Props {
   projects: Project[];
+  teams?: InstallationTeam[];
   continueModeOf: (p: Project) => ContinueMode | null;
-  /** روزی که در تقویم انتخاب شد (برای عنوان) */
+  /** روزی که در تقویم انتخاب شد (پیش‌فرض) */
   dateKey?: string;
+  /** اکیپی که در تقویم انتخاب شد (پیش‌فرض) */
+  teamId?: string;
   teamName?: string;
-  onPick: (p: Project) => void;
+  onPick: (p: Project, selection: { dateKey: string; teamId?: string }) => void;
   onClose: () => void;
 }
 
@@ -20,9 +23,32 @@ type PickerItem =
   | { kind: 'PAUSED'; p: Project }
   | { kind: 'COMPLETED'; p: Project; mode: ContinueMode };
 
-/** از تقویم نصب: کدام کار نیمه‌کاره یا تمام‌شده در این روز ادامه پیدا کند؟ */
-export const ContinuePickerModal: React.FC<Props> = ({ projects, continueModeOf, dateKey, teamName, onPick, onClose }) => {
+/** از تقویم نصب: کدام کار نیمه‌کاره یا تمام‌شده در این روز و با کدام اکیپ ادامه پیدا کند؟ */
+export const ContinuePickerModal: React.FC<Props> = ({
+  projects,
+  teams = [],
+  continueModeOf,
+  dateKey,
+  teamId,
+  teamName,
+  onPick,
+  onClose,
+}) => {
   const [q, setQ] = useState('');
+  const upcomingDays = useMemo(() => getUpcomingDays(60), []);
+  const [selectedDate, setSelectedDate] = useState<string>(() => dateKey || localDateKey());
+  const [selectedTeamId, setSelectedTeamId] = useState<string>(() => teamId || '');
+
+  const activeTeams = useMemo(
+    () => teams.filter((t) => t.active !== false),
+    [teams]
+  );
+
+  const selectedTeamName = useMemo(() => {
+    if (!selectedTeamId) return teamName || '';
+    return activeTeams.find((t) => t.id === selectedTeamId)?.name || teamName || '';
+  }, [selectedTeamId, activeTeams, teamName]);
+
   const list = useMemo<PickerItem[]>(() => {
     const s = q.trim();
     const matchesQuery = (p: Project) =>
@@ -47,10 +73,52 @@ export const ContinuePickerModal: React.FC<Props> = ({ projects, continueModeOf,
       isOpen
       onClose={onClose}
       title="ادامه‌ی کار پروژه (نیمه‌کاره یا تمام‌شده)"
-      subtitle={[dateKey ? `برای ${formatJalali(dateKey)}` : '', teamName || ''].filter(Boolean).join(' · ') || undefined}
+      subtitle={[selectedDate ? `برای ${formatJalali(selectedDate)}` : '', selectedTeamName].filter(Boolean).join(' · ') || undefined}
       size="lg"
     >
       <div className="space-y-3">
+        {/* انتخاب تاریخ شمسی و اکیپ مجری ادامه‌ی کار */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl border border-line bg-sunken/70">
+          <label className="space-y-1">
+            <span className="text-[11px] font-bold text-ink-2 flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5 text-brand-ink" />
+              تاریخ ادامه‌ی کار
+            </span>
+            <select
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              aria-label="تاریخ شمسی ادامه کار"
+              className="w-full min-h-[40px] px-2.5 rounded-lg border border-line bg-surface text-xs font-bold text-ink cursor-pointer"
+            >
+              {upcomingDays.map((d) => (
+                <option key={d.dateKey} value={d.dateKey}>
+                  {d.isToday ? 'امروز' : d.dayOffset === 1 ? 'فردا' : d.persianDayName} - {toPersianDigits(d.persianDayNum)} {d.persianMonthName} ({toPersianDigits(d.persianDateStr)})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="text-[11px] font-bold text-ink-2 flex items-center gap-1">
+              <Users className="w-3.5 h-3.5 text-brand-ink" />
+              اکیپ مجری (قابل تغییر)
+            </span>
+            <select
+              value={selectedTeamId}
+              onChange={(e) => setSelectedTeamId(e.target.value)}
+              aria-label="انتخاب اکیپ ادامه کار"
+              className="w-full min-h-[40px] px-2.5 rounded-lg border border-line bg-surface text-xs font-bold text-ink cursor-pointer"
+            >
+              <option value="">اکیپ فعلی خود پروژه (بدون تغییر)</option>
+              {activeTeams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
         <label className="relative block">
           <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-ink-3" />
           <input
@@ -81,12 +149,12 @@ export const ContinuePickerModal: React.FC<Props> = ({ projects, continueModeOf,
                       </div>
                       <div className="text-[12px] text-ink-3 truncate mt-0.5">
                         آخرین روز ثبت‌شده: {formatJalali(p.endDate || p.scheduledDate)}
-                        {p.assignedTeamName ? ` · ${p.assignedTeamName}` : ''}
+                        {p.assignedTeamName ? ` · اکیپ قبلی: ${p.assignedTeamName}` : ''}
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => onPick(p)}
+                      onClick={() => onPick(p, { dateKey: selectedDate, teamId: selectedTeamId || undefined })}
                       className="shrink-0 min-h-[40px] px-3 rounded-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white"
                     >
                       <CalendarPlus className="w-4 h-4" />
@@ -110,7 +178,7 @@ export const ContinuePickerModal: React.FC<Props> = ({ projects, continueModeOf,
                   </div>
                   <button
                     type="button"
-                    onClick={() => onPick(p)}
+                    onClick={() => onPick(p, { dateKey: selectedDate, teamId: selectedTeamId || undefined })}
                     className={`shrink-0 min-h-[40px] px-3 rounded-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer ${
                       item.mode === 'CONTINUE' ? 'bg-brand text-on-brand' : 'border border-brand/50 text-brand-ink'
                     }`}
