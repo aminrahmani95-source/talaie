@@ -1,5 +1,7 @@
 import { Project, ProjectStatus } from '../types';
 import { getStatusPersianLabel } from './auditDiff';
+import { localDateKey } from './jalali';
+import { getProjectScheduleDays, isProjectMultiDay } from './multiDay';
 
 export interface RevertStepResult {
   nextStatus: ProjectStatus;
@@ -24,6 +26,21 @@ export function getRevertOneStep(project: Project): RevertStepResult {
   const qcBack = { qcStatus: 'NOT_STARTED' };
 
   if (current === 'COMPLETED') {
+    // پروژه‌ی چندروزه‌ای که هنوز روزهایی از آن باقی مانده یا گزارش روز قبل دارد،
+    // باید به «نیمه‌کاره / ادامه دارد» (PAUSED) برگردد تا اشتباهاً در میز تصفیه «بازمانده» نشود.
+    const todayKey = localDateKey();
+    const days = isProjectMultiDay(project) ? getProjectScheduleDays(project) : [];
+    const lastDay = days.length > 0 ? days[days.length - 1] : (project.endDate || '');
+    const hasPriorDayLog = (project.dailyLogs || []).some(
+      (l) => l?.date && l.date.replace(/\//g, '-').slice(0, 10) < todayKey
+    );
+    if (isProjectMultiDay(project) && ((lastDay && lastDay >= todayKey) || hasPriorDayLog)) {
+      return {
+        nextStatus: 'PAUSED',
+        description: 'برگرداندن پروژه‌ی چندروزه از «اتمام کار» به «ادامه دارد / نیمه‌کاره» (از صف QC خارج می‌شود)',
+        extraPatch: { ...qcBack, completedAt: null },
+      };
+    }
     // بازگشت از اتمام کار: از صف QC خارج شود و تایید/رد قبلی اعتبار نداشته باشد
     return {
       nextStatus: 'IN_PROGRESS',
