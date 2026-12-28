@@ -84,6 +84,39 @@ export function isRetryableHold(op: { executionState?: string; conflictDetails?:
 
 const LIFECYCLE_HOLD_REASON = 'تداخل شیفت کاری با وضعیت جدید سرور';
 
+const SUPERSEDED_STATUS_RANK: Record<string, number> = {
+  SCHEDULED: 1,
+  EN_ROUTE: 2,
+  IN_PROGRESS: 3,
+  PAUSED: 4,
+  COMPLETED: 5,
+};
+
+/**
+ * Returns true when a queued PATCH_PROJECT only advances `status` (plus metadata like `updatedAt`),
+ * and the server is already at or ahead of that step (e.g. stale queued `EN_ROUTE` arriving after
+ * the project already reached `IN_PROGRESS` or `COMPLETED`). Such ops are safe idempotent no-ops
+ * and should be dropped cleanly instead of failing with a backward-transition server error.
+ */
+export function isSupersededStatusOnlyPatch(
+  patch: Record<string, any> | null | undefined,
+  serverStatus?: string | null
+): boolean {
+  if (!patch || !serverStatus) return false;
+  const patchStatus = patch.status;
+  if (typeof patchStatus !== 'string') return false;
+  const meaningfulKeys = Object.keys(patch).filter(
+    (k) => k !== 'status' && k !== 'updatedAt' && k !== '_auditReason'
+  );
+  if (meaningfulKeys.length > 0) return false;
+
+  const patchRank = SUPERSEDED_STATUS_RANK[patchStatus];
+  const serverRank = SUPERSEDED_STATUS_RANK[serverStatus];
+  if (!patchRank || !serverRank) return false;
+  if (patchStatus !== 'EN_ROUTE' && patchStatus !== 'IN_PROGRESS') return false;
+  return serverRank >= patchRank;
+}
+
 /**
  * a hold because the server's job status contradicted the change. It is checked again later
  * (with backoff): the server may have moved on (QC reopened the job), or the rule that held it
@@ -1973,6 +2006,12 @@ export const Outbox = {
               const baseStatus = op.baselineSnapshot.status;
               const serverStatus = liveSnapshot.status;
               const patchStatus = op.payload?.patch?.status;
+
+              // Drop stale status-only steps already passed on the server (e.g. queued EN_ROUTE when server is already IN_PROGRESS)
+              if (isSupersededStatusOnlyPatch(op.payload?.patch, serverStatus)) {
+                await ackCommittedOpLocally(op.id);
+                continue;
+              }
 
               // Detect lifecycle state conflicts: only when the server moved to that state AFTER this
               // change was made (baseline differs). A deliberate change from the state the user saw

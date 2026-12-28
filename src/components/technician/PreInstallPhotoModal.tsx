@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Camera, X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { PhotoSourceButtons } from '../ui/PhotoSourceButtons';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import { Project } from '../../types';
 import { CloudImage } from '../common/CloudImage';
 import { toPersianDigits } from '../../utils/jalali';
@@ -47,9 +47,9 @@ export const PreInstallPhotoModal: React.FC<Props> = ({
     setError('');
 
     try {
+      const snapshotted = await snapshotImageFiles(files);
       const newPhotos: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
+      for (const file of snapshotted) {
         const compressedBase64 = await compressImageFile(file, {
           maxWidth: 1280,
           maxHeight: 1280,

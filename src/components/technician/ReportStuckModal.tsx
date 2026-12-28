@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Project, StuckIncident, StuckCategory } from '../../types';
 import { X, Send, Wrench, Scissors, AlertTriangle, Ruler, Building2, Zap, OctagonAlert, type LucideIcon } from 'lucide-react';
 import { getDisplayName } from '../../utils/technicianName';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import { PhotoSourceButtons } from '../ui/PhotoSourceButtons';
 import { CloudImage } from '../common/CloudImage';
 import { Sheet } from '../ui/Sheet';
@@ -60,9 +60,10 @@ export const ReportStuckModal: React.FC<Props> = ({
     setIsProcessingPhotos(true);
     setError('');
     try {
+      const snapshotted = await snapshotImageFiles(files);
       const newUrls: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const compressed = await compressImageFile(files[i], {
+      for (const file of snapshotted) {
+        const compressed = await compressImageFile(file, {
           maxWidth: 1600,
           maxHeight: 1600,
           quality: 0.8,

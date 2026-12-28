@@ -35,12 +35,12 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /** HEIC/HEIF by MIME, by extension, or by the `ftyp` brand in the file header (some pickers send an empty type). */
-export async function looksLikeHeic(file: Blob & { name?: string }): Promise<boolean> {
+export async function looksLikeHeic(file: Blob & { name?: string }, explicitName?: string): Promise<boolean> {
   const type = (file.type || '').toLowerCase();
   if (type === 'image/heic' || type === 'image/heif' || type === 'image/heic-sequence' || type === 'image/heif-sequence') {
     return true;
   }
-  if (/\.(heic|heif)$/i.test(file.name || '')) return true;
+  if (/\.(heic|heif)$/i.test(explicitName || file.name || '')) return true;
   if (type && WEB_SAFE_TYPES.has(type)) return false;
   try {
     const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
@@ -50,6 +50,26 @@ export async function looksLikeHeic(file: Blob & { name?: string }): Promise<boo
   } catch {
     return false;
   }
+}
+
+/**
+ * Android 10 Chrome PWA revokes temporary content:// URI permissions if a multi-file
+ * picker loop awaits slow compression / lazy HEIC downloads on photo #1 before reading photo #2.
+ * Call this IMMEDIATELY inside onChange to copy all selected files into RAM in parallel first.
+ */
+export async function snapshotImageFiles(files: FileList | File[]): Promise<File[]> {
+  const list = Array.from(files);
+  return Promise.all(
+    list.map(async (f) => {
+      try {
+        const buf = await f.arrayBuffer();
+        return new File([buf], f.name, { type: f.type, lastModified: f.lastModified });
+      } catch {
+        // Fall back to original File; compressImageFile will report a friendly NotReadableError if unreadable
+        return f;
+      }
+    })
+  );
 }
 
 async function heicToJpegBlob(file: Blob): Promise<Blob> {
@@ -122,7 +142,7 @@ async function compressImageFileInner(
 
   let img: HTMLImageElement | null = null;
 
-  const isHeic = await looksLikeHeic(file);
+  const isHeic = await looksLikeHeic(source, file.name);
   if (!isHeic) {
     try {
       img = await loadImage(await readAsDataURL(source));

@@ -15,7 +15,7 @@ import {
   AlertOctagon,
 } from 'lucide-react';
 
-import { compressImageFile } from '../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../utils/imageCompressor';
 import { CloudImage } from './common/CloudImage';
 import { getDisplayName } from '../utils/technicianName';
 import { getSlaDeadline, ISSUE_CATEGORY_LABELS } from '../utils/sla';
@@ -109,8 +109,9 @@ export const TicketModal: React.FC<Props> = ({ project, currentUser, onClose, on
     const files = e.target.files;
     if (!files) return;
     setIsProcessingPhotos(true);
+    const snapshotted = await snapshotImageFiles(files);
 
-    for (const file of Array.from(files)) {
+    for (const file of snapshotted) {
       try {
         const compressed = await compressImageFile(file, 1280, 1280, 0.75);
         setPhotos((prev) => [...prev, compressed]);

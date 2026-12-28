@@ -28,7 +28,7 @@ import { Portal } from '../ui/Portal';
 import { CloudImage } from '../common/CloudImage';
 import { SignaturePad } from '../SignaturePad';
 import { triggerToast } from '../Toast';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { toPersianDigits } from '../../utils/jalali';
 import {
@@ -141,7 +141,8 @@ export const InstallationReportModal: React.FC<Props> = ({
 
     setUploadingType(type);
     try {
-      for (const file of Array.from(files)) {
+      const snapshotted = await snapshotImageFiles(files);
+      for (const file of snapshotted) {
         try {
           const compressed = await compressImageFile(file, 1280, 1280, 0.75);
           if (type === 'BEFORE') {
