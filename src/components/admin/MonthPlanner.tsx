@@ -8,7 +8,9 @@ import {
   SystemSettings,
   InstallationTeam,
   ScheduleChangeRequest,
+  LeaveRequest,
 } from '../../types';
+import { getApprovedLeavesOnDate } from '../../utils/leaveRequests';
 import {
   Plus,
   Edit2,
@@ -63,6 +65,7 @@ interface Props {
   currentUser?: User;
   settings: SystemSettings;
   scheduleChangeRequests?: ScheduleChangeRequest[];
+  leaveRequests?: LeaveRequest[];
   onUpdateSettings?: (settings: SystemSettings) => void;
   onNewProject?: (
     dateKey?: string,
@@ -187,6 +190,7 @@ export const MonthPlanner: React.FC<Props> = ({
   currentUser,
   settings,
   scheduleChangeRequests = [],
+  leaveRequests = [],
   onNewProject,
   onEditProject,
   onContinueProject,
@@ -876,6 +880,7 @@ export const MonthPlanner: React.FC<Props> = ({
             );
 
             const isHoliday = !isSalesWorkingDay(day.dateKey);
+            const dayLeaves = getApprovedLeavesOnDate(leaveRequests, day.dateKey);
             const canAdd = canEditSchedule && Boolean(onNewProject);
             return (
               <div
@@ -895,6 +900,14 @@ export const MonthPlanner: React.FC<Props> = ({
                     {(isHoliday || totalWorkload > 0) && (
                       <div className="text-xs text-ink-3 mt-0.5">
                         {isHoliday ? 'تعطیل' : `${toPersianDigits(totalWorkload.toFixed(1))} ساعت کار`}
+                      </div>
+                    )}
+                    {dayLeaves.length > 0 && (
+                      <div
+                        className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-[11px] font-bold text-amber-800 dark:text-amber-300 max-w-full truncate"
+                        title={`مرخصی تأییدشده: ${dayLeaves.map((l) => l.userName).join('، ')}`}
+                      >
+                        مرخصی: {dayLeaves.map((l) => l.userName).join('، ')}
                       </div>
                     )}
                   </div>

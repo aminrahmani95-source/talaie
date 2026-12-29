@@ -65,6 +65,9 @@ export const MaterialCenter = lazyWithReload(() =>
 export const TechniciansManager = lazyWithReload(() =>
   import('../components/admin/TechniciansManager').then((m) => ({ default: m.TechniciansManager }))
 );
+export const LeaveRequestsManager = lazyWithReload(() =>
+  import('../components/admin/LeaveRequestsManager').then((m) => ({ default: m.LeaveRequestsManager }))
+);
 export const SettingsView = lazyWithReload(() =>
   import('../components/admin/SettingsView').then((m) => ({ default: m.SettingsView }))
 );

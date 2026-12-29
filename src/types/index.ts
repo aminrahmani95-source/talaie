@@ -924,6 +924,10 @@ export interface SystemSettings {
   maxInstallationsPerDay?: number;
   /** روزهایی که مدیر QC دستی برای رزرو فروش بسته است: «YYYY-MM-DD» → علت */
   salesClosedDates?: Record<string, string>;
+  /** سهمیه‌ی مرخصی عادی ماهانه برای هر نفر از پرسنل نصب (پیش‌فرض ۲ روز) */
+  leaveMonthlyQuotaDays?: number;
+  /** حداقل تعداد روز زودتر برای ثبت درخواست مرخصی عادی (پیش‌فرض ۲ روز) */
+  leaveMinNoticeDays?: number;
 }
 
 export interface ProjectAuditRecord {
@@ -1138,4 +1142,31 @@ export interface SalesRepProfile {
   monthlyLathsCount: number;
   activeBookingDays: number;
   winStreak: number;
+}
+
+// ================= LEAVE MANAGEMENT TYPES =================
+
+export type LeaveType = 'REGULAR' | 'EMERGENCY' | 'SICK';
+
+export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export interface LeaveRequest {
+  id: string;
+  userId: string;
+  userName: string;
+  userRole: UserRole;
+  teamId?: string;
+  leaveType: LeaveType;
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+  daysCount: number;
+  jalaliMonthKey: string; // YYYY-MM شمسی مثل 1405-10
+  reason: string;
+  status: LeaveStatus;
+  reviewedBy?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  createdAt: string;
+  updatedAt: string;
 }

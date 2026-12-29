@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { triggerToast } from '../Toast';
-import { Project, User, SystemSettings, ProposalImage, InstallationTeam, TeamMember, ProjectTechnicalHandover } from '../../types';
+import { Project, User, SystemSettings, ProposalImage, InstallationTeam, TeamMember, ProjectTechnicalHandover, LeaveRequest } from '../../types';
+import { getConflictingApprovedLeavesForAssignment, LEAVE_TYPE_LABELS } from '../../utils/leaveRequests';
 import {
   X,
   Plus,
@@ -66,6 +67,8 @@ interface Props {
   settings: SystemSettings;
   /** برای هشدار تداخل برنامه اکیپ/سرپرست در همان روز و وضعیت زنده‌ی انبار (اختیاری) */
   projects?: Project[];
+  /** مرخصی‌های تأییدشده برای هشدار نرم هنگام تخصیص نیرو */
+  leaveRequests?: LeaveRequest[];
   /** کاربر فعلی؛ ثبت دستی ورود کالا به نام او ثبت می‌شود */
   currentUser?: User | null;
   onClose: () => void;
@@ -82,6 +85,7 @@ export const ProjectFormModal: React.FC<Props> = ({
   teamMembers,
   settings,
   projects,
+  leaveRequests = [],
   currentUser,
   onClose,
   onSave,
@@ -627,6 +631,22 @@ export const ProjectFormModal: React.FC<Props> = ({
 
   const hasNoCrew = !assignedTeamId && !leadTechnicianId && assignedTechnicianIds.length === 0;
 
+  // ---- هشدار نرم مرخصی تأییدشده‌ی نفرات انتخاب‌شده در روزهای پروژه ----
+  const leaveConflicts = useMemo(() => {
+    if (!leaveRequests.length || formScheduleDays.length === 0) return [];
+    const ids = new Set<string>();
+    if (leadTechnicianId) ids.add(leadTechnicianId);
+    for (const id of assignedTechnicianIds) {
+      if (id) ids.add(id);
+    }
+    if (ids.size === 0 && assignedTeamId && teamMembers?.length) {
+      for (const m of teamMembers) {
+        if (m.teamId === assignedTeamId) ids.add(m.userId);
+      }
+    }
+    return getConflictingApprovedLeavesForAssignment(leaveRequests, Array.from(ids), formScheduleDays);
+  }, [leaveRequests, formScheduleDays, leadTechnicianId, assignedTechnicianIds, assignedTeamId, teamMembers]);
+
   const dateLabel = (key: string) => {
     const d = days.find((x) => x.dateKey === key);
     if (!d) return key;
@@ -1109,6 +1129,23 @@ export const ProjectFormModal: React.FC<Props> = ({
                     ))}
                   </ul>
                   <div className="text-[12px] opacity-80">ثبت مجاز است؛ فقط برای جلوگیری از تداخل اعلام شد.</div>
+                </div>
+              )}
+
+              {leaveConflicts.length > 0 && (
+                <div className="sm:col-span-2 p-3 rounded-md border border-rose-500/40 bg-rose-500/10 text-xs text-rose-900 dark:text-rose-200 space-y-1">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                    هشدار مرخصی تأییدشده در این تاریخ:
+                  </div>
+                  <ul className="list-disc pr-5 space-y-0.5">
+                    {leaveConflicts.slice(0, 6).map((c) => (
+                      <li key={`${c.userId}-${c.dateKey}`}>
+                        <span className="font-bold">{c.userName}</span> — {dateLabel(c.dateKey)} ({LEAVE_TYPE_LABELS[c.leave.leaveType]})
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="text-[12px] opacity-80">ثبت مجاز است؛ برای اطلاع از مرخصی نفر انتخاب‌شده اعلام شد.</div>
                 </div>
               )}
             </div>

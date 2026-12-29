@@ -19,6 +19,9 @@ import {
   MaterialRequest,
   CustomerAcceptanceRecord,
   UserRole,
+  LeaveRequest,
+  LeaveStatus,
+  LeaveType,
 } from './types';
 import { StorageService } from './utils/storage';
 import { TEST_USERS, DEFAULT_TEAMS, DEFAULT_TEAM_MEMBERS } from './utils/testUsers';
@@ -114,6 +117,7 @@ import {
   MaterialCenter,
   CoordinatorWarehouseView,
   TechniciansManager,
+  LeaveRequestsManager,
   SettingsView,
   ProjectsHub,
   PreInstallationModal,
@@ -282,6 +286,7 @@ export const App: React.FC = () => {
   const salesBookings = useSalesBookings();
   const [tickets, setTickets] = useState<Ticket[]>(() => StorageService.getTickets());
   const [materialRequests, setMaterialRequests] = useState<MaterialRequest[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [settings, setSettings] = useState<SystemSettings>(() => StorageService.getSettings());
   const [scheduleChangeRequests, setScheduleChangeRequests] = useState<ScheduleChangeRequest[]>([]);
 
@@ -524,6 +529,7 @@ export const App: React.FC = () => {
       setTickets([]);
       ticketsRef.current = [];
       setMaterialRequests([]);
+      setLeaveRequests([]);
       materialRequestsRef.current = [];
       setIsSyncedWithServer(false);
       setIsOfflineMode(false);
@@ -563,6 +569,7 @@ export const App: React.FC = () => {
           SupabaseSyncService.fetchTeamMembers().catch(() => null),
           SupabaseSyncService.fetchScheduleChangeRequests({ strict: true }).catch(() => null),
           SupabaseSyncService.fetchMaterialRequests({ strict: true }).catch(() => null),
+          SupabaseSyncService.fetchLeaveRequests({ strict: true }).catch(() => null),
         ]);
 
         // Fetch projects with 1x automatic recovery if mobile network/JWT just woke up
@@ -601,7 +608,7 @@ export const App: React.FC = () => {
         SupabaseSyncService.processOfflineQueue(currentUser.id, () => sessionEpochRef.current);
 
         // Apply secondary tables as soon as they finish
-        const [cloudTickets, cloudUsers, cloudSettings, cloudTeams, cloudTeamMembers, cloudScheduleChanges, cloudMaterials] =
+        const [cloudTickets, cloudUsers, cloudSettings, cloudTeams, cloudTeamMembers, cloudScheduleChanges, cloudMaterials, cloudLeaves] =
           await secondaryPromise;
 
         if (currentSeq !== fetchSeqRef.current || sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
@@ -634,6 +641,9 @@ export const App: React.FC = () => {
         applyServerPeople(cloudUsers, cloudTeams, cloudTeamMembers);
         if (cloudScheduleChanges !== null) {
           setScheduleChangeRequests(cloudScheduleChanges);
+        }
+        if (cloudLeaves !== null) {
+          setLeaveRequests(cloudLeaves);
         }
         if (mergedSettings) {
           setSettings((prev) => ({ ...prev, ...mergedSettings }));
@@ -863,6 +873,17 @@ export const App: React.FC = () => {
       }
     });
 
+    const unsubLeaves = SupabaseSyncService.subscribeLeaveRequests(async () => {
+      if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+      try {
+        const cloud = await SupabaseSyncService.fetchLeaveRequests({ strict: true });
+        if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+        setLeaveRequests(cloud);
+      } catch (err) {
+        console.warn('Realtime leave requests refresh failed:', err);
+      }
+    });
+
     // Phones suspend the realtime connection while the app is in the background, so
     // changes made meanwhile were missed until a manual reload. Catch up on return.
     let lastCatchUp = Date.now();
@@ -932,6 +953,7 @@ export const App: React.FC = () => {
       window.removeEventListener(SERVER_COPY_EVENT, handleServerCopy);
       window.clearTimeout(failReloadTimer);
       unsubMaterials();
+      unsubLeaves();
       manualReconnectRef.current = null;
       if (quickRetryTimer !== null) window.clearTimeout(quickRetryTimer);
       window.clearTimeout(slowSyncTimer);
@@ -1151,7 +1173,7 @@ export const App: React.FC = () => {
   // CEO navigation restriction: the same tabs his menu shows (registry, planner, sales).
   // (sales was in his menu but this redirected it straight back to the registry)
   useEffect(() => {
-    if (currentUser?.role === 'CEO' && !['registry', 'letters', 'planner', 'sales'].includes(activeTab)) {
+    if (currentUser?.role === 'CEO' && !['registry', 'letters', 'planner', 'leaves', 'sales'].includes(activeTab)) {
       setActiveTab('registry');
     }
     if (currentUser?.role === 'WAREHOUSE' && !['materials', 'planner'].includes(activeTab)) {
@@ -3369,6 +3391,128 @@ export const App: React.FC = () => {
   }
 
   const { openTicketCount, openStuckCount, pendingQcCount, pendingMaterialCount, actionQueueCount, issuesCount } = navBadgeCounts;
+  const pendingLeaveCount = useMemo(
+    () => leaveRequests.filter((r) => r.status === 'PENDING').length,
+    [leaveRequests]
+  );
+
+  const handleSubmitLeaveRequest = useCallback(
+    async (payload: {
+      leaveType: LeaveType;
+      startDate: string;
+      endDate: string;
+      daysCount: number;
+      jalaliMonthKey: string;
+      reason: string;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser) return { ok: false, error: 'ابتدا وارد حساب کاربری شوید.' };
+      const id = `lv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const res = await SupabaseSyncService.createLeaveRequest({
+        id,
+        userId: currentUser.id,
+        userName: currentUser.name,
+        userRole: currentUser.role,
+        teamId: currentUser.teamId,
+        leaveType: payload.leaveType,
+        startDate: payload.startDate,
+        endDate: payload.endDate,
+        daysCount: payload.daysCount,
+        jalaliMonthKey: payload.jalaliMonthKey,
+        reason: payload.reason,
+        status: 'PENDING',
+      });
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error || 'خطا در ثبت درخواست مرخصی.' };
+      }
+      setLeaveRequests((prev) => [res.data!, ...prev.filter((x) => x.id !== res.data!.id)]);
+      window.dispatchEvent(
+        new CustomEvent(TOAST_EVENT, {
+          detail: { type: 'success', message: 'درخواست مرخصی ثبت شد و برای بررسی مدیریت ارسال گردید.' },
+        })
+      );
+      return { ok: true };
+    },
+    [currentUser]
+  );
+
+  const handleCancelPendingLeaveRequest = useCallback(
+    async (leaveId: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await SupabaseSyncService.updateLeaveRequestStatus(leaveId, {
+        status: 'CANCELLED',
+      });
+      if (!res.ok) {
+        window.dispatchEvent(
+          new CustomEvent(TOAST_EVENT, {
+            detail: { type: 'error', message: res.error || 'خطا در لغو درخواست مرخصی.' },
+          })
+        );
+        return res;
+      }
+      setLeaveRequests((prev) =>
+        prev.map((r) => (r.id === leaveId ? { ...r, status: 'CANCELLED', updatedAt: new Date().toISOString() } : r))
+      );
+      window.dispatchEvent(
+        new CustomEvent(TOAST_EVENT, {
+          detail: { type: 'info', message: 'درخواست مرخصی لغو شد.' },
+        })
+      );
+      return { ok: true };
+    },
+    []
+  );
+
+  const handleUpdateLeaveStatus = useCallback(
+    async (
+      leaveId: string,
+      status: LeaveStatus,
+      reviewNote?: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser) return { ok: false, error: 'دسترسی نامعتبر.' };
+      const res = await SupabaseSyncService.updateLeaveRequestStatus(leaveId, {
+        status,
+        reviewedBy: currentUser.id,
+        reviewedByName: currentUser.name,
+        reviewNote,
+      });
+      if (!res.ok) {
+        window.dispatchEvent(
+          new CustomEvent(TOAST_EVENT, {
+            detail: { type: 'error', message: res.error || 'خطا در تغییر وضعیت مرخصی.' },
+          })
+        );
+        return res;
+      }
+      const now = new Date().toISOString();
+      setLeaveRequests((prev) =>
+        prev.map((r) =>
+          r.id === leaveId
+            ? {
+                ...r,
+                status,
+                reviewedBy: currentUser.id,
+                reviewedByName: currentUser.name,
+                reviewedAt: now,
+                reviewNote: reviewNote ?? r.reviewNote,
+                updatedAt: now,
+              }
+            : r
+        )
+      );
+      const msg =
+        status === 'APPROVED'
+          ? 'مرخصی تأیید شد.'
+          : status === 'REJECTED'
+            ? 'درخواست مرخصی رد شد.'
+            : 'مرخصی لغو شد و سهمیه کاربر بازگشت.';
+      window.dispatchEvent(
+        new CustomEvent(TOAST_EVENT, {
+          detail: { type: status === 'APPROVED' ? 'success' : 'info', message: msg },
+        })
+      );
+      return { ok: true };
+    },
+    [currentUser]
+  );
 
   const isQcManager = currentUser.role === 'QC_MANAGER';
   const isCoordinator = currentUser.role === 'SCHEDULING_COORDINATOR';
@@ -3489,6 +3633,7 @@ export const App: React.FC = () => {
               openStuckCount={openStuckCount}
               openTicketCount={openTicketCount}
               pendingMaterialCount={pendingMaterialCount}
+              pendingLeaveCount={pendingLeaveCount}
               actionQueueCount={actionQueueCount}
               issuesCount={issuesCount}
             />
@@ -3567,6 +3712,7 @@ export const App: React.FC = () => {
                     currentUser={currentUser}
                     settings={settings}
                     scheduleChangeRequests={scheduleChangeRequests}
+                    leaveRequests={leaveRequests}
                     onUpdateSettings={isQcManager ? handleUpdateSettings : undefined}
                     onNewProject={isCeo || isWarehouse ? undefined : handleOpenNewProject}
                     onEditProject={isCeo || isWarehouse ? undefined : handleOpenEditProject}
@@ -3577,6 +3723,16 @@ export const App: React.FC = () => {
                     onProposeScheduleChange={isCeo || isCoordinator || isWarehouse ? undefined : handleProposeScheduleChange}
                     onReviewScheduleChange={isCeo || isCoordinator || isWarehouse ? undefined : handleReviewScheduleChange}
                     onReturnToBooking={isQcManager || isCoordinator ? handleReturnToBooking : undefined}
+                  />
+                )}
+
+                {activeTab === 'leaves' && (isQcManager || isCeo || isCoordinator) && (
+                  <LeaveRequestsManager
+                    currentUser={currentUser}
+                    leaveRequests={leaveRequests}
+                    projects={projects}
+                    settings={settings}
+                    onUpdateLeaveStatus={handleUpdateLeaveStatus}
                   />
                 )}
 
@@ -3731,6 +3887,7 @@ export const App: React.FC = () => {
               openStuckCount={openStuckCount}
               openTicketCount={openTicketCount}
               pendingMaterialCount={pendingMaterialCount}
+              pendingLeaveCount={pendingLeaveCount}
               actionQueueCount={actionQueueCount}
               issuesCount={issuesCount}
             />
@@ -3768,6 +3925,9 @@ export const App: React.FC = () => {
               onResolveDefect={handleResolveDefect}
               tickets={tickets}
               users={users}
+              leaveRequests={leaveRequests}
+              onSubmitLeave={handleSubmitLeaveRequest}
+              onCancelPendingLeave={handleCancelPendingLeaveRequest}
             />
           </div>
         )}
@@ -3789,6 +3949,7 @@ export const App: React.FC = () => {
             teamMembers={teamMembers}
             settings={settings}
             projects={viewProjects}
+            leaveRequests={leaveRequests}
             currentUser={currentUser}
             onClose={() => {
               projectCreatedHookRef.current = null;

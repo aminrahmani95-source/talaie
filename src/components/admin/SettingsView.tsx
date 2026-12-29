@@ -96,6 +96,12 @@ export const SettingsView: React.FC<Props> = ({
       ? String(settings.defaultTeamDailyCapacityHours)
       : ''
   );
+  const [leaveMonthlyQuota, setLeaveMonthlyQuota] = useState<number>(
+    settings.leaveMonthlyQuotaDays ?? 2
+  );
+  const [leaveMinNotice, setLeaveMinNotice] = useState<number>(
+    settings.leaveMinNoticeDays ?? 2
+  );
   const [tools, setTools] = useState<string[]>([...settings.defaultTools]);
   const [newTool, setNewTool] = useState('');
 
@@ -150,6 +156,8 @@ export const SettingsView: React.FC<Props> = ({
       visibilityWindowDays: visibilityDays,
       defaultTools: tools,
       defaultTeamDailyCapacityHours: capNum && !isNaN(capNum) && capNum > 0 ? capNum : null,
+      leaveMonthlyQuotaDays: Math.max(1, Math.min(15, Math.floor(Number(leaveMonthlyQuota) || 2))),
+      leaveMinNoticeDays: Math.max(0, Math.min(30, Math.floor(Number(leaveMinNotice) || 0))),
     });
   };
 
@@ -366,6 +374,43 @@ export const SettingsView: React.FC<Props> = ({
               <p className="text-xs text-ink-3 mt-1">
                 این مقدار سقف پیش‌فرض کل سامانه است. اگر اکیپی سقف اختصاصی نداشته باشد، از این مقدار استفاده خواهد شد.
               </p>
+            </div>
+
+            <div className="sm:col-span-2 pt-3 border-t border-line grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="settings-leave-quota" className="block text-xs font-semibold text-ink-2 mb-1">
+                  سهمیه مرخصی عادی ماهانه هر نفر (روز در ماه):
+                </label>
+                <input
+                  id="settings-leave-quota"
+                  type="number"
+                  min="1"
+                  max="15"
+                  value={leaveMonthlyQuota}
+                  onChange={(e) => setLeaveMonthlyQuota(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-36 text-sm p-2.5 rounded-md border border-line-strong focus:ring-2 focus:ring-brand bg-canvas text-ink outline-none"
+                />
+                <p className="text-[11px] text-ink-3 mt-1">
+                  پس از اتمام این سهمیه، گزینه‌ی مرخصی اضطراری/استعلاجی برای کاربر باز می‌شود.
+                </p>
+              </div>
+              <div>
+                <label htmlFor="settings-leave-notice" className="block text-xs font-semibold text-ink-2 mb-1">
+                  حداقل مهلت ثبت مرخصی عادی (روز زودتر):
+                </label>
+                <input
+                  id="settings-leave-notice"
+                  type="number"
+                  min="0"
+                  max="30"
+                  value={leaveMinNotice}
+                  onChange={(e) => setLeaveMinNotice(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-36 text-sm p-2.5 rounded-md border border-line-strong focus:ring-2 focus:ring-brand bg-canvas text-ink outline-none"
+                />
+                <p className="text-[11px] text-ink-3 mt-1">
+                  مثلاً ۲ یعنی درخواست مرخصی عادی باید حداقل ۲ روز قبل از تاریخ شروع ثبت شود.
+                </p>
+              </div>
             </div>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { createClient, processLock, SupabaseClient, User as SupabaseAuthUser } from '@supabase/supabase-js';
-import { Project, Ticket, User, SystemSettings, PersonnelEvaluation, ProjectAuditRecord, InstallationTeam, TeamManagementMode, TeamMember, MaterialRequest } from '../types';
+import { Project, Ticket, User, SystemSettings, PersonnelEvaluation, ProjectAuditRecord, InstallationTeam, TeamManagementMode, TeamMember, MaterialRequest, LeaveRequest, LeaveStatus } from '../types';
 import { toEnglishDigits } from './jalali';
 import { Outbox, OutboxOperation, PendingUpload, PermanentError, isTransientError, type ProjectSnapshotResult } from './offlineQueue';
 import { configureErrorReporter, reportClientError, describeError, ClientErrorRow, ErrorSendResult } from './errorReporter';
@@ -2856,6 +2856,170 @@ export const SupabaseSyncService = {
         .subscribe((status: string) => updateChannelStatus('schedule_changes', status));
       return () => {
         clearChannelStatus('schedule_changes');
+        try {
+          client.removeChannel(channel);
+        } catch {}
+      };
+    } catch {
+      return () => {};
+    }
+  },
+
+  // ================= LEAVE REQUESTS =================
+
+  async fetchLeaveRequests(options: { strict?: boolean } = {}): Promise<LeaveRequest[]> {
+    const client = this.getClient();
+    if (!client) {
+      if (options.strict) throw new Error('no client');
+      return [];
+    }
+    try {
+      const { data, error } = await client
+        .from('leave_requests')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500);
+
+      if (error) {
+        if (options.strict) throw error;
+        return [];
+      }
+      if (!Array.isArray(data)) return [];
+      return data.map((row: any): LeaveRequest => ({
+        id: String(row.id),
+        userId: String(row.user_id),
+        userName: String(row.user_name || ''),
+        userRole: row.user_role,
+        teamId: row.team_id || undefined,
+        leaveType: row.leave_type || 'REGULAR',
+        startDate: String(row.start_date),
+        endDate: String(row.end_date),
+        daysCount: Number(row.days_count || 1),
+        jalaliMonthKey: String(row.jalali_month_key || ''),
+        reason: String(row.reason || ''),
+        status: row.status || 'PENDING',
+        reviewedBy: row.reviewed_by || undefined,
+        reviewedByName: row.reviewed_by_name || undefined,
+        reviewedAt: row.reviewed_at || undefined,
+        reviewNote: row.review_note || undefined,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }));
+    } catch (err) {
+      if (options.strict) throw err;
+      return [];
+    }
+  },
+
+  async createLeaveRequest(req: Omit<LeaveRequest, 'createdAt' | 'updatedAt'>): Promise<{ ok: boolean; data?: LeaveRequest; error?: string }> {
+    const client = this.getClient();
+    if (!client) return { ok: false, error: 'اتصال به سرور برقرار نیست.' };
+    try {
+      const now = new Date().toISOString();
+      const row = {
+        id: req.id,
+        user_id: req.userId,
+        user_name: req.userName,
+        user_role: req.userRole,
+        team_id: req.teamId ?? null,
+        leave_type: req.leaveType,
+        start_date: req.startDate,
+        end_date: req.endDate,
+        days_count: req.daysCount,
+        jalali_month_key: req.jalaliMonthKey,
+        reason: req.reason || '',
+        status: req.status,
+        reviewed_by: req.reviewedBy ?? null,
+        reviewed_by_name: req.reviewedByName ?? null,
+        reviewed_at: req.reviewedAt ?? null,
+        review_note: req.reviewNote ?? null,
+        created_at: now,
+        updated_at: now,
+      };
+      const { data, error } = await client
+        .from('leave_requests')
+        .insert(row)
+        .select('*')
+        .single();
+      if (error) {
+        return { ok: false, error: error.message || 'خطا در ثبت درخواست مرخصی.' };
+      }
+      return {
+        ok: true,
+        data: {
+          id: String(data.id),
+          userId: String(data.user_id),
+          userName: String(data.user_name || ''),
+          userRole: data.user_role,
+          teamId: data.team_id || undefined,
+          leaveType: data.leave_type || 'REGULAR',
+          startDate: String(data.start_date),
+          endDate: String(data.end_date),
+          daysCount: Number(data.days_count || 1),
+          jalaliMonthKey: String(data.jalali_month_key || ''),
+          reason: String(data.reason || ''),
+          status: data.status || 'PENDING',
+          reviewedBy: data.reviewed_by || undefined,
+          reviewedByName: data.reviewed_by_name || undefined,
+          reviewedAt: data.reviewed_at || undefined,
+          reviewNote: data.review_note || undefined,
+          createdAt: data.created_at,
+          updatedAt: data.updated_at,
+        },
+      };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'خطا در ارتباط با سرور.' };
+    }
+  },
+
+  async updateLeaveRequestStatus(
+    id: string,
+    patch: {
+      status: LeaveStatus;
+      reviewedBy?: string;
+      reviewedByName?: string;
+      reviewNote?: string;
+    }
+  ): Promise<{ ok: boolean; error?: string }> {
+    const client = this.getClient();
+    if (!client) return { ok: false, error: 'اتصال به سرور برقرار نیست.' };
+    try {
+      const now = new Date().toISOString();
+      const payload: Record<string, any> = {
+        status: patch.status,
+        updated_at: now,
+      };
+      if (patch.reviewedBy !== undefined) {
+        payload.reviewed_by = patch.reviewedBy;
+        payload.reviewed_by_name = patch.reviewedByName ?? null;
+        payload.reviewed_at = now;
+      }
+      if (patch.reviewNote !== undefined) {
+        payload.review_note = patch.reviewNote;
+      }
+      const { error } = await client
+        .from('leave_requests')
+        .update(payload)
+        .eq('id', id);
+      if (error) {
+        return { ok: false, error: error.message || 'خطا در به‌روزرسانی وضعیت مرخصی.' };
+      }
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'خطا در ارتباط با سرور.' };
+    }
+  },
+
+  subscribeLeaveRequests(onReload: () => void): () => void {
+    const client = this.getClient();
+    if (!client) return () => {};
+    try {
+      const channel = (client as any)
+        .channel('talaie_leave_requests_channel')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_requests' }, () => onReload())
+        .subscribe((status: string) => updateChannelStatus('leave_requests', status));
+      return () => {
+        clearChannelStatus('leave_requests');
         try {
           client.removeChannel(channel);
         } catch {}

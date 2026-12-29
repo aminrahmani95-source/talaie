@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Project, User, SystemSettings, ProjectStatus, MaterialRequest, Ticket } from '../../types';
+import { Project, User, SystemSettings, ProjectStatus, MaterialRequest, Ticket, LeaveRequest, LeaveType } from '../../types';
 import { ProjectCard, type ProjectSyncBadgeState } from './ProjectCard';
-import { Calendar, Activity, Layers, AlertTriangle, CheckCircle2, PauseCircle, AlertOctagon, X } from 'lucide-react';
+import { LeaveRequestModal } from './LeaveRequestModal';
+import { Calendar, CalendarOff, Activity, Layers, AlertTriangle, CheckCircle2, PauseCircle, AlertOctagon, X } from 'lucide-react';
 import { FigureLine } from '../ui/FigureLine';
 import { DashboardTitle } from '../ui/DashboardTitle';
 import { getUpcomingDays, toPersianDigits, localDateKey, getDayInfoFromDateKey } from '../../utils/jalali';
+import { getJalaliMonthKeyFromDateKey, getUserMonthlyRegularLeaveUsage } from '../../utils/leaveRequests';
 import {
   isProjectScheduledOnDate,
   isProjectMultiDay,
@@ -92,6 +94,17 @@ interface Props {
   inFlightTransitions?: Set<string>;
   projectSyncStates?: Map<string, ProjectSyncBadgeState>;
   onRetryProjectSync?: (projectId: string) => Promise<void> | void;
+  /** درخواست‌های مرخصی */
+  leaveRequests?: LeaveRequest[];
+  onSubmitLeave?: (payload: {
+    leaveType: LeaveType;
+    startDate: string;
+    endDate: string;
+    daysCount: number;
+    jalaliMonthKey: string;
+    reason: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onCancelPendingLeave?: (leaveId: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export const TechnicianDashboard: React.FC<Props> = ({
@@ -118,8 +131,16 @@ export const TechnicianDashboard: React.FC<Props> = ({
   inFlightTransitions,
   projectSyncStates,
   onRetryProjectSync,
+  leaveRequests = [],
+  onSubmitLeave,
+  onCancelPendingLeave,
 }) => {
   const isLead = currentUser.role === 'LEAD_TECHNICIAN';
+  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const currentMonthKey = getJalaliMonthKeyFromDateKey(localDateKey(new Date()));
+  const ownLeaves = leaveRequests.filter((r) => r.userId === currentUser.id);
+  const ownPendingCount = ownLeaves.filter((r) => r.status === 'PENDING').length;
+  const ownQuota = getUserMonthlyRegularLeaveUsage(ownLeaves, currentUser.id, currentMonthKey, settings);
   // پروژه‌های لغوشده یا برگشت‌خورده به رزرو فروش نباید در برنامه‌ی نصب سرپرست‌ها و تکنسین‌ها بمانند
   const activeProjects = projects.filter((p) => p.status !== 'CANCELLED');
 
@@ -367,6 +388,37 @@ export const TechnicianDashboard: React.FC<Props> = ({
           { key: 'week', value: toPersianDigits(weekCount), label: `کار در ${toPersianDigits(visibleDays.length)} روز آینده`, muted: weekCount === 0 },
         ]}
       />
+
+      {/* نوار ثابت سهمیه و درخواست مرخصی */}
+      {onSubmitLeave && (
+        <div className="rounded-2xl border border-line bg-surface px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-brand/15 text-brand flex items-center justify-center shrink-0">
+              <CalendarOff className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-ink truncate">
+                مانده سهمیه مرخصی ({ownQuota.monthLabel}):{' '}
+                <span className={ownQuota.isQuotaExhausted ? 'text-amber-500' : 'text-emerald-500'}>
+                  {toPersianDigits(ownQuota.remainingDays)} از {toPersianDigits(ownQuota.quotaDays)} روز
+                </span>
+              </div>
+              {ownPendingCount > 0 && (
+                <div className="text-[11px] text-amber-500 font-medium">
+                  {toPersianDigits(ownPendingCount)} درخواست در انتظار بررسی مدیریت
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLeaveModalOpen(true)}
+            className="px-3 py-2 rounded-xl bg-raised hover:bg-brand hover:text-canvas border border-line text-xs font-bold text-ink transition shrink-0 cursor-pointer"
+          >
+            ثبت / پیگیری مرخصی
+          </button>
+        </div>
+      )}
 
       {/* 1) کارهای فوری / فعال امروز */}
       {(visibleTopActiveProjects.length > 0 || staleOpenEntries.length > 0) && (
@@ -742,6 +794,17 @@ export const TechnicianDashboard: React.FC<Props> = ({
             </div>
           </div>
         </div>
+      )}
+      {onSubmitLeave && onCancelPendingLeave && (
+        <LeaveRequestModal
+          isOpen={leaveModalOpen}
+          onClose={() => setLeaveModalOpen(false)}
+          currentUser={currentUser}
+          settings={settings}
+          leaveRequests={ownLeaves}
+          onSubmitLeave={onSubmitLeave}
+          onCancelPendingLeave={onCancelPendingLeave}
+        />
       )}
     </div>
   );

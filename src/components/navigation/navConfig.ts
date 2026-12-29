@@ -1,6 +1,7 @@
 import {
   Activity,
   CalendarDays,
+  CalendarOff,
   ShieldCheck,
   AlertOctagon,
   AlertTriangle,
@@ -36,7 +37,9 @@ export type ManagerTab =
   /** همه‌ی پروژه‌ها (شناسنامه) + گزارش دوره‌ای */
   | 'projects'
   /** همه‌ی تیکت‌ها و نامه‌های ارجاع به کارفرما (مدیرعامل؛ برای بقیه زبانه‌ای در «پروژه‌ها») */
-  | 'letters';
+  | 'letters'
+  /** درخواست‌ها و تقویم مرخصی پرسنل نصب */
+  | 'leaves';
 
 export interface NavCounts {
   pendingQcCount?: number;
@@ -47,6 +50,8 @@ export interface NavCounts {
   actionQueueCount?: number;
   /** پروژه‌های دارای توقف باز یا تیکت باز (هر پروژه یک بار) */
   issuesCount?: number;
+  /** تعداد درخواست‌های مرخصی در انتظار بررسی */
+  pendingLeaveCount?: number;
 }
 
 export type BadgeTone = 'danger' | 'brand' | 'info';
@@ -79,6 +84,7 @@ const ITEM: Record<ManagerTab, Omit<NavItem, 'badge' | 'badgeTone'>> = {
   issues: { id: 'issues', label: 'توقف و تیکت', shortLabel: 'موانع', hint: 'رفع توقف‌ها (72 ساعت) و تیکت‌ها', icon: AlertOctagon },
   projects: { id: 'projects', label: 'پروژه‌ها', shortLabel: 'پروژه‌ها', hint: 'همه‌ی پروژه‌ها، موانع، QC و گزارش دوره‌ای', icon: FolderKanban },
   letters: { id: 'letters', label: 'تیکت‌ها و نامه‌ها', shortLabel: 'نامه‌ها', hint: 'همه‌ی تیکت‌ها و نامه‌های ارجاع به کارفرما', icon: FileText },
+  leaves: { id: 'leaves', label: 'مرخصی پرسنل', shortLabel: 'مرخصی‌ها', hint: 'بررسی و تأیید درخواست‌های مرخصی نصب', icon: CalendarOff },
   settings: { id: 'settings', label: 'تنظیمات', shortLabel: 'تنظیمات', hint: 'پیکربندی و ابزارهای سیستم', icon: Settings },
 };
 
@@ -97,6 +103,7 @@ function withBadges(id: ManagerTab, c: NavCounts): NavItem {
   if (id === 'tickets') set(c.openTicketCount, 'danger');
   if (id === 'materials') set(c.pendingMaterialCount, 'info');
   if (id === 'issues') set(c.issuesCount ?? (c.openStuckCount || 0) + (c.openTicketCount || 0), 'danger');
+  if (id === 'leaves') set(c.pendingLeaveCount, 'brand');
   return base;
 }
 
@@ -104,7 +111,7 @@ function withBadges(id: ManagerTab, c: NavCounts): NavItem {
 export function getNavSections(role: string | undefined, counts: NavCounts): NavSection[] {
   const mk = (ids: ManagerTab[]) => ids.map((id) => withBadges(id, counts));
   if (role === 'CEO') {
-    return [{ title: 'مدیریت', items: mk(['registry', 'letters', 'planner', 'sales']) }];
+    return [{ title: 'مدیریت', items: mk(['registry', 'letters', 'planner', 'leaves', 'sales']) }];
   }
   if (role === 'WAREHOUSE') {
     const items = mk(['materials', 'planner']).map((it) =>
@@ -122,7 +129,7 @@ export function getNavSections(role: string | undefined, counts: NavCounts): Nav
         : { ...it, label: 'رزروهای فروش', shortLabel: 'فروش', hint: 'برنامه‌ی فروشنده‌ها (دیدن)' }
     );
     return [
-      { title: 'کار روزانه', items: mk(['control', 'projects', 'planner']) },
+      { title: 'کار روزانه', items: mk(['control', 'projects', 'planner', 'leaves']) },
       { title: 'انبار و فروش', items },
     ];
   }
@@ -131,7 +138,7 @@ export function getNavSections(role: string | undefined, counts: NavCounts): Nav
   return [
     { title: 'کار روزانه', items: mk(['control', 'projects', 'planner']) },
     { title: 'تدارکات و فروش', items: mk(['materials', 'sales']) },
-    { title: 'سازمان', items: mk(['technicians', 'settings']) },
+    { title: 'سازمان', items: mk(['leaves', 'technicians', 'settings']) },
   ];
 }
 
