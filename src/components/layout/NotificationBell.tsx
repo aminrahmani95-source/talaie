@@ -128,10 +128,20 @@ export const NotificationBell: React.FC<{ userId: string }> = ({ userId }) => {
                 <li key={`${n.id}-${n.at}`}>
                   <button
                     type="button"
-                    disabled={!n.tab}
+                    disabled={!n.tab && !n.projectId && !n.entityKey && !n.id}
                     onClick={() => {
-                      if (!n.tab) return;
-                      window.dispatchEvent(new CustomEvent(NOTIFICATION_OPEN_TAB_EVENT, { detail: n.tab }));
+                      if (!n.tab && !n.projectId && !n.entityKey && !n.id) return;
+                      window.dispatchEvent(
+                        new CustomEvent(NOTIFICATION_OPEN_TAB_EVENT, {
+                          detail: {
+                            tab: n.tab,
+                            id: n.id,
+                            entityKey: n.entityKey,
+                            projectId: n.projectId,
+                            body: n.body,
+                          },
+                        })
+                      );
                       close();
                     }}
                     className="w-full text-right p-3 flex items-start gap-2.5 enabled:hover:bg-raised enabled:cursor-pointer"

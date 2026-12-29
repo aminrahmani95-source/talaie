@@ -28,6 +28,8 @@ export interface NotificationEvent {
   id: string;
   /** entity the event is about (used to skip this device's own edits) */
   entityKey: string;
+  /** optional project id so tapping the notification opens that exact project */
+  projectId?: string;
   title: string;
   body: string;
   /** the tab to open when tapped (manager roles) */
@@ -276,6 +278,7 @@ export function computeNotificationEvents(
       events.push({
         id: `ticket:${t.id}`,
         entityKey: key,
+        projectId: t.projectId,
         title: t.source === 'SALES_FEEDBACK' ? 'بازخورد کارفرما (از کارشناس فروش)' : t.isBlocking ? 'تیکت مسدودکننده' : 'تیکت جدید',
         body: `${t.projectCode || ''} — ${t.description}`,
         tab: 'tickets',
@@ -301,6 +304,7 @@ export function computeNotificationEvents(
       events.push({
         id: `material:${m.id}`,
         entityKey: key,
+        projectId: m.projectId,
         title: m.urgency === 'CRITICAL_BLOCKING' ? 'درخواست متریال بحرانی' : 'درخواست متریال جدید',
         body: `${m.projectCode || ''} — ${m.items.map((i) => i.title).join('، ')}`,
         tab: 'materials',

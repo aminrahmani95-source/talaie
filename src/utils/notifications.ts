@@ -18,12 +18,22 @@ const LOCAL_WINDOW_MS = 20000;
 
 export interface StoredNotification {
   id: string;
+  entityKey?: string;
+  projectId?: string;
   title: string;
   body: string;
   tab?: string;
   urgent?: boolean;
   at: number;
   read: boolean;
+}
+
+export interface NotificationOpenPayload {
+  tab?: string;
+  id?: string;
+  entityKey?: string;
+  projectId?: string;
+  body?: string;
 }
 
 // ---------------------------------------------------------------- own edits
@@ -168,6 +178,8 @@ export function deliverNotifications(userId: string, events: NotificationEvent[]
   const now = Date.now();
   const stored: StoredNotification[] = fresh.map((e) => ({
     id: e.id,
+    entityKey: e.entityKey,
+    projectId: e.projectId,
     title: e.title,
     body: e.body,
     tab: e.tab,

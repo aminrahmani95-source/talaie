@@ -44,7 +44,7 @@ import { buildActionQueue } from './utils/actionQueue';
 import { captureArrayBaseline } from './utils/arrayRebase';
 import { useNotificationWatcher } from './hooks/useNotificationWatcher';
 import { useSalesBookings } from './hooks/useSalesBookings';
-import { NOTIFICATION_OPEN_TAB_EVENT, markLocalChange } from './utils/notifications';
+import { NOTIFICATION_OPEN_TAB_EVENT, markLocalChange, type NotificationOpenPayload } from './utils/notifications';
 import { NotificationPrompt } from './components/layout/NotificationBell';
 import { ServerSetupBanner } from './components/layout/ServerSetupBanner';
 import { useTheme } from './hooks/useTheme';
@@ -1141,11 +1141,104 @@ export const App: React.FC = () => {
   );
   useNotificationWatcher(notifySnapshot, currentUser, isSyncedWithServer);
 
-  // Tapping a notification (in the bell list or on the phone) opens the related section
+  // Tapping a notification (in the bell list or on the phone) opens the exact project/ticket/QC/material/booking
   useEffect(() => {
+    const findProjectFromNotification = (payload: NotificationOpenPayload): Project | undefined => {
+      const all = projectsRef.current;
+      if (payload.projectId) {
+        const direct = all.find((p) => p.id === payload.projectId);
+        if (direct) return direct;
+      }
+      if (payload.entityKey?.startsWith('project:')) {
+        const pid = payload.entityKey.slice('project:'.length);
+        const byEntity = all.find((p) => p.id === pid);
+        if (byEntity) return byEntity;
+      }
+      if (payload.entityKey?.startsWith('ticket:') || payload.id?.startsWith('ticket:')) {
+        const tid = (payload.entityKey?.startsWith('ticket:')
+          ? payload.entityKey.slice('ticket:'.length)
+          : payload.id!.slice('ticket:'.length));
+        const t = ticketsRef.current.find((x) => x.id === tid);
+        if (t?.projectId) {
+          const byTicket = all.find((p) => p.id === t.projectId);
+          if (byTicket) return byTicket;
+        }
+      }
+      if (payload.entityKey?.startsWith('material:') || payload.id?.startsWith('material:')) {
+        const mid = (payload.entityKey?.startsWith('material:')
+          ? payload.entityKey.slice('material:'.length)
+          : payload.id!.slice('material:'.length));
+        const m = materialRequestsRef.current.find((x) => x.id === mid);
+        if (m?.projectId) {
+          const byMat = all.find((p) => p.id === m.projectId);
+          if (byMat) return byMat;
+        }
+      }
+      // Also parse id formats like "await-qc:p-123:...", "stuck:p-123:...", "new-project:p-123", "goods-in:p-123"
+      if (payload.id) {
+        const parts = payload.id.split(':');
+        if (parts.length >= 2 && parts[1]) {
+          const byIdPart = all.find((p) => p.id === parts[1]);
+          if (byIdPart) return byIdPart;
+        }
+      }
+      // Fallback for previously stored notifications: extract PRJ-xxxx from body
+      if (payload.body) {
+        const codeMatch = payload.body.match(/PRJ-\d+/i);
+        if (codeMatch) {
+          const codeUpper = codeMatch[0].toUpperCase();
+          const byCode = all.find((p) => (p.code || '').toUpperCase() === codeUpper);
+          if (byCode) return byCode;
+        }
+      }
+      return undefined;
+    };
+
     const open = (e: Event) => {
-      const tab = (e as CustomEvent<string>).detail;
-      if (tab && currentUser && ['QC_MANAGER', 'SCHEDULING_COORDINATOR'].includes(currentUser.role)) {
+      if (!currentUser || !['QC_MANAGER', 'SCHEDULING_COORDINATOR', 'CEO'].includes(currentUser.role)) return;
+      const raw = (e as CustomEvent<string | NotificationOpenPayload>).detail;
+      const payload: NotificationOpenPayload = typeof raw === 'string' ? { tab: raw } : (raw || {});
+      const id = payload.id || '';
+      const tab = payload.tab;
+
+      // 1. Material requests -> open Material Center directly
+      if (tab === 'materials' || id.startsWith('material:')) {
+        setActiveTab('materials');
+        return;
+      }
+
+      // 2. Sales booking -> open Planner with that exact booking focused
+      if (id.startsWith('booking:')) {
+        const bookingId = id.slice('booking:'.length);
+        setActiveTab('planner');
+        setPlannerFocus((f) => ({ bookingId, nonce: f.nonce + 1 }));
+        return;
+      }
+
+      // 3. Schedule change requests -> open Planner alerts
+      if (id.startsWith('sched-req:') || id.startsWith('sched-answer:')) {
+        setActiveTab('planner');
+        setPlannerFocus((f) => ({ alerts: true, nonce: f.nonce + 1 }));
+        return;
+      }
+
+      // 4. Project-linked notifications (tickets, stuck, QC, new project, goods-in, measured, sales-signed)
+      const targetProject = findProjectFromNotification(payload);
+      if (targetProject) {
+        if (tab === 'tickets' || tab === 'stuck' || id.startsWith('ticket:') || id.startsWith('stuck:')) {
+          openProject(targetProject, 'issues');
+          return;
+        }
+        if (tab === 'qc' || id.startsWith('await-qc:')) {
+          openProject(targetProject, 'qc');
+          return;
+        }
+        openProject(targetProject);
+        return;
+      }
+
+      // 5. Fallback to tab navigation
+      if (tab) {
         setActiveTab(tab as ManagerTab);
       }
     };
@@ -1157,7 +1250,7 @@ export const App: React.FC = () => {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
     return () => window.removeEventListener(NOTIFICATION_OPEN_TAB_EVENT, open);
-  }, [currentUser]);
+  }, [currentUser, openProject, setActiveTab]);
 
 
   // کلیک روی لوگو: هر نقش به صفحه‌ی اصلی خودش برمی‌گردد. homeNonce محتوای صفحه را از نو می‌سازد
