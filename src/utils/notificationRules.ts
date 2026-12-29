@@ -41,8 +41,11 @@ const MANAGER_ROLES = new Set(['QC_MANAGER', 'SCHEDULING_COORDINATOR']);
 const FIELD_ROLES = new Set(['TECHNICIAN', 'LEAD_TECHNICIAN']);
 
 export function isProjectMine(p: Project, user: Pick<User, 'id' | 'teamId'>): boolean {
-  if ((p.assignedTechnicianIds || []).includes(user.id)) return true;
-  if (p.leadTechnicianId === user.id) return true;
+  const techIds = Array.isArray(p.assignedTechnicianIds) ? p.assignedTechnicianIds.filter(Boolean) : [];
+  const hasExplicitCrew = techIds.length > 0 || Boolean(p.leadTechnicianId);
+  if (hasExplicitCrew) {
+    return techIds.includes(user.id) || p.leadTechnicianId === user.id;
+  }
   return Boolean(
     user.teamId && p.assignedTeamId && p.assignedTeamId.toUpperCase() === String(user.teamId).toUpperCase(),
   );

@@ -113,18 +113,21 @@ export const TechnicianDashboard: React.FC<Props> = ({
   // پروژه‌های لغوشده یا برگشت‌خورده به رزرو فروش نباید در برنامه‌ی نصب سرپرست‌ها و تکنسین‌ها بمانند
   const activeProjects = projects.filter((p) => p.status !== 'CANCELLED');
 
-  // Helper to check if a project belongs to current user
+  // Helper to check if a project belongs to current user:
+  // وقتی نفرات مشخص (assignedTechnicianIds یا leadTechnicianId) روی پروژه تعیین شده باشند،
+  // فقط همان نفرات پروژه را می‌بینند؛ تطابق کلی اکیپ فقط وقتی استفاده می‌شود که نفر مشخصی انتخاب نشده باشد.
   const isProjectAssignedToMe = (p: Project) => {
-    const techIds = p.assignedTechnicianIds || [];
-    const isDirectTech = techIds.includes(currentUser.id);
-    const isLead = p.leadTechnicianId === currentUser.id;
-    const isTeamMatch = Boolean(
+    const techIds = Array.isArray(p.assignedTechnicianIds) ? p.assignedTechnicianIds.filter(Boolean) : [];
+    const hasExplicitCrew = techIds.length > 0 || Boolean(p.leadTechnicianId);
+    if (hasExplicitCrew) {
+      return techIds.includes(currentUser.id) || p.leadTechnicianId === currentUser.id;
+    }
+    return Boolean(
       currentUser.teamId &&
       p.assignedTeamId &&
       (p.assignedTeamId === currentUser.teamId ||
         p.assignedTeamId.toUpperCase() === currentUser.teamId.toUpperCase())
     );
-    return isDirectTech || isLead || isTeamMatch;
   };
 
   const [visibleDays, setVisibleDays] = useState(() =>
