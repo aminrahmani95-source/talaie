@@ -2055,9 +2055,13 @@ export const App: React.FC = () => {
     const isStaleForgotEnd = !isForgotStartFlow && Boolean(getStaleOpenDateKey(latestProject, todayKey));
 
     const existingSessions = latestProject.workSessions || [];
-    const updatedSessions = existingSessions.some((s) => !s.endedAt)
-      ? existingSessions.map((s) => (!s.endedAt ? { ...s, endedAt: nowIso } : s))
-      : existingSessions;
+    const lastSessionOpen =
+      existingSessions.length > 0 && !existingSessions[existingSessions.length - 1].endedAt;
+    const updatedSessions = lastSessionOpen
+      ? existingSessions.map((s, idx) =>
+          idx === existingSessions.length - 1 ? { ...s, endedAt: nowIso } : s
+        )
+      : undefined;
 
     const isLeadCaller =
       currentUser.role === 'LEAD_TECHNICIAN' ||
@@ -2138,7 +2142,7 @@ export const App: React.FC = () => {
         customerAcceptance,
         completedAt: nowIso,
         updatedAt: nowIso,
-        workSessions: updatedSessions,
+        ...(updatedSessions ? { workSessions: updatedSessions } : {}),
         dailyLogs: nextDailyLogs,
       };
       successMsg = 'گزارش نصب ثبت شد و پروژه به کنترل کیفی (QC) ارسال گردید.';
@@ -2147,7 +2151,7 @@ export const App: React.FC = () => {
         status: 'PAUSED',
         beforePhotos: payload.beforePhotos,
         afterPhotos: payload.afterPhotos,
-        workSessions: updatedSessions,
+        ...(updatedSessions ? { workSessions: updatedSessions } : {}),
         dailyLogs: nextDailyLogs,
         updatedAt: nowIso,
       };
@@ -2180,7 +2184,7 @@ export const App: React.FC = () => {
         status: 'STUCK',
         beforePhotos: payload.beforePhotos,
         afterPhotos: payload.afterPhotos,
-        workSessions: updatedSessions,
+        ...(updatedSessions ? { workSessions: updatedSessions } : {}),
         dailyLogs: nextDailyLogs,
         stuckIncidents: [...currentIncidents, newIncident],
         updatedAt: nowIso,
