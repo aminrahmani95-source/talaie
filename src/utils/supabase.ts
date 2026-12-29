@@ -1123,7 +1123,11 @@ export const SupabaseSyncService = {
     if (patch.coordinatorId !== undefined) row.coordinator_id = patch.coordinatorId || null;
     if (patch.managementMode !== undefined) row.management_mode = patch.managementMode;
     if (patch.active !== undefined) row.active = patch.active;
-    const { error } = await client.from('installation_teams').update(row).eq('id', teamId);
+    const { data: updatedRows, error } = await client
+      .from('installation_teams')
+      .update(row)
+      .eq('id', teamId)
+      .select('id');
     if (error) {
       if (/management_mode/.test(`${error.message}`)) {
         throw new Error('برای این کار، اول فایل 029_team_shared_management.sql باید در Supabase اجرا شود.');
@@ -1133,6 +1137,9 @@ export const SupabaseSyncService = {
       }
       throw new Error(error.message);
     }
+    if (!updatedRows || updatedRows.length === 0) {
+      throw new Error('تغییر تنظیمات اکیپ روی سرور اعمال نشد (دسترسی کافی نیست یا اکیپ یافت نشد).');
+    }
   },
 
   async updateTeamCapacity(teamId: string, dailyCapacityHours: number | null): Promise<void> {
@@ -1140,18 +1147,25 @@ export const SupabaseSyncService = {
     if (!client) {
       throw new Error('عدم دسترسی به کلاینت Supabase.');
     }
+    if (!isValidUUID(teamId)) {
+      throw new PermanentError('شناسه اکیپ معتبر نیست.');
+    }
 
-    const { error } = await client
+    const { data: updatedRows, error } = await client
       .from('installation_teams')
       .update({
         daily_capacity_hours: dailyCapacityHours !== null && dailyCapacityHours > 0 ? dailyCapacityHours : null,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', teamId);
+      .eq('id', teamId)
+      .select('id');
 
     if (error) {
       console.warn('Failed to update team capacity:', error);
       throw error;
+    }
+    if (!updatedRows || updatedRows.length === 0) {
+      throw new PermanentError('تغییر ظرفیت اکیپ روی سرور ثبت نشد (دسترسی کافی نیست یا اکیپ یافت نشد).');
     }
   },
 
@@ -1850,18 +1864,22 @@ export const SupabaseSyncService = {
     }
 
     const updatedData = { ...row.data, ...patch };
-    const { error, status } = await client
+    const { data: updatedRows, error, status } = await client
       .from('tickets')
       .update({
         data: updatedData,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', ticketId);
+      .eq('id', ticketId)
+      .select('id');
 
     if (error) {
       (error as any).status = status;
       console.warn(`Failed to patch ticket ${ticketId}:`, error);
       throw error;
+    }
+    if (!updatedRows || updatedRows.length === 0) {
+      throw new PermanentError('تغییر تیکت روی سرور ثبت نشد (دسترسی کافی ندارید یا تیکت تغییر کرده است).');
     }
   },
 
@@ -3021,12 +3039,19 @@ export const SupabaseSyncService = {
       if (patch.reviewNote !== undefined) {
         payload.review_note = patch.reviewNote;
       }
-      const { error } = await client
+      const { data: updatedRows, error } = await client
         .from('leave_requests')
         .update(payload)
-        .eq('id', id);
+        .eq('id', id)
+        .select('id');
       if (error) {
         return { ok: false, error: error.message || 'خطا در به‌روزرسانی وضعیت مرخصی.' };
+      }
+      if (!updatedRows || updatedRows.length === 0) {
+        return {
+          ok: false,
+          error: 'این درخواست قبلاً توسط مدیریت بررسی شده یا دسترسی تغییر آن را ندارید.',
+        };
       }
       return { ok: true };
     } catch (err: any) {

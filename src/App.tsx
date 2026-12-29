@@ -1420,8 +1420,8 @@ export const App: React.FC = () => {
       return false;
     }
 
-    // Client-side role guards: validate before pushing to outbox
-    if (currentUser.role !== 'QC_MANAGER' || qcExIds) {
+    // Client-side role guards: validate before pushing to outbox (including QC_MANAGER so server gates are caught immediately)
+    if (true) {
       if (mutation.type === 'PATCH_PROJECT') {
         const projectId = mutation.payload?.id || mutation.orderingKey.replace('project:', '');
         const currentProject = projectsRef.current.find((p) => p.id === projectId);
@@ -1819,8 +1819,11 @@ export const App: React.FC = () => {
 
   const handleMoveProjectDate = async (projectId: string, newDateKey: string) => {
     if (!currentUser) return;
-    const patch = {
+    const current = projectsRef.current.find((p) => p.id === projectId);
+    const patch: Partial<Project> = {
       scheduledDate: newDateKey,
+      ...(current?.endDate && current.endDate < newDateKey ? { endDate: newDateKey } : {}),
+      ...(current?.scheduledDays?.length ? { scheduledDays: null } : {}),
       updatedAt: new Date().toISOString(),
     };
 
@@ -2355,8 +2358,13 @@ export const App: React.FC = () => {
 
     const isPassed = inspection.status === 'PASSED' || Boolean(inspection.isReady);
 
+    const effectiveStart = newScheduledDate || current?.scheduledDate;
     const patch: Partial<Project> = {
-      scheduledDate: newScheduledDate || current?.scheduledDate,
+      scheduledDate: effectiveStart,
+      ...(newScheduledDate && current?.endDate && current.endDate < newScheduledDate
+        ? { endDate: newScheduledDate }
+        : {}),
+      ...(newScheduledDate && current?.scheduledDays?.length ? { scheduledDays: null } : {}),
       siteReadiness: inspection,
       updatedAt: new Date().toISOString(),
     };
@@ -3827,7 +3835,7 @@ export const App: React.FC = () => {
                     onManageProject={(p) => openProject(p)}
                     onMoveProjectDate={isCeo || isWarehouse ? undefined : handleMoveProjectDate}
                     onViewProposal={(p) => setProposalModalProject(p)}
-                    onOpenPreInspection={isWarehouse ? undefined : (p) => setPreInspectionProject(p)}
+                    onOpenPreInspection={isCeo || isWarehouse ? undefined : (p) => setPreInspectionProject(p)}
                     onProposeScheduleChange={isCeo || isCoordinator || isWarehouse ? undefined : handleProposeScheduleChange}
                     onReviewScheduleChange={isCeo || isCoordinator || isWarehouse ? undefined : handleReviewScheduleChange}
                     onReturnToBooking={isQcManager || isCoordinator ? handleReturnToBooking : undefined}

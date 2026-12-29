@@ -69,10 +69,11 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
         .map((p) => {
           const detail = buildProjectDetail(p, { tickets, materialRequests, users, audience: 'SALES' });
           const share = (p.salesShares || []).find((s) => s.userId === currentUser.id);
+          const isOwned = isProjectForSalesRep(p, currentUser, bookingProjectIds);
           const hasReferredTicket = salesReferredProjectIds.has(p.id);
           const done = p.status === 'COMPLETED' && p.qcStatus === 'APPROVED';
           const attention = detail.openItems.filter((o) => o.tone === 'bad' || o.tone === 'warn').length;
-          return { p, detail, share, hasReferredTicket, done, attention };
+          return { p, detail, share, isOwned, hasReferredTicket, done, attention };
         })
         .sort((a, b) => b.attention - a.attention || (b.p.updatedAt || '').localeCompare(a.p.updatedAt || '')),
     [projects, tickets, materialRequests, users, currentUser, bookingProjectIds, salesReferredProjectIds]
@@ -85,11 +86,12 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
     if (!s) return true;
     return [x.p.code, x.p.title, x.p.customerName, x.p.address].some((v) => (v || '').includes(s));
   });
-  const opened = mine.find((x) => x.p.id === openId)?.p;
-  // کارهای دولتی/اداری که نصبشان تمام شده و امضای کارفرما را باید کارشناس فروش بگیرد
-  const awaitingSignoff = mine.filter((x) => isAwaitingSalesSignoff(x.p)).map((x) => x.p);
+  const openedEntry = mine.find((x) => x.p.id === openId);
+  const opened = openedEntry?.p;
+  // کارهای دولتی/اداری که نصبشان تمام شده و امضای کارفرما را باید کارشناس فروش مالک پروژه بگیرد
+  const awaitingSignoff = mine.filter((x) => x.isOwned && isAwaitingSalesSignoff(x.p)).map((x) => x.p);
   const signoffProject = awaitingSignoff.find((p) => p.id === signoffId);
-  const feedbackProject = mine.find((x) => x.p.id === feedbackId)?.p;
+  const feedbackProject = mine.find((x) => x.isOwned && x.p.id === feedbackId)?.p;
 
   return (
     <div className="space-y-3">
@@ -267,7 +269,7 @@ export const MySalesProjects: React.FC<Props> = ({ currentUser, projects, ticket
           currentUserName={getDisplayName(currentUser.name)}
           showTicketsAndLetters
           onReportFeedback={
-            onSalesFeedback
+            onSalesFeedback && openedEntry?.isOwned
               ? () => {
                   setFeedbackId(opened.id);
                   setOpenId(null);

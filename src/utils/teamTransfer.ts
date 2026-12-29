@@ -251,6 +251,9 @@ export function createTeamTransferPayload(params: CreateTeamTransferParams): {
 
   if (newScheduledDate) {
     patch.scheduledDate = newScheduledDate;
+    if (newEndDate === undefined && project.endDate && project.endDate < newScheduledDate) {
+      patch.endDate = newScheduledDate;
+    }
   }
   if (newEndDate !== undefined) {
     patch.endDate = newEndDate || undefined;

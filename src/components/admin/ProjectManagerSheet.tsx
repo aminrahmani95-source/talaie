@@ -1091,7 +1091,7 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
                     qcStatus: 'APPROVED',
                     completedAt: project.completedAt || nowIso,
                     qcReviewedAt: nowIso,
-                    qcReviewedBy: currentUser.id,
+                    qcReviewedBy: currentUser.name,
                     ...(project.workSessions && project.workSessions.length > 0
                       ? { workSessions: closedSessions }
                       : {}),

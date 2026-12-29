@@ -312,6 +312,12 @@ export function createQCInspectionPayload(params: CreateQCInspectionParams): {
     };
     if (reworkScheduledDate) {
       patch.scheduledDate = reworkScheduledDate;
+      if (project.endDate && project.endDate < reworkScheduledDate) {
+        patch.endDate = reworkScheduledDate;
+      }
+      if (project.scheduledDays?.length) {
+        patch.scheduledDays = null;
+      }
     }
   }
 

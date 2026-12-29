@@ -191,10 +191,18 @@ async function pushPending(): Promise<void> {
   }
 
   for (const id of pending.deletes) {
-    const { error } = await client.from(TABLE).delete().eq('id', id);
+    const { data: deletedRows, error } = await client.from(TABLE).delete().eq('id', id).select('id');
     if (error) {
       firstError = firstError || error;
       continue;
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      // Check whether the row is genuinely gone vs blocked by RLS
+      const { data: stillThere } = await client.from(TABLE).select('id').eq('id', id).maybeSingle();
+      if (stillThere) {
+        firstError = firstError || new Error('حذف رزرو روی سرور مجاز نبود.');
+        continue;
+      }
     }
     doneDeletes.add(id);
   }

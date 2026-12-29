@@ -202,7 +202,7 @@ export function getMaterialRequestSummary(request: MaterialRequest) {
  */
 export function canCreateMaterialRequest(user: User, project?: Project | null): boolean {
   if (!user || !user.active) return false;
-  if (user.role === 'QC_MANAGER' || user.role === 'SCHEDULING_COORDINATOR') {
+  if (user.role === 'QC_MANAGER') {
     return true;
   }
   if (user.role === 'LEAD_TECHNICIAN' || user.role === 'TECHNICIAN') {
@@ -230,11 +230,7 @@ export function isMaterialRequestDelivered(r: Pick<MaterialRequest, 'status'>): 
 
 export function canManageMaterialProcurement(user: User): boolean {
   if (!user || !user.active) return false;
-  return (
-    user.role === 'QC_MANAGER' ||
-    user.role === 'SCHEDULING_COORDINATOR' ||
-    user.role === 'WAREHOUSE'
-  );
+  return user.role === 'QC_MANAGER' || user.role === 'WAREHOUSE';
 }
 
 export interface ConfirmReceiptOptions {
@@ -533,10 +529,14 @@ export function createConfirmReceiptPayload(
   };
   const summary = getMaterialRequestSummary(tempRequest);
 
-  // اگر تمام اقلام ارسال‌شده تایید دریافت شدند و همه اقلام کامل شدند
-  const newStatus: MaterialRequestStatus = summary.isAllReceived
-    ? 'DELIVERED_CONFIRMED'
-    : request.status;
+  // اگر تمام اقلام ارسال‌شده کامل شدند و همه‌ی محموله‌ها سر کارگاه تایید دریافت شدند
+  const allDispatchesConfirmed =
+    updatedDispatches.length > 0 &&
+    updatedDispatches.every((d) => d.receivedAtSiteConfirmed === true);
+  const newStatus: MaterialRequestStatus =
+    summary.isAllReceived && allDispatchesConfirmed
+      ? 'DELIVERED_CONFIRMED'
+      : request.status;
 
   const actionNote = options?.isManagementOverride
     ? `تایید دریافت محموله پیک «${targetDispatch.courierInfo}» سر کارگاه توسط مدیریت (${userName}) با ثبت مجوز مدیر: ${options.overrideReason?.trim()}`
@@ -578,8 +578,8 @@ export function cancelMaterialRequestPayload(
     throw new Error('فقط ثبت‌کننده درخواست یا مدیر مجاز به لغو درخواست متریال هستند.');
   }
 
-  if (request.status === 'DELIVERED_CONFIRMED') {
-    throw new Error('درخواست‌هایی که تحویل قطعی شده‌اند قابل لغو نیستند.');
+  if (request.status === 'DELIVERED_CONFIRMED' || (!isManager && request.status === 'DISPATCHED')) {
+    throw new Error('امکان لغو درخواست ارسال‌شده یا تحویل‌شده وجود ندارد.');
   }
 
   if (request.status === 'CANCELLED') {

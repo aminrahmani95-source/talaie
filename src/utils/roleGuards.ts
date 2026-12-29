@@ -286,6 +286,15 @@ export function validateProjectPatchRoleGuards(
     throw new PermanentError('دسترسی غیرمجاز: امکان تغییر یا انتساب دستی پرچم سوابق تاریخی وجود ندارد.');
   }
 
+  // تطابق با validate_schedule_capacity در سرور: تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد
+  if (patch.scheduledDate !== undefined || patch.endDate !== undefined) {
+    const effStart = String(patch.scheduledDate ?? project.scheduledDate ?? '').trim();
+    const effEnd = String(patch.endDate !== undefined ? (patch.endDate ?? '') : (project.endDate ?? '')).trim();
+    if (effStart && effEnd && effEnd < effStart) {
+      throw new PermanentError('خطای زمان‌بندی: تاریخ پایان پروژه نمی‌تواند قبل از تاریخ شروع باشد.');
+    }
+  }
+
   // 0. بررسی گیت تحویل رسمی واحد فنی (اعزام اکیپ و شروع کار در کارگاه منوط به تایید ورود کالا به انبار است)
   // استثناء: برگرداندن پروژه‌ی تمام‌شده/متوقف/نیمه‌کاره به «در حال نصب» توسط مدیر QC یا هماهنگ‌کننده
   // (مثل «یک مرحله به عقب» یا «رد QC») نباید به‌خاطر گیت اولیه انبار مسدود شود.

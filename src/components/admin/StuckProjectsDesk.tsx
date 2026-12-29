@@ -187,7 +187,13 @@ export const StuckProjectsDesk: React.FC<Props> = ({
       status: targetStatus,
       stuckIncident: resolvedIncident,
       stuckIncidents: updatedIncidents,
-      ...(newScheduledDate ? { scheduledDate: newScheduledDate } : {}),
+      ...(newScheduledDate
+        ? {
+            scheduledDate: newScheduledDate,
+            ...(project.endDate && project.endDate < newScheduledDate ? { endDate: newScheduledDate } : {}),
+            ...(project.scheduledDays?.length ? { scheduledDays: null } : {}),
+          }
+        : {}),
     };
 
     setIsResolving(true);

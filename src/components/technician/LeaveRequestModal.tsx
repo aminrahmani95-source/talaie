@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   X,
   CalendarOff,
@@ -52,11 +52,11 @@ export const LeaveRequestModal: React.FC<Props> = ({
 }) => {
   useEscapeKey(onClose, isOpen);
 
-  const todayKey = useMemo(() => localDateKey(new Date()), []);
+  const todayKey = useMemo(() => localDateKey(new Date()), [isOpen]);
   const minNoticeDays = getLeaveMinNoticeDays(settings);
 
-  // Upcoming 60 days in Shamsi
-  const upcomingDays = useMemo(() => getUpcomingDays(60), []);
+  // Upcoming 60 days in Shamsi (recomputed whenever modal opens so midnight never causes stale dates)
+  const upcomingDays = useMemo(() => getUpcomingDays(60), [todayKey]);
   const defaultStart = useMemo(() => {
     const idx = Math.min(minNoticeDays, upcomingDays.length - 1);
     return upcomingDays[idx]?.dateKey || todayKey;
@@ -70,6 +70,14 @@ export const LeaveRequestModal: React.FC<Props> = ({
   const [submitting, setSubmitting] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Reset date defaults whenever modal opens or minNoticeDays loads from server
+  useEffect(() => {
+    if (!isOpen) return;
+    setStartDate(defaultStart);
+    setEndDate(defaultStart);
+    setSubmitError(null);
+  }, [isOpen, defaultStart]);
 
   const ownRequests = useMemo(
     () =>
@@ -104,7 +112,15 @@ export const LeaveRequestModal: React.FC<Props> = ({
     [currentUser.id, leaveType, startDate, endDate, reason, ownRequests, settings, todayKey]
   );
 
-  // When quota is exhausted and user is on REGULAR, auto-switch to EMERGENCY for convenience
+  // Auto-switch leaveType when monthly quota state flips (exhausted -> EMERGENCY, available -> REGULAR)
+  useEffect(() => {
+    if (quota.isQuotaExhausted && leaveType === 'REGULAR') {
+      setLeaveType('EMERGENCY');
+    } else if (!quota.isQuotaExhausted && leaveType !== 'REGULAR') {
+      setLeaveType('REGULAR');
+    }
+  }, [quota.isQuotaExhausted, leaveType]);
+
   const handleStartDateChange = (nextStart: string) => {
     setStartDate(nextStart);
     if (endDate < nextStart) {
