@@ -241,16 +241,25 @@ function isFatalAuthSessionError(err: any): boolean {
   const msg = String(err?.message || err?.error_description || '').toLowerCase();
   const code = String(err?.code || '').toLowerCase();
   if (name === 'AuthSessionMissingError') return true;
-  if (status === 400 || status === 401 || status === 403) return true;
-  return (
+  if (
     code === 'refresh_token_not_found' ||
     code === 'invalid_grant' ||
+    code === 'session_not_found' ||
+    code === 'user_banned' ||
     msg.includes('invalid refresh token') ||
     msg.includes('refresh token not found') ||
     msg.includes('refresh token already used') ||
     msg.includes('auth session missing') ||
-    msg.includes('invalid_grant')
-  );
+    msg.includes('invalid_grant') ||
+    msg.includes('session_not_found')
+  ) {
+    return true;
+  }
+  // Only treat HTTP 400/401 as fatal when it is actually a GoTrue AuthApiError (not a proxy/VPN 403)
+  if ((status === 400 || status === 401) && (name === 'AuthApiError' || msg.includes('token') || msg.includes('jwt') || msg.includes('session'))) {
+    return true;
+  }
+  return false;
 }
 
 function clearStoredAuthTokens(): void {
@@ -286,7 +295,7 @@ const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 let currentConnectionStatus: RealtimeConnectionStatus = 'DISCONNECTED';
 const channelStatuses = new Map<string, RealtimeConnectionStatus>();
 const statusListeners = new Set<(status: RealtimeConnectionStatus) => void>();
-let inFlightRefresh: Promise<boolean> | null = null;
+let inFlightRefreshDetailed: Promise<{ ok: boolean; session: any | null; error: any | null }> | null = null;
 
 function normalizeRole(role: string): User['role'] {
   return (role === 'SALES' ? 'SALES_REP' : role) as User['role'];
@@ -441,22 +450,32 @@ export const SupabaseSyncService = {
     return isAuthOrJwtError(err);
   },
 
-  /** Single-flight deduplicated session refresh so concurrent queues never race GoTrue refresh-token rotation */
-  async refreshSessionSafe(): Promise<boolean> {
+  /** Single-flight deduplicated refresh returning full session/error detail so callers never race GoTrue refresh-token rotation */
+  async refreshSessionDetailed(): Promise<{ ok: boolean; session: any | null; error: any | null }> {
     const client = this.getClient();
-    if (!client) return false;
-    if (inFlightRefresh) return inFlightRefresh;
-    inFlightRefresh = (async () => {
+    if (!client) return { ok: false, session: null, error: null };
+    if (inFlightRefreshDetailed) return inFlightRefreshDetailed;
+    inFlightRefreshDetailed = (async () => {
       try {
         const { data, error } = await client.auth.refreshSession();
-        return !error && Boolean(data?.session?.access_token);
-      } catch {
-        return false;
+        return {
+          ok: !error && Boolean(data?.session?.access_token),
+          session: data?.session || null,
+          error: error || null,
+        };
+      } catch (err) {
+        return { ok: false, session: null, error: err };
       } finally {
-        inFlightRefresh = null;
+        inFlightRefreshDetailed = null;
       }
     })();
-    return inFlightRefresh;
+    return inFlightRefreshDetailed;
+  },
+
+  /** Single-flight deduplicated session refresh so concurrent queues never race GoTrue refresh-token rotation */
+  async refreshSessionSafe(): Promise<boolean> {
+    const res = await this.refreshSessionDetailed();
+    return res.ok;
   },
 
   /** Refreshes the JWT proactively if it is expired or expires within 60 seconds (critical for waking mobile PWAs) */
@@ -593,16 +612,16 @@ export const SupabaseSyncService = {
       if (session?.access_token) {
         const expiresAtMs = (session.expires_at || 0) * 1000;
         if (expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000) {
-          const { data: refData, error: refErr } = await client.auth.refreshSession();
-          if (refErr) return isFatalAuthSessionError(refErr) ? 'EXPIRED' : 'OFFLINE';
-          return refData?.session?.access_token ? 'VALID' : 'EXPIRED';
+          const ref = await this.refreshSessionDetailed();
+          if (ref.error) return isFatalAuthSessionError(ref.error) ? 'EXPIRED' : 'OFFLINE';
+          return ref.ok ? 'VALID' : 'EXPIRED';
         }
         return 'VALID';
       }
-      // No active session in memory — try refreshing once before declaring expired
-      const { data: refData, error: refErr } = await client.auth.refreshSession();
-      if (refErr) return isFatalAuthSessionError(refErr) ? 'EXPIRED' : 'OFFLINE';
-      return refData?.session?.access_token ? 'VALID' : 'EXPIRED';
+      // No active session in memory — try single-flight refresh once before declaring expired
+      const ref = await this.refreshSessionDetailed();
+      if (ref.error) return isFatalAuthSessionError(ref.error) ? 'EXPIRED' : 'OFFLINE';
+      return ref.ok ? 'VALID' : 'EXPIRED';
     } catch (err) {
       return isFatalAuthSessionError(err) ? 'EXPIRED' : 'OFFLINE';
     }
@@ -633,14 +652,14 @@ export const SupabaseSyncService = {
       let { data: { session }, error: sessionError } = await client.auth.getSession();
 
       // If mobile reload returned no session while a stored token exists and we're online,
-      // actively try refreshing once to distinguish a transient hiccup from a dead/revoked token.
+      // actively try single-flight refreshing once to distinguish a transient hiccup from a dead/revoked token.
       if ((sessionError || !session?.user) && !isFatalAuthSessionError(sessionError) && hasStoredAuthSession() && !isOffline) {
-        const { data: refData, error: refErr } = await client.auth.refreshSession();
-        if (!refErr && refData?.session?.user) {
-          session = refData.session;
+        const ref = await this.refreshSessionDetailed();
+        if (!ref.error && ref.session?.user) {
+          session = ref.session;
           sessionError = null;
-        } else if (refErr) {
-          sessionError = refErr;
+        } else if (ref.error) {
+          sessionError = ref.error;
         }
       }
 
@@ -675,6 +694,12 @@ export const SupabaseSyncService = {
           const refreshed = await this.refreshSessionSafe();
           if (refreshed) {
             profile = await this.fetchProfileById(session.user.id);
+          } else {
+            // Transient network failure during refresh: do NOT sign out! Preserve cached profile.
+            if (cached && cached.id === session.user.id && cached.active) {
+              return cached;
+            }
+            return null;
           }
         }
         if (!profile) {
@@ -724,6 +749,12 @@ export const SupabaseSyncService = {
               const refreshed = await this.refreshSessionSafe();
               if (refreshed) {
                 profile = await this.fetchProfileById(session.user.id);
+              } else {
+                const cached = getCachedProfile();
+                if (cached && cached.id === session.user.id && cached.active) {
+                  callback(cached);
+                }
+                return;
               }
             }
             if (!profile) {
@@ -2200,7 +2231,7 @@ export const SupabaseSyncService = {
     }
     if (!uid) return;
 
-    await this.ensureFreshSession();
+    let sessionHealthy = await this.ensureFreshSession();
 
     await Outbox.processQueue({
       currentUserId: uid,
@@ -2256,10 +2287,12 @@ export const SupabaseSyncService = {
           throw err;
         }
       },
-      refreshSession: () => this.refreshSessionSafe(),
-      hasSession: () => {
-        return !!getCachedProfile();
+      refreshSession: async () => {
+        const ok = await this.refreshSessionSafe();
+        sessionHealthy = ok;
+        return ok;
       },
+      hasSession: () => sessionHealthy,
     });
   },
 
@@ -2556,19 +2589,10 @@ export const SupabaseSyncService = {
         return data.signedUrl;
       }
 
-      // Fallback: try public URL if createSignedUrl failed
-      const { data: pubData } = client.storage
-        .from('talaie-photos')
-        .getPublicUrl(cleanPath);
-
-      if (pubData?.publicUrl) {
-        signedUrlCache.set(trimmed, {
-          url: pubData.publicUrl,
-          expiresAt: Date.now() + 3500 * 1000,
-        });
-        return pubData.publicUrl;
+      // Bucket `talaie-photos` is private; never cache a dead `/public/` URL fallback on transient failures.
+      if (error) {
+        console.warn('createSignedUrl failed for private photo:', error.message);
       }
-
       return '';
     } catch {
       return '';

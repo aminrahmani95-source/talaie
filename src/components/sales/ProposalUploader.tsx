@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, FileImage } from 'lucide-react';
 import type { ProposalImage } from '../../types';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import { getTodayPersianString, toPersianDigits } from '../../utils/jalali';
 import { CloudImage } from '../common/CloudImage';
 import { PhotoSourceButtons } from '../ui/PhotoSourceButtons';
@@ -23,23 +23,27 @@ export const ProposalUploader: React.FC<Props> = ({ images, onChange, required, 
     if (!files || files.length === 0) return;
     setBusy(true);
     setFailMsg('');
-    const added: ProposalImage[] = [];
-    for (let i = 0; i < files.length; i++) {
-      try {
-        const url = await compressImageFile(files[i], 1600, 1600, 0.82);
-        added.push({
-          id: `prop-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-          title: `پروپوزال ${toPersianDigits(images.length + added.length + 1)}`,
-          url,
-          uploadedAt: getTodayPersianString(),
-        });
-      } catch (err) {
-        setFailMsg(err instanceof Error && err.message ? err.message : 'یکی از عکس‌ها آماده نشد.');
+    try {
+      const snapped = await snapshotImageFiles(files);
+      const added: ProposalImage[] = [];
+      for (let i = 0; i < snapped.length; i++) {
+        try {
+          const url = await compressImageFile(snapped[i], 1600, 1600, 0.82);
+          added.push({
+            id: `prop-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+            title: `پروپوزال ${toPersianDigits(images.length + added.length + 1)}`,
+            url,
+            uploadedAt: getTodayPersianString(),
+          });
+        } catch (err) {
+          setFailMsg(err instanceof Error && err.message ? err.message : 'یکی از عکس‌ها آماده نشد.');
+        }
       }
+      if (added.length) onChange([...images, ...added]);
+    } finally {
+      setBusy(false);
+      e.target.value = '';
     }
-    if (added.length) onChange([...images, ...added]);
-    setBusy(false);
-    e.target.value = '';
   };
 
   return (

@@ -41,7 +41,7 @@ import { buildProjectDetail } from '../../utils/projectDetail';
 import { isStuckOpen } from '../../utils/navCounts';
 import { isAwaitingQc } from '../../utils/qcWorkflow';
 import { canUserStartContinuationPhase, getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import { ProjectDetailReport } from '../common/ProjectDetailReport';
 import { InstallationReportSection } from '../common/InstallationReportSection';
 import { movePhotoBetweenGroups, PHOTO_GROUP_LABEL } from '../../utils/photoGroups';
@@ -1267,14 +1267,18 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
     setPhotoError(null);
     const added: string[] = [];
     let failed = 0;
-    for (const file of Array.from(files).slice(0, 20)) {
-      try {
-        added.push(await compressImageFile(file, 1280, 1280, 0.75));
-      } catch {
-        failed += 1;
+    try {
+      const snapped = await snapshotImageFiles(Array.from(files).slice(0, 20));
+      for (const file of snapped) {
+        try {
+          added.push(await compressImageFile(file, 1280, 1280, 0.75));
+        } catch {
+          failed += 1;
+        }
       }
+    } finally {
+      setAddingTo(null);
     }
-    setAddingTo(null);
     if (failed > 0) setPhotoError(`${toPersianDigits(failed)} عکس خوانده نشد (فرمت ناشناخته). بقیه اضافه شد.`);
     if (added.length === 0) return;
     const list = (project[field] as string[] | undefined) || [];

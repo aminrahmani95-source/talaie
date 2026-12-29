@@ -42,6 +42,9 @@ export function captureArrayBaseline(project: Item | undefined, patch: Item | un
   return Object.keys(baseline).length > 0 ? baseline : undefined;
 }
 
+/** Immutable server-side append-only lists: once an item exists on server, always keep the server's exact copy so `patch_project` never rejects a stale/stripped client copy */
+const SERVER_IMMUTABLE_FIELDS = new Set(['dailyLogs', 'stuckIncidents']);
+
 /** the patch with items that other devices added meanwhile put back into its lists */
 export function rebasePatchArrays(patch: Item, baseline: ArrayBaseline | undefined, serverData: Item | undefined): Item {
   if (!baseline || !serverData || !patch) return patch;
@@ -60,15 +63,30 @@ export function rebasePatchArrays(patch: Item, baseline: ArrayBaseline | undefin
       const k = keyFn(item);
       return Boolean(k) && !known.has(k as string);
     });
-    if (addedElsewhere.length === 0) continue;
-    // Keep the server's order and add this device's new items after it. The server only
-    // accepts lists that keep their existing items in place (e.g. work sessions, daily logs);
-    // putting the other device's item after ours made it reject the whole change.
+    const isImmutable = SERVER_IMMUTABLE_FIELDS.has(field);
+    // Also rebase immutable lists or workSessions when an existing server item differs from a stale client copy
     const patchedByKey = new Map<string, Item>();
     for (const item of patched) {
       const k = keyFn(item);
       if (k) patchedByKey.set(k, item);
     }
+    const hasServerItemDiff =
+      (isImmutable || field === 'workSessions') &&
+      server.some((item: Item) => {
+        const k = keyFn(item);
+        if (!k || !patchedByKey.has(k)) return false;
+        const pItem = patchedByKey.get(k)!;
+        if (field === 'workSessions') {
+          // Only preserve server's closed session if server already closed it while client has stale open copy
+          return Boolean(item.endedAt) && !pItem.endedAt;
+        }
+        return JSON.stringify(item) !== JSON.stringify(pItem);
+      });
+
+    if (addedElsewhere.length === 0 && !hasServerItemDiff) continue;
+    // Keep the server's order and add this device's new items after it. The server only
+    // accepts lists that keep their existing items in place (e.g. work sessions, daily logs);
+    // putting the other device's item after ours made it reject the whole change.
     const baseSet = new Set<string>(baseIds);
     const merged: Item[] = [];
     const used = new Set<string>();
@@ -76,7 +94,15 @@ export function rebasePatchArrays(patch: Item, baseline: ArrayBaseline | undefin
       const k = keyFn(item);
       if (!k) continue;
       if (patchedByKey.has(k)) {
-        merged.push(patchedByKey.get(k)!);
+        const pItem = patchedByKey.get(k)!;
+        if (isImmutable) {
+          // Server copy is canonical (e.g. already has uploaded photo URLs or supervisorConfirmed)
+          merged.push(item);
+        } else if (field === 'workSessions' && item.endedAt && !pItem.endedAt) {
+          merged.push(item);
+        } else {
+          merged.push(pItem);
+        }
         used.add(k);
       } else if (!baseSet.has(k)) {
         merged.push(item); // added on another device meanwhile

@@ -142,37 +142,32 @@ async function compressImageFileInner(
 
   let img: HTMLImageElement | null = null;
 
-  const isHeic = await looksLikeHeic(source, file.name);
-  if (!isHeic) {
-    try {
-      img = await loadImage(await readAsDataURL(source));
-    } catch {
-      img = null;
-    }
+  // Try native browser decoding FIRST (even for HEIC — iOS Safari decodes HEIC natively without downloading 3.2MB WASM)
+  try {
+    img = await loadImage(await readAsDataURL(source));
+  } catch {
+    img = null;
   }
 
-  // Not decodable as-is (HEIC on Chrome/Android, or an unknown camera format): try converting.
+  // Not decodable natively (HEIC on Chrome/Android, or an unknown camera format): convert via heic-to WASM.
   if (!img) {
-    try {
-      source = await heicToJpegBlob(source);
-      img = await loadImage(await readAsDataURL(source));
-    } catch {
-      // Safari can show HEIC natively; use it when the converter is unavailable.
-      if (isHeic) {
-        try {
-          img = await loadImage(await readAsDataURL(source));
-        } catch {
-          img = null;
-        }
+    const isHeic = await looksLikeHeic(source, file.name);
+    if (isHeic || !WEB_SAFE_TYPES.has((file.type || '').toLowerCase())) {
+      try {
+        source = await heicToJpegBlob(source);
+        img = await loadImage(await readAsDataURL(source));
+      } catch {
+        img = null;
       }
     }
   }
 
-  if (!img) {
-    // Never upload something that cannot be shown: QC would only see "تصویر در دسترس نیست".
+  if (!img || !img.width || !img.height) {
+    // Never upload unreadable or oversized raw files (> 2.5MB) that would OOM or fail on 3G
     try {
-      const raw = await readAsDataURL(source);
-      if (WEB_SAFE_TYPES.has((file.type || '').toLowerCase())) return raw;
+      if (WEB_SAFE_TYPES.has((file.type || '').toLowerCase()) && source.size <= 2_500_000) {
+        return await readAsDataURL(source);
+      }
     } catch {}
     throw new ImageFormatError(
       'این عکس با فرمتی ذخیره شده که قابل خواندن نیست. لطفاً با دکمه «دوربین» عکس بگیرید یا عکس دیگری انتخاب کنید.'
@@ -191,19 +186,31 @@ async function compressImageFileInner(
   }
 
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = Math.max(1, width);
+  canvas.height = Math.max(1, height);
   const ctx = canvas.getContext('2d');
   if (!ctx) {
+    canvas.width = 0;
+    canvas.height = 0;
     return readAsDataURL(source);
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, width, height);
-  const firstPass = canvas.toDataURL('image/jpeg', quality);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  let output = canvas.toDataURL('image/jpeg', quality);
   // Keep mobile field uploads light (~<=180KB binary) so slow 3G/VPN connections don't drop mid-upload
-  if (firstPass.length > 245000 && quality > 0.58) {
-    return canvas.toDataURL('image/jpeg', 0.58);
+  if (output.length > 245000 && quality > 0.58) {
+    output = canvas.toDataURL('image/jpeg', 0.58);
   }
-  return firstPass;
+  // Release GPU/canvas backing store immediately (important on iOS Safari multi-photo uploads)
+  canvas.width = 0;
+  canvas.height = 0;
+
+  // Reject empty canvas output ("data:,") caused by iOS Safari canvas memory exhaustion
+  if (!output || output === 'data:,' || output.length < 100) {
+    throw new ImageFormatError(
+      'حافظه‌ی مرورگر برای پردازش این عکس پر شد. لطفاً یک عکس کوچک‌تر انتخاب کنید یا با دکمه‌ی «دوربین» عکس بگیرید.'
+    );
+  }
+  return output;
 }

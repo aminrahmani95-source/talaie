@@ -3,6 +3,7 @@
  * تکنسین‌ها هرگز کد صفحات مدیریتی را دانلود نمی‌کنند؛ هر صفحه فقط هنگام نیاز لود می‌شود.
  */
 import React from 'react';
+import { applyServiceWorkerUpdate, hasWaitingServiceWorkerUpdate } from './registerServiceWorker';
 
 const CHUNK_RELOAD_KEY = 'talaie_chunk_reload_at';
 const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
@@ -12,14 +13,39 @@ function isDynamicImportError(err: unknown): boolean {
   return (
     msg.includes('failed to fetch dynamically imported module') ||
     msg.includes('importing a module script failed') ||
+    msg.includes('unable to preload css') ||
+    msg.includes('load failed') ||
     msg.includes('chunkloaderror') ||
     msg.includes('loading chunk')
   );
 }
 
+function reloadIntoLatestVersion(): void {
+  if (hasWaitingServiceWorkerUpdate()) {
+    applyServiceWorkerUpdate();
+    return;
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (reg?.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          window.setTimeout(() => window.location.reload(), 1200);
+        } else {
+          reg?.update().catch(() => undefined);
+          window.location.reload();
+        }
+      })
+      .catch(() => window.location.reload());
+    return;
+  }
+  window.location.reload();
+}
+
 /**
  * پس از انتشار نسخه جدید، تب‌های بازِ قدیمی ممکن است به فایل JS حذف‌شده اشاره کنند.
- * اگر آنلاین هستیم و اخیراً رفرش نکرده‌ایم، یک بار صفحه را تازه می‌کند تا نسخه جدید لود شود.
+ * اگر آنلاین هستیم و اخیراً رفرش نکرده‌ایم، ابتدا SW منتظر را فعال و سپس صفحه را تازه می‌کند.
  */
 function lazyWithReload<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>
@@ -31,7 +57,7 @@ function lazyWithReload<T extends React.ComponentType<any>>(
           const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
           if (Date.now() - lastReload > CHUNK_RELOAD_COOLDOWN_MS) {
             sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
-            window.location.reload();
+            reloadIntoLatestVersion();
             return new Promise<{ default: T }>(() => {});
           }
         } catch {

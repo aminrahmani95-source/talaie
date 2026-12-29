@@ -53,7 +53,7 @@ import { OfflineBanner } from './components/layout/OfflineBanner';
 import { SplashScreen } from './components/layout/SplashScreen';
 import { ImpersonationBanner } from './components/layout/ImpersonationBanner';
 import { computeNavCounts, isStuckOpen } from './utils/navCounts';
-import { Outbox, OutboxMutation, OfflineQueue, OPERATION_FAILED_EVENT, SERVER_COPY_EVENT, getLastServerWriteAt, isRetryableHold } from './utils/offlineQueue';
+import { Outbox, OutboxMutation, OfflineQueue, OPERATION_FAILED_EVENT, SERVER_COPY_EVENT, getLastServerWriteAt, getLastServerDeleteAt, isRetryableHold } from './utils/offlineQueue';
 import type { ProjectSyncBadgeState } from './components/technician/ProjectCard';
 import {
   validateProjectPatchRoleGuards,
@@ -159,14 +159,19 @@ export { getUserRoleLabel } from './utils/roleLabels';
 /** true when a Supabase server is configured (otherwise the app runs on local sample data) */
 const isServerMode = () => SupabaseSyncService.getClient() !== null;
 
-/** records this device changed on the server after `since` keep their on-screen version */
+/** records this device changed (or deleted) on the server after `since` keep their on-screen version */
 function keepNewerLocal<T extends { id: string }>(fromServer: T[], onScreen: T[], keyPrefix: string, since: number): T[] {
-  const newer = onScreen.filter((r) => getLastServerWriteAt(`${keyPrefix}:${r.id}`) > since);
-  if (newer.length === 0) return fromServer;
+  const withoutDeleted = fromServer.filter((r) => getLastServerDeleteAt(`${keyPrefix}:${r.id}`) <= since);
+  const newer = onScreen.filter(
+    (r) =>
+      getLastServerWriteAt(`${keyPrefix}:${r.id}`) > since &&
+      getLastServerDeleteAt(`${keyPrefix}:${r.id}`) <= since
+  );
+  if (newer.length === 0) return withoutDeleted;
   const byId = new Map(newer.map((r) => [r.id, r]));
-  const result = fromServer.map((r) => byId.get(r.id) ?? r);
+  const result = withoutDeleted.map((r) => byId.get(r.id) ?? r);
   for (const r of newer) {
-    if (!fromServer.some((x) => x.id === r.id)) result.unshift(r);
+    if (!withoutDeleted.some((x) => x.id === r.id)) result.unshift(r);
   }
   return result;
 }
@@ -2433,10 +2438,21 @@ export const App: React.FC = () => {
       current?.stuckIncidents || (current?.stuckIncident ? [current.stuckIncident] : []);
     const updatedIncidents = [...existingIncidents, incidentWithPrevious];
 
+    const nowIso = new Date().toISOString();
+    const existingSessions = current?.workSessions || [];
+    const lastSessionOpen =
+      existingSessions.length > 0 && !existingSessions[existingSessions.length - 1].endedAt;
+    const closedSessions = lastSessionOpen
+      ? existingSessions.map((s, idx) =>
+          idx === existingSessions.length - 1 ? { ...s, endedAt: nowIso } : s
+        )
+      : undefined;
+
     const patch: Partial<Project> = {
       status: 'STUCK',
       stuckIncidents: updatedIncidents,
-      updatedAt: new Date().toISOString(),
+      ...(closedSessions ? { workSessions: closedSessions } : {}),
+      updatedAt: nowIso,
     };
 
     if (handoverPayload) {
@@ -2586,7 +2602,7 @@ export const App: React.FC = () => {
       beforePhotos: Array.from(new Set([...(current.beforePhotos || []), ...photos].filter(Boolean))),
       preInstallPhotosConfirmed: true,
       startedAt: current.startedAt || nowIso,
-      workSessions: updatedSessions,
+      ...(hasOpenSession ? {} : { workSessions: updatedSessions }),
       updatedAt: nowIso,
     };
 

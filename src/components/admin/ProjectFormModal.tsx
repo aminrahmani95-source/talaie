@@ -33,7 +33,7 @@ import {
 } from '../../utils/multiDay';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { ScheduleDaysPicker } from './ScheduleDaysPicker';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import { SupabaseSyncService } from '../../utils/supabase';
 import { CloudImage } from '../common/CloudImage';
 import { ProductCountsInput } from '../sales/ProductCountsInput';
@@ -343,10 +343,11 @@ export const ProjectFormModal: React.FC<Props> = ({
 
   const handleProposalUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files) return;
+    if (!files || files.length === 0) return;
 
-    for (let index = 0; index < files.length; index++) {
-      const file = files[index];
+    const snapped = await snapshotImageFiles(files);
+    for (let index = 0; index < snapped.length; index++) {
+      const file = snapped[index];
       try {
         const compressedUrl = await compressImageFile(file, 1600, 1600, 0.8);
         const newImg: ProposalImage = {

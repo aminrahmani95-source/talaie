@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { getUpcomingDays, toPersianDigits } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import { PhotoSourceButtons } from '../ui/PhotoSourceButtons';
 import { CloudImage } from '../common/CloudImage';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -125,8 +125,9 @@ export const PreInstallationModal: React.FC<Props> = ({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+    const snapped = await snapshotImageFiles(files);
+    for (let i = 0; i < snapped.length; i++) {
+      const file = snapped[i];
       try {
         const compressed = await compressImageFile(file, 1280, 1280, 0.75);
         setPhotos((prev) => [...prev, compressed]);

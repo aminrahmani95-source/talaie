@@ -92,29 +92,66 @@ const SUPERSEDED_STATUS_RANK: Record<string, number> = {
   COMPLETED: 5,
 };
 
+const START_WORK_ONLY_KEYS = new Set([
+  'status',
+  'updatedAt',
+  '_auditReason',
+  'startedAt',
+  'workSessions',
+  'beforePhotos',
+  'preInstallPhotosConfirmed',
+]);
+
 /**
- * Returns true when a queued PATCH_PROJECT only advances `status` (plus metadata like `updatedAt`),
- * and the server is already at or ahead of that step (e.g. stale queued `EN_ROUTE` arriving after
- * the project already reached `IN_PROGRESS` or `COMPLETED`). Such ops are safe idempotent no-ops
- * and should be dropped cleanly instead of failing with a backward-transition server error.
+ * Returns true when a queued PATCH_PROJECT only advances `status` (or initial start-work fields),
+ * and the server has ALREADY moved on from `baselineStatus` to or past that step:
+ *  - Stale `EN_ROUTE` (status-only) arriving when server is already `EN_ROUTE`/`IN_PROGRESS`/`PAUSED`/`COMPLETED`
+ *  - Stale `IN_PROGRESS` (start-work only, no dailyLogs/stuckIncidents/signature) arriving when server is already `PAUSED` or `COMPLETED`
+ *
+ * CRITICAL: Never drops an intentional transition made FROM the server's current state
+ * (e.g. Day-2 `PAUSED → EN_ROUTE` where `baselineStatus === 'PAUSED' && serverStatus === 'PAUSED'`).
  */
 export function isSupersededStatusOnlyPatch(
   patch: Record<string, any> | null | undefined,
-  serverStatus?: string | null
+  serverStatus?: string | null,
+  baselineStatus?: string | null
 ): boolean {
   if (!patch || !serverStatus) return false;
   const patchStatus = patch.status;
   if (typeof patchStatus !== 'string') return false;
-  const meaningfulKeys = Object.keys(patch).filter(
-    (k) => k !== 'status' && k !== 'updatedAt' && k !== '_auditReason'
-  );
-  if (meaningfulKeys.length > 0) return false;
+  // Intentional transition from the server's current state (e.g. Day-2 PAUSED -> EN_ROUTE): never drop!
+  if (baselineStatus && baselineStatus === serverStatus) return false;
 
   const patchRank = SUPERSEDED_STATUS_RANK[patchStatus];
   const serverRank = SUPERSEDED_STATUS_RANK[serverStatus];
   if (!patchRank || !serverRank) return false;
-  if (patchStatus !== 'EN_ROUTE' && patchStatus !== 'IN_PROGRESS') return false;
-  return serverRank >= patchRank;
+
+  const keys = Object.keys(patch);
+  if (patchStatus === 'EN_ROUTE') {
+    const meaningfulKeys = keys.filter(
+      (k) => k !== 'status' && k !== 'updatedAt' && k !== '_auditReason'
+    );
+    if (meaningfulKeys.length > 0) return false;
+    return serverRank >= patchRank;
+  }
+
+  if (patchStatus === 'IN_PROGRESS') {
+    // Pure status-only IN_PROGRESS: drop if server is already IN_PROGRESS or ahead
+    const meaningfulKeys = keys.filter(
+      (k) => k !== 'status' && k !== 'updatedAt' && k !== '_auditReason'
+    );
+    if (meaningfulKeys.length === 0) {
+      return serverRank >= patchRank;
+    }
+    // Start-work patch (with startedAt / workSessions / beforePhotos / preInstallPhotosConfirmed,
+    // no completion or dailyLogs/stuckIncidents): drop only when server already moved STRICTLY PAST IN_PROGRESS (PAUSED or COMPLETED)
+    const isStartWorkOnly = keys.every((k) => START_WORK_ONLY_KEYS.has(k));
+    if (isStartWorkOnly && serverRank > patchRank) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -480,6 +517,10 @@ const lastServerWriteAt = new Map<string, number>();
 export function getLastServerWriteAt(orderingKey: string): number {
   return lastServerWriteAt.get(orderingKey) ?? 0;
 }
+const lastServerDeleteAt = new Map<string, number>();
+export function getLastServerDeleteAt(orderingKey: string): number {
+  return lastServerDeleteAt.get(orderingKey) ?? 0;
+}
 
 /**
  * After a save, the server's copy of the record (photos as stored files, lists as the server
@@ -591,16 +632,30 @@ export function isTransientError(err: any, hasSession: boolean = true): boolean 
 
   const name = String(err?.name || '');
   const code = typeof err?.code === 'string' ? err.code.trim() : '';
-  // Convert status or statusCode (string/number) to number (e.g. StorageApiError statusCode: '409')
-  const rawStatus =
-    err?.status !== undefined && err?.status !== null && err?.status !== '' && err?.status !== 0
-      ? err.status
-      : (err?.statusCode ?? err?.status ?? -1);
-  const status = Number(rawStatus);
+  const httpStatus = Number(err?.status ?? 0);
+  const innerStatus = Number(err?.statusCode ?? 0);
+  const status =
+    httpStatus > 0 ? httpStatus : innerStatus > 0 ? innerStatus : -1;
+  const hasHttpStatus = (s: number) => httpStatus === s || innerStatus === s;
+  const is5xx = (httpStatus >= 500 && httpStatus < 600) || (innerStatus >= 500 && innerStatus < 600);
   const msg = String(err?.message || '').toLowerCase();
 
   // StorageUnknownError is ALWAYS transient (thrown on network drops in Supabase Storage)
   if (name === 'StorageUnknownError' || name === 'StorageVectorsUnknownError') {
+    return true;
+  }
+
+  // HTTP 408 / 429 / 5xx / 401 are ALWAYS transient even on StorageApiError with a string `code` (e.g. InternalError/SlowDown)
+  if (hasHttpStatus(408) || hasHttpStatus(429) || hasHttpStatus(401) || is5xx) {
+    return true;
+  }
+
+  // StorageApiError with { status: 400, statusCode: "403" } & RLS/JWT message when session is missing/stale
+  if (
+    hasHttpStatus(403) &&
+    !hasSession &&
+    /jwt|token|unauthor|row-level security|expired|permission/.test(msg)
+  ) {
     return true;
   }
 
@@ -610,14 +665,15 @@ export function isTransientError(err: any, hasSession: boolean = true): boolean 
     return true;
   }
 
-  // Determine whether this error is a PostgrestError or has a database code
+  // Determine whether this error is a Postgrest/Postgres DB code (e.g. PGRST*, P0001, 42501, 23505)
+  const isDbCode = /^(PGRST\d+|[0-9A-Z]{5})$/.test(code);
   const isPostgrest =
     name === 'PostgrestError' ||
-    Boolean(code) ||
+    isDbCode ||
     (typeof err === 'object' && ('details' in err || 'hint' in err));
 
   // If this error has a Postgrest/database error code:
-  if (code) {
+  if (code && isDbCode) {
     // Transient codes:
     if (code === 'PGRST000' || code === 'PGRST001' || code === 'PGRST002' || code === 'PGRST301') {
       return true;
@@ -705,11 +761,13 @@ export function isPermanentError(err: any, hasSession: boolean = true): boolean 
 function isAuthOrJwtFailure(err: any): boolean {
   if (!err) return false;
   const code = String(err?.code || '');
-  const status = Number(err?.status ?? err?.statusCode ?? 0);
+  const httpStatus = Number(err?.status ?? 0);
+  const innerStatus = Number(err?.statusCode ?? 0);
+  const hasStatus = (s: number) => httpStatus === s || innerStatus === s;
   const msg = String(err?.message || '').toLowerCase();
-  if (code === '42501' || code === 'PGRST301' || status === 401) return true;
-  if (status === 403 && /jwt|token|unauthor|row-level security|expired|permission/.test(msg)) return true;
-  if (status === 400 && /jwt|exp.*claim|invalid.*token|expired/.test(msg)) return true;
+  if (code === '42501' || code === 'PGRST301' || hasStatus(401)) return true;
+  if (hasStatus(403) && /jwt|token|unauthor|row-level security|expired|permission/.test(msg)) return true;
+  if (hasStatus(400) && /jwt|exp.*claim|invalid.*token|expired/.test(msg)) return true;
   if (/jwt expired|'exp' claim timestamp check failed|invalid jwt/.test(msg)) return true;
   return false;
 }
@@ -1288,7 +1346,10 @@ export const Outbox = {
       if (!snapshot) {
         return 'offline';
       }
-      if (isPatchAlreadyAppliedOnServer(op, snapshot.data)) {
+      if (
+        isPatchAlreadyAppliedOnServer(op, snapshot.data) ||
+        isSupersededStatusOnlyPatch(op.payload?.patch, snapshot.status, op.baselineSnapshot?.status)
+      ) {
         lastServerWriteAt.set(op.orderingKey, Date.now());
         await ackCommittedOpLocally(op.id);
         await updateCountsInternal();
@@ -1504,11 +1565,33 @@ export const Outbox = {
     currentUserId?: string
   ): Promise<Project[]> {
     const ops = pendingOps || (await Outbox.getPendingOperations(currentUserId));
+    // Pre-failure zombie ops (createdAt <= failedAtForKey) are skipped by processQueue and must not overwrite the UI
+    let blockedUntil: Map<string, number> | null = null;
+    if (!pendingOps) {
+      try {
+        const failed = await Outbox.getFailedOperations(currentUserId);
+        if (failed.length > 0) {
+          blockedUntil = new Map<string, number>();
+          for (const f of failed) {
+            if (currentUserId && f.userId !== currentUserId) continue;
+            const t = typeof f.failedAt === 'number' ? f.failedAt : Number.MAX_SAFE_INTEGER;
+            blockedUntil.set(f.orderingKey, Math.max(blockedUntil.get(f.orderingKey) ?? 0, t));
+          }
+        }
+      } catch {
+        blockedUntil = null;
+      }
+    }
     const result = [...serverProjects];
     const projectOps = ops
       // a change held because the server's copy contradicts it (e.g. the job was completed or
       // cancelled meanwhile) is not shown: the server's state is the true one
       .filter((op) => !(op.executionState === 'CONFLICT_HOLD' && !isRetryableHold(op)))
+      .filter((op) => {
+        if (!blockedUntil) return true;
+        const failedAt = blockedUntil.get(op.orderingKey);
+        return failedAt === undefined || op.createdAt > failedAt;
+      })
       .filter((op) => op.orderingKey.startsWith('project:') && (!currentUserId || op.userId === currentUserId))
       .sort((a, b) => a.createdAt - b.createdAt);
 
@@ -1531,22 +1614,56 @@ export const Outbox = {
           if (idx >= 0) {
             // _auditReason فقط برای تاریخچه‌ی سرور است و نباید روی خود پروژه بماند
             const { _auditReason: _ignored, ...rest } = patch as Record<string, unknown>;
-            // photos still waiting to upload are stored as empty entries: don't show or reuse them
+            // photos still waiting to upload are stored as empty entries: never wipe existing server photos with []
             for (const field of ['beforePhotos', 'afterPhotos', 'completionPhotos', 'unavailabilityPhotos']) {
-              if (Array.isArray(rest[field])) rest[field] = (rest[field] as unknown[]).filter((ph) => ph !== '');
+              if (Array.isArray(rest[field])) {
+                const rawArr = rest[field] as unknown[];
+                const hadPlaceholder = rawArr.some((ph) => ph === '');
+                const cleaned = rawArr.filter((ph) => ph !== '');
+                if (hadPlaceholder) {
+                  const existing = Array.isArray((result[idx] as any)[field]) ? ((result[idx] as any)[field] as unknown[]) : [];
+                  rest[field] = Array.from(new Set([...existing, ...cleaned]));
+                } else {
+                  rest[field] = cleaned;
+                }
+              }
             }
             if (Array.isArray(rest.proposalImages)) {
-              rest.proposalImages = (rest.proposalImages as any[]).filter((img) => img && img.url !== '');
+              const rawImgs = rest.proposalImages as any[];
+              const cleanedImgs = rawImgs.filter((img) => img && img.url !== '');
+              if (rawImgs.some((img) => !img || img.url === '') && cleanedImgs.length === 0 && Array.isArray(result[idx].proposalImages)) {
+                rest.proposalImages = result[idx].proposalImages;
+              } else {
+                rest.proposalImages = cleanedImgs;
+              }
             }
             if (Array.isArray(rest.dailyLogs)) {
-              rest.dailyLogs = (rest.dailyLogs as any[]).map((log) =>
-                log && Array.isArray(log.photos) ? { ...log, photos: log.photos.filter((ph: unknown) => ph !== '') } : log
-              );
+              const existingLogs = Array.isArray(result[idx].dailyLogs) ? result[idx].dailyLogs : [];
+              const existingById = new Map(existingLogs.map((l) => [l?.id, l]));
+              rest.dailyLogs = (rest.dailyLogs as any[]).map((log) => {
+                if (!log || !Array.isArray(log.photos)) return log;
+                const hadPlaceholder = log.photos.some((ph: unknown) => ph === '');
+                const cleaned = log.photos.filter((ph: unknown) => ph !== '');
+                if (hadPlaceholder) {
+                  const srvPhotos = Array.isArray(existingById.get(log.id)?.photos) ? existingById.get(log.id)!.photos : [];
+                  return { ...log, photos: Array.from(new Set([...srvPhotos, ...cleaned])) };
+                }
+                return { ...log, photos: cleaned };
+              });
             }
             if (Array.isArray(rest.stuckIncidents)) {
-              rest.stuckIncidents = (rest.stuckIncidents as any[]).map((inc) =>
-                inc && Array.isArray(inc.photos) ? { ...inc, photos: inc.photos.filter((ph: unknown) => ph !== '') } : inc
-              );
+              const existingIncs = Array.isArray(result[idx].stuckIncidents) ? result[idx].stuckIncidents : [];
+              const existingById = new Map(existingIncs.map((inc) => [inc?.id, inc]));
+              rest.stuckIncidents = (rest.stuckIncidents as any[]).map((inc) => {
+                if (!inc || !Array.isArray(inc.photos)) return inc;
+                const hadPlaceholder = inc.photos.some((ph: unknown) => ph === '');
+                const cleaned = inc.photos.filter((ph: unknown) => ph !== '');
+                if (hadPlaceholder) {
+                  const srvPhotos = Array.isArray(existingById.get(inc.id)?.photos) ? existingById.get(inc.id)!.photos : [];
+                  return { ...inc, photos: Array.from(new Set([...srvPhotos, ...cleaned])) };
+                }
+                return { ...inc, photos: cleaned };
+              });
             }
             if (rest.customerSignature === '') {
               delete rest.customerSignature;
@@ -1892,9 +2009,58 @@ export const Outbox = {
 
             // 3. Unresolved non-idempotent operation check:
             // Non-idempotent operations (e.g. APPEND_PROJECT_EVALUATION) must NEVER be automatically
-            // retried after UNKNOWN_OUTCOME. They must remain held to prevent duplicate server writes.
+            // retried after UNKNOWN_OUTCOME. For PATCH_PROJECT with a live snapshot checker, we can
+            // safely reconcile against the server so a single dropped 3G response doesn't permanently
+            // freeze the project's queue.
             if (op.executionState === 'UNKNOWN_OUTCOME' && !isOperationRetrySafe(op.type)) {
-              break;
+              if (
+                op.type === 'PATCH_PROJECT' &&
+                handlers.fetchProjectSnapshot &&
+                (!op.nextRetryAt || Date.now() >= op.nextRetryAt)
+              ) {
+                const projectId = op.payload?.id || op.orderingKey.replace('project:', '');
+                let snap: ProjectSnapshotResult | null = null;
+                try {
+                  snap = await handlers.fetchProjectSnapshot(projectId);
+                } catch {
+                  snap = null;
+                }
+                if (!snap) {
+                  op.retryCount = (op.retryCount || 0) + 1;
+                  op.nextRetryAt = Date.now() + getNextBackoffDelay(op.retryCount);
+                  await putPendingOp(op);
+                  break;
+                }
+                if ('notFound' in snap && snap.notFound) {
+                  await moveOpToFailed(op, 'پروژه مورد نظر یافت نشد');
+                  blockedKeys.add(key);
+                  break;
+                }
+                const live = snap as Exclude<ProjectSnapshotResult, { notFound: true }>;
+                if (
+                  isPatchAlreadyAppliedOnServer(op, live.data) ||
+                  isSupersededStatusOnlyPatch(op.payload?.patch, live.status, op.baselineSnapshot?.status)
+                ) {
+                  lastServerWriteAt.set(op.orderingKey, Date.now());
+                  await ackCommittedOpLocally(op.id);
+                  notifyServerCopy(op.orderingKey, { ...(live.data || {}), id: projectId });
+                  continue;
+                }
+                // Proven never committed: server updatedAt still matches our pre-dispatch baseline
+                if (op.baselineSnapshot?.updatedAt && live.updatedAt === op.baselineSnapshot.updatedAt) {
+                  op.executionState = 'QUEUED';
+                  op.unknownReason = undefined;
+                  op.nextRetryAt = 0;
+                  await putPendingOp(op);
+                } else {
+                  op.retryCount = (op.retryCount || 0) + 1;
+                  op.nextRetryAt = Date.now() + getNextBackoffDelay(op.retryCount);
+                  await putPendingOp(op);
+                  break;
+                }
+              } else {
+                break;
+              }
             }
 
             // 4. Committed operation local acknowledgment retry:
@@ -2007,8 +2173,9 @@ export const Outbox = {
               const serverStatus = liveSnapshot.status;
               const patchStatus = op.payload?.patch?.status;
 
-              // Drop stale status-only steps already passed on the server (e.g. queued EN_ROUTE when server is already IN_PROGRESS)
-              if (isSupersededStatusOnlyPatch(op.payload?.patch, serverStatus)) {
+              // Drop stale status-only / start-work steps already passed on the server
+              // (never drops intentional Day-2 PAUSED -> EN_ROUTE where baselineStatus === serverStatus)
+              if (isSupersededStatusOnlyPatch(op.payload?.patch, serverStatus, baseStatus)) {
                 await ackCommittedOpLocally(op.id);
                 continue;
               }
@@ -2294,6 +2461,13 @@ export const Outbox = {
 
               if (mutationSucceeded) {
                 lastServerWriteAt.set(op.orderingKey, Date.now());
+                if (
+                  op.type === 'DELETE_PROJECT' ||
+                  op.type === 'DELETE_TICKET' ||
+                  op.type === 'DELETE_MATERIAL_REQUEST'
+                ) {
+                  lastServerDeleteAt.set(op.orderingKey, Date.now());
+                }
                 const serverCopy = (op as any).__serverCopy;
                 delete (op as any).__serverCopy;
                 // Confirmed Server Success:

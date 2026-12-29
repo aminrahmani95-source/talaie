@@ -3,7 +3,7 @@ import { Camera, Loader2, Send, Upload } from 'lucide-react';
 import type { Project } from '../../types';
 import { Sheet } from '../ui/Sheet';
 import { CloudImage } from '../common/CloudImage';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import {
   SALES_FEEDBACK_KINDS,
   type SalesFeedbackInput,
@@ -30,18 +30,22 @@ export const SalesFeedbackModal: React.FC<Props> = ({ project, onClose, onSubmit
 
   const addPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files) return;
+    if (!files || files.length === 0) return;
     setProcessing(true);
-    for (const f of Array.from(files).slice(0, 4)) {
-      try {
-        const c = await compressImageFile(f, 1280, 1280, 0.75);
-        setPhotos((p) => [...p, c].slice(0, 4));
-      } catch {
-        setError('یکی از عکس‌ها آماده نشد؛ دوباره امتحان کنید.');
+    try {
+      const snapped = await snapshotImageFiles(Array.from(files).slice(0, 4));
+      for (const f of snapped) {
+        try {
+          const c = await compressImageFile(f, 1280, 1280, 0.75);
+          setPhotos((p) => [...p, c].slice(0, 4));
+        } catch {
+          setError('یکی از عکس‌ها آماده نشد؛ دوباره امتحان کنید.');
+        }
       }
+    } finally {
+      setProcessing(false);
+      e.target.value = '';
     }
-    setProcessing(false);
-    e.target.value = '';
   };
 
   const submit = async () => {

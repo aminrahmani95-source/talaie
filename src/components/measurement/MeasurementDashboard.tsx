@@ -13,7 +13,7 @@ import {
   Clock,
   MapPin,
 } from 'lucide-react';
-import { compressImageFile } from '../../utils/imageCompressor';
+import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import { PhotoSourceButtons } from '../ui/PhotoSourceButtons';
 import { toPersianDigits } from '../../utils/jalali';
 import { CloudImage } from '../common/CloudImage';
@@ -80,9 +80,10 @@ export const MeasurementDashboard: React.FC<Props> = ({
     setError('');
 
     try {
+      const snapped = await snapshotImageFiles(files);
       const newUrls: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const compressed = await compressImageFile(files[i], {
+      for (let i = 0; i < snapped.length; i++) {
+        const compressed = await compressImageFile(snapped[i], {
           maxWidth: 1600,
           maxHeight: 1600,
           quality: 0.8,

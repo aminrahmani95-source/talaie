@@ -17,9 +17,9 @@ export function serviceWorkerPlugin(): Plugin {
       publicDir = config.publicDir;
     },
     generateBundle(_options, bundle) {
-      // کتابخانه‌ی سنگین اکسل (حدود ۱ مگابایت) فقط برای گزارش مدیرهاست؛ پیش‌بارگذاری نمی‌شود تا گوشی
-      // اکیپ‌ها با هر به‌روزرسانی آن را دانلود نکنند. بار اول که گزارش گرفته شود، کش می‌شود.
-      const ON_DEMAND_ONLY = /exceljs|jszip/i;
+      // کتابخانه‌های سنگین (اکسل و مبدل HEIC) پیش‌بارگذاری نمی‌شوند تا گوشی اکیپ‌ها با هر به‌روزرسانی
+      // چندین مگابایت اضافی دانلود نکنند؛ بار اول که نیاز شود کش می‌شوند.
+      const ON_DEMAND_ONLY = /exceljs|jszip|heic-to/i;
       const files = new Set<string>(
         Object.keys(bundle).filter((f) => !f.endsWith('.map') && !ON_DEMAND_ONLY.test(f))
       );
@@ -49,10 +49,17 @@ const PRECACHE = ${JSON.stringify(precache)};
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) =>
-      // Add files one by one so a single missing optional file never breaks installation
-      Promise.all(PRECACHE.map((url) => cache.add(new Request(url, { cache: 'reload' })).catch(() => undefined)))
-    )
+    caches.open(CACHE).then(async (cache) => {
+      // Ensure core shell './' is cached first (fail install if core shell itself fails so we don't replace a working cache)
+      await cache.add(new Request('./', { cache: 'reload' }));
+      // Precache remaining chunks in small batches of 4 so slow 3G connections don't choke
+      const rest = PRECACHE.filter((u) => u !== './');
+      for (let i = 0; i < rest.length; i += 4) {
+        await Promise.all(
+          rest.slice(i, i + 4).map((url) => cache.add(new Request(url, { cache: 'reload' })).catch(() => undefined))
+        );
+      }
+    })
   );
 });
 
@@ -117,11 +124,14 @@ self.addEventListener('fetch', (event) => {
   // Never touch API / auth / storage traffic (Supabase etc.): it must always hit the network.
   if (url.origin !== self.location.origin) return;
 
-  // Pages: network first (always fresh after a deploy), cached shell when offline or very slow.
+  // Pages: network first (always fresh after a deploy), cached shell when offline, slow, or HTTP 4xx/5xx error.
   if (req.mode === 'navigate') {
     event.respondWith(
       Promise.race([fetch(req), timeout(5000)])
         .then((res) => {
+          if (!res || !res.ok) {
+            throw new Error('non-ok-navigation-' + (res ? res.status : 0));
+          }
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put('./', copy)).catch(() => undefined);
           return res;
