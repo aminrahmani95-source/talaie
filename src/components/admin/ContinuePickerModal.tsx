@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Calendar, CalendarPlus, PauseCircle, Search, Users } from 'lucide-react';
 import type { InstallationTeam, Project } from '../../types';
 import { Sheet } from '../ui/Sheet';
-import { formatJalali, getUpcomingDays, localDateKey, toPersianDigits } from '../../utils/jalali';
+import { formatJalali, getDayInfoFromDateKey, getUpcomingDays, localDateKey, toPersianDigits } from '../../utils/jalali';
 import { continueLabel, type ContinueMode } from '../../utils/continueWork';
 import { getProjectPhaseNumber } from '../../utils/workPhases';
 
@@ -35,7 +35,14 @@ export const ContinuePickerModal: React.FC<Props> = ({
   onClose,
 }) => {
   const [q, setQ] = useState('');
-  const upcomingDays = useMemo(() => getUpcomingDays(60), []);
+  const upcomingDays = useMemo(() => {
+    const base = getUpcomingDays(120);
+    if (dateKey && !base.some((d) => d.dateKey === dateKey)) {
+      const extra = getDayInfoFromDateKey(dateKey);
+      if (extra) return [extra, ...base].sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+    }
+    return base;
+  }, [dateKey]);
   const [selectedDate, setSelectedDate] = useState<string>(() => dateKey || localDateKey());
   const [selectedTeamId, setSelectedTeamId] = useState<string>(() => teamId || '');
 

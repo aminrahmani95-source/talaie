@@ -221,16 +221,46 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
         <div className="space-y-3 cv-auto">
           {filteredProjects.map((p) => {
             const isApproved = p.status === 'COMPLETED' && p.qcStatus === 'APPROVED';
-            const isStuck = p.status === 'STUCK';
+            const isStuck = isStuckOpen(p);
             const isInProgress = p.status === 'IN_PROGRESS';
+            const isEnRoute = p.status === 'EN_ROUTE';
+            const isPaused = p.status === 'PAUSED';
+            const isCompletedPendingQc = p.status === 'COMPLETED' && !isApproved;
+            const isCancelled = p.status === 'CANCELLED';
+            const isMeasurement = p.status === 'MEASUREMENT_PENDING';
             const stuckIncident = p.stuckIncident || (p.stuckIncidents && p.stuckIncidents[p.stuckIncidents.length - 1]);
             const statusDot = isApproved
               ? 'bg-[#6FC29A]'
               : isStuck
               ? 'bg-[#E0705F]'
-              : isInProgress
+              : isInProgress || isEnRoute
               ? 'bg-[#D9A441]'
+              : isCompletedPendingQc
+              ? 'bg-amber-400'
+              : isPaused
+              ? 'bg-indigo-400'
+              : isCancelled
+              ? 'bg-zinc-500'
               : 'bg-[#7FA8D6]';
+            const statusText = isApproved
+              ? 'تأیید نهایی QC'
+              : isStuck
+              ? 'متوقف در کارگاه'
+              : isInProgress
+              ? 'در حال نصب'
+              : isEnRoute
+              ? 'در مسیر پروژه'
+              : isPaused
+              ? 'نیمه‌کاره (ادامه دارد)'
+              : isCompletedPendingQc
+              ? p.qcStatus === 'REJECTED'
+                ? 'رد شده در QC'
+                : 'منتظر کنترل کیفیت (QC)'
+              : isMeasurement
+              ? 'در انتظار اندازه‌گیری دوم'
+              : isCancelled
+              ? 'لغو شده'
+              : 'زمان‌بندی‌شده';
 
             return (
               <div
@@ -273,9 +303,7 @@ const CeoMasterRegistryContent: React.FC<Props> = ({
                       isStuck ? 'text-rose-700 dark:text-[#EE8C7E]' : 'text-ink-2'
                     }`}>
                       <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot}`} aria-hidden="true" />
-                      {isApproved ? 'تأیید نهایی QC' :
-                       isStuck ? 'متوقف در کارگاه' :
-                       isInProgress ? 'در حال نصب' : 'زمان‌بندی‌شده'}
+                      {statusText}
                     </span>
 
                     {/* Continue in daily schedule (only for completed & QC-approved projects) */}

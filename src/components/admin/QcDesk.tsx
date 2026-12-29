@@ -154,6 +154,8 @@ export const QcDesk: React.FC<Props> = ({
     return init;
   });
 
+  const [isApproving, setIsApproving] = useState(false);
+
   const [isDefectsOpen, setIsDefectsOpen] = useState<boolean>(true);
   const [isInspectionsHistoryOpen, setIsInspectionsHistoryOpen] = useState<boolean>(false);
   const [showAddDefect, setShowAddDefect] = useState<boolean>(false);
@@ -227,7 +229,7 @@ export const QcDesk: React.FC<Props> = ({
         met: canApproveRole,
         message: canApproveRole
           ? 'نقش کاربری مجاز به تایید کنترل کیفی است.'
-          : 'تایید نهایی کیفی فقط در صلاحیت مدیر ارشد QC یا مدیرعامل است.',
+          : 'تایید نهایی کیفی فقط در صلاحیت مدیر ارشد QC یا هماهنگ‌کننده‌ی مالک اکیپ است.',
       },
       {
         id: 'status',
@@ -293,6 +295,12 @@ export const QcDesk: React.FC<Props> = ({
     setQcScore(p.qcScore || calculated || 5);
     setQcNotes(p.qcNotes || '');
     setIsEditingApproved(false);
+    // Reset checklist state when switching projects so unchecked items never leak
+    const freshChecklist: Record<string, boolean> = {};
+    DEFAULT_QC_CHECKLIST_ITEMS.forEach((item) => {
+      freshChecklist[item.id] = true;
+    });
+    setChecklistState(freshChecklist);
     // the side pane shows the details when there is room; the sheet is only for narrow screens
     if (!detailPaneRef.current || !detailPaneRef.current.offsetParent) setIsMobileDetailOpen(true);
     setShowAddDefect(false);
@@ -302,6 +310,7 @@ export const QcDesk: React.FC<Props> = ({
 
   const handleApprove = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isApproving) return;
     if (!selectedProject || !currentUser) {
       triggerToast('error', 'پروژه یا کاربر جهت تایید مشخص نشده است.');
       return;
@@ -314,7 +323,7 @@ export const QcDesk: React.FC<Props> = ({
     }
 
     const defaultNote = selectedProject.isExceptionalCompletion
-      ? `تایید اتمام استثنایی با کسری اقلام توسط مدیر QC. اقلام باقیمانده: ${selectedProject.exceptionalCompletionDetails?.remainingActivities.map(a => `${a.title} (${toPersianDigits(a.remainingQuantity)} ${a.unit})`).join('، ')} (دلیل مستند تکنسین: ${selectedProject.exceptionalCompletionDetails?.documentedReason})`
+      ? `تایید اتمام استثنایی با کسری اقلام توسط مدیر QC. اقلام باقیمانده: ${(selectedProject.exceptionalCompletionDetails?.remainingActivities || []).map(a => `${a.title} (${toPersianDigits(a.remainingQuantity)} ${a.unit})`).join('، ')} (دلیل مستند تکنسین: ${selectedProject.exceptionalCompletionDetails?.documentedReason})`
       : 'نصب با رعایت کامل استانداردهای گالری طلایی انجام و تایید شد.';
 
     const checklistItems = DEFAULT_QC_CHECKLIST_ITEMS.map((item) => ({
@@ -336,11 +345,14 @@ export const QcDesk: React.FC<Props> = ({
       notes: qcNotes.trim() || defaultNote,
     });
 
+    setIsApproving(true);
     try {
       await onPatchProject(selectedProject.id, patch);
     } catch {
       // پیام خطا را خود ذخیره نشان داده؛ تبریک و بستن فقط بعد از ذخیره‌ی واقعی
       return;
+    } finally {
+      setIsApproving(false);
     }
     setIsEditingApproved(false);
     setIsMobileDetailOpen(false);
@@ -1038,13 +1050,15 @@ export const QcDesk: React.FC<Props> = ({
                 برای فعال‌شدن ارزیابی کیفی، می‌توانید آن را به وضعیت اتمام کار ببرید.
               </p>
             </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => handleMarkAsReadyForQc(selectedProject)}
-            >
-              تایید اتمام کار و بررسی QC
-            </Button>
+            {canApproveRole && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => handleMarkAsReadyForQc(selectedProject)}
+              >
+                تایید اتمام کار و بررسی QC
+              </Button>
+            )}
           </div>
         )}
 
@@ -1056,13 +1070,15 @@ export const QcDesk: React.FC<Props> = ({
                 <CheckCircle2 className="w-4 h-4" />
                 <span>این پروژه با تایید رسمی کنترل کیفیت (QC) ثبت شده است</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsEditingApproved(true)}
-                className="text-xs font-bold text-brand-ink hover:underline cursor-pointer"
-              >
-                ویرایش نمره و ارزیابی
-              </button>
+              {canApproveRole && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingApproved(true)}
+                  className="text-xs font-bold text-brand-ink hover:underline cursor-pointer"
+                >
+                  ویرایش نمره و ارزیابی
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-1">
@@ -1244,7 +1260,8 @@ export const QcDesk: React.FC<Props> = ({
                 size="md"
                 className="flex-1"
                 icon={<CheckCircle2 className="w-4 h-4" />}
-                disabled={!canApprove}
+                disabled={!canApprove || isApproving}
+                loading={isApproving}
                 disabledReason={unmetPrerequisites.length > 0 ? `پیش‌نیاز تکمیل‌نشده: ${unmetPrerequisites[0].message}` : undefined}
               >
                 {hasCriticalDefects
@@ -1254,17 +1271,20 @@ export const QcDesk: React.FC<Props> = ({
                   : 'تایید نهایی کیفی و ثبت در سابقه'}
               </Button>
 
-              <Button
-                type="button"
-                variant="danger"
-                size="md"
-                onClick={handleOpenReject}
-                icon={<XCircle className="w-4 h-4" />}
-              >
-                {selectedProject.isExceptionalCompletion
-                  ? 'رد استثنا و الزام به تکمیل'
-                  : 'نیاز به اصلاح / رد بازرسی'}
-              </Button>
+              {canApproveRole && (
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="md"
+                  disabled={isApproving}
+                  onClick={handleOpenReject}
+                  icon={<XCircle className="w-4 h-4" />}
+                >
+                  {selectedProject.isExceptionalCompletion
+                    ? 'رد استثنا و الزام به تکمیل'
+                    : 'نیاز به اصلاح / رد بازرسی'}
+                </Button>
+              )}
             </div>
           </form>
         )}

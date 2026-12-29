@@ -152,10 +152,10 @@ describe('Material Requests Domain Logic (Phase P2.3-R1 Hardened)', () => {
         expect(canCreateMaterialRequest(mockTechUser, undefined)).toBe(false);
       });
 
-      it('allows QC_MANAGER and SCHEDULING_COORDINATOR with or without project context', () => {
+      it('allows QC_MANAGER with or without project context and keeps SCHEDULING_COORDINATOR read-only per migration 029', () => {
         expect(canCreateMaterialRequest(mockManagerUser, mockProject)).toBe(true);
         expect(canCreateMaterialRequest(mockManagerUser, null)).toBe(true);
-        expect(canCreateMaterialRequest(mockCoordinatorUser, undefined)).toBe(true);
+        expect(canCreateMaterialRequest(mockCoordinatorUser, undefined)).toBe(false);
       });
 
       it('rejects inactive users', () => {
@@ -165,9 +165,9 @@ describe('Material Requests Domain Logic (Phase P2.3-R1 Hardened)', () => {
     });
 
     describe('canManageMaterialProcurement', () => {
-      it('permits QC_MANAGER, SCHEDULING_COORDINATOR and WAREHOUSE', () => {
+      it('permits QC_MANAGER and WAREHOUSE (SCHEDULING_COORDINATOR is read-only per migration 029)', () => {
         expect(canManageMaterialProcurement(mockManagerUser)).toBe(true);
-        expect(canManageMaterialProcurement(mockCoordinatorUser)).toBe(true);
+        expect(canManageMaterialProcurement(mockCoordinatorUser)).toBe(false);
         const warehouseUser: User = {
           id: 'u-wh-1',
           name: 'انباردار ۱',

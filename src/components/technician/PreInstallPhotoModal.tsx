@@ -21,12 +21,11 @@ export const PreInstallPhotoModal: React.FC<Props> = ({
   onClose,
   onSubmit,
 }) => {
-  useEscapeKey(onClose, isOpen);
-  // only real photos: an empty entry is a photo still waiting to upload and must not be sent again
   const [photos, setPhotos] = useState<string[]>(() => (project.beforePhotos || []).filter(Boolean));
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  useEscapeKey(onClose, isOpen && !isSubmitting);
 
   // Modal stays mounted while closed inside ProjectCard: refresh from project whenever opened
   // so continuation phases or server updates never leave stale photos in state.

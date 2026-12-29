@@ -107,21 +107,23 @@ export const TicketModal: React.FC<Props> = ({ project, currentUser, onClose, on
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files) return;
+    if (!files || files.length === 0) return;
     setIsProcessingPhotos(true);
-    const snapshotted = await snapshotImageFiles(files);
-
-    for (const file of snapshotted) {
-      try {
-        const compressed = await compressImageFile(file, 1280, 1280, 0.75);
-        setPhotos((prev) => [...prev, compressed]);
-      } catch (err) {
-        console.warn('Ticket image compression failed:', err);
-        triggerToast('error', err instanceof Error && err.message ? err.message : 'این عکس آماده نشد؛ دوباره امتحان کنید.');
+    try {
+      const snapshotted = await snapshotImageFiles(files);
+      for (const file of snapshotted) {
+        try {
+          const compressed = await compressImageFile(file, 1280, 1280, 0.75);
+          setPhotos((prev) => [...prev, compressed]);
+        } catch (err) {
+          console.warn('Ticket image compression failed:', err);
+          triggerToast('error', err instanceof Error && err.message ? err.message : 'این عکس آماده نشد؛ دوباره امتحان کنید.');
+        }
       }
+    } finally {
+      setIsProcessingPhotos(false);
+      e.target.value = '';
     }
-    setIsProcessingPhotos(false);
-    e.target.value = '';
   };
 
   const handleRemovePhoto = (index: number) => {

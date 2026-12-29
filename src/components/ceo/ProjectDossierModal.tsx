@@ -63,7 +63,6 @@ export const ProjectDossierModal: React.FC<Props> = ({
   projects,
   initialTab,
 }) => {
-  useEscapeKey(onClose);
   const [activeTab, setActiveTab] = useState<DossierTab>(initialTab && (initialTab !== 'tickets' || tickets) ? initialTab : 'reports');
   const projectTickets = useMemo(() => (tickets || []).filter((t) => t.projectId === project.id), [tickets, project.id]);
   const projectLetters = useMemo(
@@ -73,19 +72,48 @@ export const ProjectDossierModal: React.FC<Props> = ({
   const [auditRecords, setAuditRecords] = useState<ProjectAuditRecord[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const fetchedAuditForIdRef = React.useRef<string | null>(null);
+  const fetchAuditRef = React.useRef(fetchAudit);
+  fetchAuditRef.current = fetchAudit;
+
+  useEscapeKey(() => {
+    if (selectedImage) {
+      setSelectedImage(null);
+    } else {
+      onClose();
+    }
+  });
 
   const isQcApprovedAndCompleted = project.status === 'COMPLETED' && project.qcStatus === 'APPROVED';
 
-  // Load audit records if on history tab and fetchAudit is provided
+  // Reset audit records when switching to a different project
   useEffect(() => {
-    if (activeTab === 'history' && fetchAudit && auditRecords.length === 0) {
+    setAuditRecords([]);
+    fetchedAuditForIdRef.current = null;
+  }, [project.id]);
+
+  // Load audit records once per project when on history tab (never loop on 0 records or new callback identity)
+  useEffect(() => {
+    if (activeTab === 'history' && fetchAuditRef.current && fetchedAuditForIdRef.current !== project.id) {
+      fetchedAuditForIdRef.current = project.id;
+      let cancelled = false;
       setLoadingAudit(true);
-      fetchAudit(project.id)
-        .then((records) => setAuditRecords(records || []))
-        .catch(() => setAuditRecords([]))
-        .finally(() => setLoadingAudit(false));
+      fetchAuditRef
+        .current(project.id)
+        .then((records) => {
+          if (!cancelled) setAuditRecords(records || []);
+        })
+        .catch(() => {
+          if (!cancelled) setAuditRecords([]);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingAudit(false);
+        });
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [activeTab, fetchAudit, project.id, auditRecords.length]);
+  }, [activeTab, project.id]);
 
   // Lead technician name
   const leadName = users.find((u) => u.id === project.leadTechnicianId)?.name;
@@ -627,22 +655,28 @@ export const ProjectDossierModal: React.FC<Props> = ({
                   {/* Rating + Signature status */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-3">
                     <div className="space-y-1">
-                      <span className="text-ink-3 font-bold block">امتیاز کیفیت کارفرما:</span>
+                      <span className="text-ink-3 font-bold block">امتیاز رضایت کارفرما:</span>
                       <div className="flex items-center gap-1.5">
-                        {project.qcScore ? (
+                        {(project.customerSatisfaction ?? project.customerAcceptance?.customerSatisfaction) ? (
                           <>
                             <div className="flex items-center gap-0.5">
                               {[1, 2, 3, 4, 5].map((s) => (
                                 <Star
                                   key={s}
-                                  className={`w-4 h-4 ${s <= project.qcScore! ? 'text-brand-ink fill-brand' : 'text-ink-3'}`}
+                                  className={`w-4 h-4 ${
+                                    s <= (project.customerSatisfaction ?? project.customerAcceptance?.customerSatisfaction ?? 0)
+                                      ? 'text-brand-ink fill-brand'
+                                      : 'text-ink-3'
+                                  }`}
                                 />
                               ))}
                             </div>
-                            <span className="font-bold text-ink font-mono">{toPersianDigits(project.qcScore)} از 5</span>
+                            <span className="font-bold text-ink font-mono">
+                              {toPersianDigits(project.customerSatisfaction ?? project.customerAcceptance?.customerSatisfaction ?? 0)} از 5
+                            </span>
                           </>
                         ) : (
-                          <span className="text-ink-3">هنوز ارزیابی نشده</span>
+                          <span className="text-ink-3">هنوز ثبت نشده</span>
                         )}
                       </div>
                     </div>
@@ -665,27 +699,30 @@ export const ProjectDossierModal: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {/* 5-item Checklist */}
-                  <div>
-                    <span className="font-bold text-ink-3 block mb-2">چک‌لیست استانداردهای تحویل:</span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {[
-                        { label: 'عملکرد صحیح موتور، ریموت و سیم‌کشی استاندارد', key: 'mechanismsChecked' },
-                        { label: 'تراز بودن دقیق، عدم سایش و دوخت سالم پرده/شید', key: 'fabricsInspected' },
-                        { label: 'مهاربندی محکم کرپی‌ها و پایه‌های سقف/دیوار', key: 'cleanWorkspace' },
-                        { label: 'نظافت کامل محیط کار و جمع‌آوری براده‌ها', key: 'remoteHandover' },
-                        { label: 'ارائه بروشور نگهداری و آموزش کاربری به مشتری', key: 'customerInstruction' },
-                      ].map((item, cIdx) => (
-                        <div
-                          key={cIdx}
-                          className="flex items-center gap-2 p-2 rounded-lg bg-surface border border-line"
-                        >
-                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          <span className="text-[12px] text-ink">{item.label}</span>
-                        </div>
-                      ))}
+                  {/* Handover Checklist (only shows real recorded checklist items, never fake checkmarks) */}
+                  {project.handoverChecklist && (
+                    <div>
+                      <span className="font-bold text-ink-3 block mb-2">چک‌لیست استانداردهای تحویل:</span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {[
+                          { label: 'پهن کردن آستری محافظ کف زیر ابزار', ok: Boolean(project.handoverChecklist.floorProtectiveClothUsed) },
+                          { label: 'مهاربندی کرپی‌های شید و پایه‌ها', ok: Boolean(project.handoverChecklist.cradleBracketsSecured) },
+                          { label: 'تست حرکت روان ریل، موتور و ریموت کنترل', ok: Boolean(project.handoverChecklist.remoteTested) },
+                          { label: 'بررسی تراز بودن و شاقول بودن قاب و پایه‌ها', ok: Boolean(project.handoverChecklist.leveled) },
+                          { label: 'مرتب‌سازی چین‌ها و اتوکشی نهایی پرده', ok: Boolean(project.handoverChecklist.ironedPleated) },
+                          { label: 'نظافت کامل محیط کار و جمع‌آوری ضایعات', ok: Boolean(project.handoverChecklist.cleaned) },
+                        ].map((item, cIdx) => (
+                          <div
+                            key={cIdx}
+                            className="flex items-center gap-2 p-2 rounded-lg bg-surface border border-line"
+                          >
+                            <Check className={`w-3.5 h-3.5 shrink-0 ${item.ok ? 'text-emerald-400' : 'text-ink-3/30'}`} />
+                            <span className={`text-[12px] ${item.ok ? 'text-ink' : 'text-ink-3 line-through opacity-60'}`}>{item.label}</span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
 

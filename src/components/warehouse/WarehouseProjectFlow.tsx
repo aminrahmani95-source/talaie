@@ -540,7 +540,7 @@ export const WarehouseProjectFlow: React.FC<Props> = ({
                   <li key={r.id} className="text-xs bg-canvas border border-line rounded-md p-2 space-y-0.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-ink truncate">
-                        {r.items.map((i) => `${i.title} (${toPersianDigits(i.requestedQty)})`).join('، ')}
+                        {(r.items || []).map((i) => `${i.title} (${toPersianDigits(i.requestedQty)})`).join('، ')}
                       </span>
                       <span className="text-[11px] text-ink-3 shrink-0">{formatJalali(r.createdAt)}</span>
                     </div>

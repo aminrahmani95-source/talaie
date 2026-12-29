@@ -127,6 +127,7 @@ export const ProjectCard: React.FC<Props> = ({
   const activeTicket = useMemo(() => {
     return (tickets || []).find(
       (t) =>
+        t.status === 'OPEN' &&
         t.projectId === project.id &&
         (t.assignedRole === 'WAREHOUSE' || Boolean(t.referralNote))
     );
@@ -157,7 +158,7 @@ export const ProjectCard: React.FC<Props> = ({
 
   // One tap used to start a mission planned for another day, or a second job while
   // the first was still open. Ask first in those two cases; a normal start is still one tap.
-  const handleStartTravel = () => {
+  const handleStartTravel = (targetStatus: 'EN_ROUTE' | 'IN_PROGRESS' = 'EN_ROUTE') => {
     // گیت الزامی: اگر پروژه بازِ فراموش‌شده از روزهای قبل وجود دارد، تا تکلیف آن مشخص نشود کار جدید شروع نمی‌شود
     if (staleBlockingJob && staleBlockingJob.id !== project.id) {
       if (onBlockedByStaleJob) {
@@ -198,8 +199,9 @@ export const ProjectCard: React.FC<Props> = ({
     if (busyWith) {
       warnings.push(`کار «${busyWith.customerName || busyWith.id}» هنوز باز است (${busyWith.status === 'EN_ROUTE' ? 'در مسیر' : 'در حال نصب'}).`);
     }
-    if (warnings.length > 0 && !confirm(`${warnings.join('\n')}\n\nبا این حال حرکت به محل ثبت شود؟`)) return;
-    onUpdateStatus(project.id, isPaused ? 'PAUSED' : 'SCHEDULED', 'EN_ROUTE');
+    const actionLabel = targetStatus === 'IN_PROGRESS' ? 'شروع مستقیم ادامه نصب' : 'حرکت به محل';
+    if (warnings.length > 0 && !confirm(`${warnings.join('\n')}\n\nبا این حال ${actionLabel} ثبت شود؟`)) return;
+    onUpdateStatus(project.id, isPaused ? 'PAUSED' : 'SCHEDULED', targetStatus);
   };
   const isBeforeEndDate = Boolean(project.endDate && todayYmd < project.endDate);
   // روز اجرای بعدی (در روزهای انتخابی ممکن است چند روز بعد باشد، نه فردا)
@@ -1023,7 +1025,7 @@ export const ProjectCard: React.FC<Props> = ({
                 <button
                   type="button"
                   disabled={isTransitioning}
-                  onClick={handleStartTravel}
+                  onClick={() => handleStartTravel('EN_ROUTE')}
                   aria-disabled={isScheduled && !isHandoverGatePassed(project)}
                   className={`w-full py-3.5 px-4 bg-surface hover:bg-raised disabled:opacity-50 text-brand-ink rounded-xl text-sm font-bold shadow-xs transition flex items-center justify-center gap-2.5 border border-brand active:scale-[0.99] min-h-[48px] cursor-pointer ${
                     isScheduled && !isHandoverGatePassed(project) ? 'opacity-50' : ''
@@ -1046,7 +1048,7 @@ export const ProjectCard: React.FC<Props> = ({
                   <button
                     type="button"
                     disabled={isTransitioning}
-                    onClick={() => onUpdateStatus(project.id, 'PAUSED', 'IN_PROGRESS')}
+                    onClick={() => handleStartTravel('IN_PROGRESS')}
                     className="w-full py-2.5 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99]"
                   >
                     <Play className="w-4 h-4 text-amber-400" />

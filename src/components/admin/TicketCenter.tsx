@@ -155,7 +155,7 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
     });
   }, [tickets, filter, categoryFilter, searchQuery, focusProjectId]);
 
-  const handleResolve = (ticket: Ticket) => {
+  const handleResolve = async (ticket: Ticket) => {
     if (!resolutionNote.trim()) {
       alert('لطفاً اقدام انجام شده جهت حل مشکل را بنویسید.');
       return;
@@ -182,7 +182,8 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
       ],
     };
 
-    onUpdateTicket(updated);
+    const res = await onUpdateTicket(updated);
+    if ((res as unknown) === false) return;
     setResolvingId(null);
     setResolutionNote('');
   };
@@ -824,6 +825,7 @@ export const TicketCenter: React.FC<Props> = ({ tickets, onUpdateTicket, current
                           size="sm"
                           onClick={() => {
                             setResolvingId(t.id);
+                            setResolutionNote('');
                             setReferringTicketId(null);
                           }}
                           icon={<CheckCircle2 className="w-4 h-4" />}

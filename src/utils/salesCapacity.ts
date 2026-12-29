@@ -436,11 +436,15 @@ export function getDailyCapacity(
       return;
     }
 
-    // حالت پشتیبان برای داده‌های بدون daysDetails
-    const teamsCount = Math.max(1, booking.allocatedTeams.length);
-    const lathsPerTeam = Math.ceil(Math.min(booking.lathsCount, cap.dailyTotal) / teamsCount);
+    // حالت پشتیبان برای داده‌های بدون daysDetails (از جمله رزروهای ثبت‌شده در حالت JOBS پس از تغییر مبنا به LATHS)
+    const allocList =
+      Array.isArray(booking.allocatedTeams) && booking.allocatedTeams.length > 0
+        ? booking.allocatedTeams
+        : teamAllocations.map((t) => t.teamId);
+    const teamsCount = Math.max(1, allocList.length);
+    const lathsPerTeam = Math.ceil(Math.min(booking.lathsCount || 0, cap.dailyTotal) / teamsCount);
 
-    booking.allocatedTeams.forEach((tId) => {
+    allocList.forEach((tId) => {
       const teamAlloc = teamAllocations.find((item) => item.teamId === tId);
       if (teamAlloc) {
         teamAlloc.bookedLaths = Math.min(cap.lathsPerTeam, teamAlloc.bookedLaths + lathsPerTeam);

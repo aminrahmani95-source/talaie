@@ -48,6 +48,7 @@ import {
   MATERIAL_REASON_LABELS,
   isMaterialRequestClosed,
   isMaterialRequestDelivered,
+  canManageMaterialProcurement,
 } from '../../utils/materialRequests';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { getUpcomingDispatchProjects, needsWarehouseReceipt, DISPATCH_HORIZON_DAYS } from '../../utils/warehouseLists';
@@ -287,11 +288,16 @@ export const MaterialCenter: React.FC<Props> = ({
     setDispatchQuantities(initialQty);
   };
 
-  // Submit Dispatch
+  // Submit Dispatch (locked against double-clicks)
+  const [isSubmittingDispatch, setIsSubmittingDispatch] = useState(false);
+  const [isSubmittingStatus, setIsSubmittingStatus] = useState(false);
+  const canManage = Boolean(currentUser && canManageMaterialProcurement(currentUser));
+
   const handleSubmitDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dispatchModalRequest || !currentUser) return;
+    if (!dispatchModalRequest || !currentUser || isSubmittingDispatch) return;
 
+    setIsSubmittingDispatch(true);
     try {
       const itemsToDispatch = Object.entries(dispatchQuantities)
         .filter(([_, qty]) => qty > 0)
@@ -318,6 +324,8 @@ export const MaterialCenter: React.FC<Props> = ({
       setDispatchModalRequest(null);
     } catch (err: any) {
       alert(err.message || 'خطا در ثبت ارسال متریال.');
+    } finally {
+      setIsSubmittingDispatch(false);
     }
   };
 
@@ -332,8 +340,9 @@ export const MaterialCenter: React.FC<Props> = ({
   // Submit Status Change
   const handleSubmitStatus = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!statusModalRequest || !currentUser) return;
+    if (!statusModalRequest || !currentUser || isSubmittingStatus) return;
 
+    setIsSubmittingStatus(true);
     try {
       const assignedUser = users.find((u) => u.id === assignedUserId);
       const updated = updateMaterialRequestStatusPayload(
@@ -349,6 +358,8 @@ export const MaterialCenter: React.FC<Props> = ({
       setStatusModalRequest(null);
     } catch (err: any) {
       alert(err.message || 'خطا در تغییر وضعیت.');
+    } finally {
+      setIsSubmittingStatus(false);
     }
   };
 
@@ -936,8 +947,8 @@ export const MaterialCenter: React.FC<Props> = ({
                   <div className="space-y-1.5">
                     {summary.balances.map((b) => {
                       const started = b.totalDispatchedQty > 0;
-                      const dispatchPct = Math.min(100, Math.round((b.totalDispatchedQty / b.requestedQty) * 100));
-                      const receivedPct = Math.min(100, Math.round((b.totalReceivedQty / b.requestedQty) * 100));
+                      const dispatchPct = b.requestedQty > 0 ? Math.min(100, Math.round((b.totalDispatchedQty / b.requestedQty) * 100)) : 0;
+                      const receivedPct = b.requestedQty > 0 ? Math.min(100, Math.round((b.totalReceivedQty / b.requestedQty) * 100)) : 0;
                       return (
                         <div key={b.itemId} className="bg-canvas px-3 py-2 rounded-md border border-line text-xs space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
@@ -975,7 +986,7 @@ export const MaterialCenter: React.FC<Props> = ({
 
                   {/* Actions */}
                   <div className="flex items-center gap-2 pt-1">
-                    {!isMaterialRequestClosed(req) && (
+                    {canManage && !isMaterialRequestClosed(req) && (
                       <button
                         type="button"
                         onClick={() => handleOpenDispatchModal(req)}
@@ -985,13 +996,15 @@ export const MaterialCenter: React.FC<Props> = ({
                         <span>ثبت ارسال</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleOpenStatusModal(req)}
-                      className="min-h-[42px] px-3 rounded-md border border-line bg-raised text-ink-2 hover:text-ink text-xs font-bold cursor-pointer"
-                    >
-                      تغییر وضعیت
-                    </button>
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenStatusModal(req)}
+                        className="min-h-[42px] px-3 rounded-md border border-line bg-raised text-ink-2 hover:text-ink text-xs font-bold cursor-pointer"
+                      >
+                        تغییر وضعیت
+                      </button>
+                    )}
                     {projects.some((p) => p.id === req.projectId) && (
                       <button
                         type="button"
@@ -1068,7 +1081,7 @@ export const MaterialCenter: React.FC<Props> = ({
                               </div>
 
                               <div className="text-[12px] text-[#555] dark:text-[#AAA]">
-                                اقلام ارسالی: {disp.items.map((i) => `${i.title} (${toPersianDigits(i.dispatchedQty)} ${i.unit || ''})`).join('، ')}
+                                اقلام ارسالی: {(disp.items || []).map((i) => `${i.title} (${toPersianDigits(i.dispatchedQty)} ${i.unit || ''})`).join('، ')}
                               </div>
 
                               {disp.notes && (
@@ -1106,16 +1119,16 @@ export const MaterialCenter: React.FC<Props> = ({
         {totalPages > 1 && (
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-line">
             <span className="text-xs text-ink-3">
-              نمایش {toPersianDigits((currentPage - 1) * ITEMS_PER_PAGE + 1)} تا{' '}
-              {toPersianDigits(Math.min(currentPage * ITEMS_PER_PAGE, filteredRequests.length))} از{' '}
+              نمایش {toPersianDigits((safeCurrentPage - 1) * ITEMS_PER_PAGE + 1)} تا{' '}
+              {toPersianDigits(Math.min(safeCurrentPage * ITEMS_PER_PAGE, filteredRequests.length))} از{' '}
               {toPersianDigits(filteredRequests.length)} درخواست
             </span>
 
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
+                disabled={safeCurrentPage === 1}
                 className="px-3 py-1.5 rounded-lg border border-line text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-raised min-h-[36px] transition cursor-pointer"
               >
                 قبلی
@@ -1128,7 +1141,7 @@ export const MaterialCenter: React.FC<Props> = ({
                     type="button"
                     onClick={() => setCurrentPage(pageNum)}
                     className={`w-8 h-8 rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
-                      currentPage === pageNum
+                      safeCurrentPage === pageNum
                         ? 'text-brand-ink bg-brand dark:text-[#181818]'
                         : 'border border-line hover:bg-raised text-ink-2'
                     }`}
@@ -1140,8 +1153,8 @@ export const MaterialCenter: React.FC<Props> = ({
 
               <button
                 type="button"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, Math.min(p, totalPages) + 1))}
+                disabled={safeCurrentPage === totalPages}
                 className="px-3 py-1.5 rounded-lg border border-line text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-raised min-h-[36px] transition cursor-pointer"
               >
                 بعدی

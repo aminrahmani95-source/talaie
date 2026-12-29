@@ -261,6 +261,7 @@ export const InstallationReportModal: React.FC<Props> = ({
       });
     } catch (err: any) {
       setErrorMsg(err?.message || 'ثبت گزارش انجام نشد. دوباره تلاش کنید.');
+    } finally {
       setIsSubmitting(false);
     }
   };

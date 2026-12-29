@@ -101,9 +101,9 @@ export const StuckProjectsDesk: React.FC<Props> = ({
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       return (
-        p.title.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
-        p.customerName.toLowerCase().includes(q)
+        (p.title || '').toLowerCase().includes(q) ||
+        (p.code || '').toLowerCase().includes(q) ||
+        (p.customerName || '').toLowerCase().includes(q)
       );
     }
     return true;
@@ -115,10 +115,13 @@ export const StuckProjectsDesk: React.FC<Props> = ({
   const activeIncident = selectedProject ? getLatestIncident(selectedProject) : undefined;
 
   const getRemainingTime = (incident?: StuckIncident) => {
-    if (!incident) return { hours: 72, minutes: 0, isOverdue: false, percent: 100, elapsedHours: 0 };
+    if (!incident || !incident.stuckAt) return { hours: 72, minutes: 0, isOverdue: false, percent: 100, elapsedHours: 0 };
     const stuckTime = new Date(incident.stuckAt).getTime();
     const now = incident.resolvedAt ? new Date(incident.resolvedAt).getTime() : Date.now();
-    const elapsedHours = (now - stuckTime) / (1000 * 60 * 60);
+    if (!Number.isFinite(stuckTime) || !Number.isFinite(now)) {
+      return { hours: 72, minutes: 0, isOverdue: false, percent: 100, elapsedHours: 0 };
+    }
+    const elapsedHours = Math.max(0, (now - stuckTime) / (1000 * 60 * 60));
     const maxHours = incident.targetMaxHours || 72;
     const remaining = maxHours - elapsedHours;
 
@@ -410,11 +413,18 @@ export const StuckProjectsDesk: React.FC<Props> = ({
                     {onReferToWarehouse && (
                       <button
                         type="button"
-                        onClick={() => {
-                          const note = resolutionNote.trim() || 'کسری فوری قطعه سر پروژه — نیازمند تامین و ارسال از انبار';
-                          onReferToWarehouse(selectedProject, note);
+                        disabled={isResolving}
+                        onClick={async () => {
+                          if (isResolving) return;
+                          setIsResolving(true);
+                          try {
+                            const note = resolutionNote.trim() || 'کسری فوری قطعه سر پروژه — نیازمند تامین و ارسال از انبار';
+                            await onReferToWarehouse(selectedProject, note);
+                          } finally {
+                            setIsResolving(false);
+                          }
                         }}
-                        className="w-full py-2.5 px-3 rounded-lg bg-raised hover:bg-hover text-ink font-bold text-xs transition flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95 border border-line-strong"
+                        className="w-full py-2.5 px-3 rounded-lg bg-raised hover:bg-hover text-ink font-bold text-xs transition flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95 border border-line-strong disabled:opacity-50"
                       >
                         <Package className="w-4 h-4" />
                         <span>ارجاع فوری به کارتابل انبار (تامین قطعه/پیک)</span>
@@ -510,6 +520,9 @@ export const StuckProjectsDesk: React.FC<Props> = ({
                   key={p.id}
                   onClick={() => {
                     setSelectedProjectId(p.id);
+                    setResolutionNote('');
+                    setNewScheduledDate('');
+                    setResolutionError(null);
                     revealDetail();
                   }}
                   className={`p-3.5 rounded-lg border transition cursor-pointer text-right space-y-2 select-none ${

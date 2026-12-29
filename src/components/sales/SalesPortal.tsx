@@ -222,9 +222,9 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
       return;
     }
     setEditingBooking(b);
-    setEditCustomerName(b.customerName);
-    setEditCustomerPhone(b.customerPhone);
-    setEditAddress(b.address);
+    setEditCustomerName(b.customerName || '');
+    setEditCustomerPhone(b.customerPhone || '');
+    setEditAddress(b.address || '');
     setEditProducts(bookingProductCounts(b));
     setEditProposalImages(b.proposalImages || []);
     setEditIsSmart(b.isSmart);
@@ -337,6 +337,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
   const handleOpenDayModal = (dayCap: DailyLathCapacity) => {
     setBookingDayModal(dayCap);
     setSelectedDateKey(dayCap.date);
+    setJobDays(1);
     setFormError(null);
     setCloseReason('');
   };
@@ -1093,7 +1094,11 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
       {/* ================= مودال برنامه‌ریزی و ثبت پروژه برای روز انتخابی تقویم ================= */}
       {bookingDayModal && (() => {
         const modalDayCap = getDailyCapacity(bookingDayModal.date, bookings);
-        const dayBookings = bookings.filter((b) => b.requestedDate === bookingDayModal.date);
+        const dayBookings = bookings.filter(
+          (b) =>
+            b.requestedDate === bookingDayModal.date ||
+            Boolean(b.daysDetails?.some((d) => d.date === bookingDayModal.date))
+        );
         const isFull = modalDayCap.remainingLaths <= 0;
 
         return (
@@ -1611,7 +1616,7 @@ export const SalesPortal: React.FC<Props> = ({ currentUser, readOnly = false, pr
                   تاریخ نصب درخواستی (با کسر خودکار ظرفیت قبلی همین پروژه)
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-36 overflow-y-auto p-1 border border-line rounded-xl bg-canvas">
-                  {upcomingDays.slice(0, 30).map((day) => {
+                  {upcomingDays.slice(0, 90).map((day) => {
                     const cap = getDailyCapacity(day.dateKey, bookings, editingBooking.id);
                     const isSelected = editDateKey === day.dateKey;
                     const isFull = cap.remainingLaths <= 0;

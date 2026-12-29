@@ -136,7 +136,7 @@ export interface ItemBalanceResult {
 export function calculateItemBalances(request: MaterialRequest): ItemBalanceResult[] {
   const dispatches = request.dispatches || [];
 
-  return request.items.map((item) => {
+  return (request.items || []).map((item) => {
     let totalDispatched = 0;
     let totalReceived = 0;
 

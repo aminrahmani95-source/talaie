@@ -10,6 +10,7 @@ import {
   isProjectMultiDay,
   getProjectScheduleDays,
 } from './multiDay';
+import { formatJalali, toPersianDigits } from './jalali';
 
 const TEAM_DATE_SEP = '::';
 
@@ -167,9 +168,11 @@ export function getProjectDailyDurationHours(
   }
 
   // Check working day filter: 0=Sunday, 1=Monday, ..., 5=Friday, 6=Saturday
+  // Parse at local noon so negative UTC offsets never shift YYYY-MM-DD by -1 day
   const allowedDays = settings?.workingDaysPerWeek || [0, 1, 2, 3, 4, 6]; // Default: all except Friday (5)
   const isDateWorking = (dStr: string) => {
-    const d = new Date(dStr);
+    const m = String(dStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0) : new Date(dStr);
     return allowedDays.includes(d.getDay());
   };
 
@@ -303,7 +306,7 @@ export function detectScheduleConflicts(
         projectCode: p.code,
         projectTitle: p.title,
         dateKey: p.scheduledDate,
-        message: `تاریخ پایان پروژه (${p.endDate}) قبل از تاریخ شروع (${p.scheduledDate}) قرار دارد.`,
+        message: `تاریخ پایان پروژه (${toPersianDigits(formatJalali(p.endDate))}) قبل از تاریخ شروع (${toPersianDigits(formatJalali(p.scheduledDate))}) قرار دارد.`,
       });
     }
 

@@ -1110,7 +1110,13 @@ export const MonthPlanner: React.FC<Props> = ({
                 </label>
                 <select
                   value={proposedDate}
-                  onChange={(e) => setProposedDate(e.target.value)}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setProposedDate(nextStart);
+                    if (proposedEndDate && proposedEndDate < nextStart) {
+                      setProposedEndDate('');
+                    }
+                  }}
                   className="w-full rounded-md border border-line bg-canvas px-3 py-2 text-xs text-ink focus:border-brand"
                   required
                 >
@@ -1243,8 +1249,8 @@ export const MonthPlanner: React.FC<Props> = ({
                   درخواست‌دهنده: <span className="font-semibold text-ink">{reviewingRequest.requestedByUserName}</span>
                 </div>
                 <div>
-                  تغییر تاریخ: از <span className="font-mono text-ink-2">{reviewingRequest.previousScheduledDate}</span> به{' '}
-                  <span className="font-mono font-bold text-brand-ink">{reviewingRequest.proposedScheduledDate}</span>
+                  تغییر تاریخ: از <span className="font-mono text-ink-2">{toPersianDigits(formatJalali(reviewingRequest.previousScheduledDate))}</span> به{' '}
+                  <span className="font-mono font-bold text-brand-ink">{toPersianDigits(formatJalali(reviewingRequest.proposedScheduledDate))}</span>
                 </div>
                 {reviewingRequest.proposedTeamName && (
                   <div>

@@ -26,6 +26,7 @@ import {
 } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { useToday } from '../../hooks/useToday';
 import { getUpcomingDispatchProjects, needsWarehouseReceipt, relativeDayLabel, DISPATCH_HORIZON_DAYS } from '../../utils/warehouseLists';
 import type { WarehouseFlowView } from './WarehouseProjectFlow';
 import { WarehouseStageBadge } from './WarehouseStageBadge';
@@ -92,8 +93,8 @@ export const WarehouseDesk: React.FC<Props> = ({
   const [isSubmittingTicket, setIsSubmittingTicket] = useState(false);
   const [ticketError, setTicketError] = useState('');
 
-  // Dates
-  const todayKey = useMemo(() => getUpcomingDays(7)[0]?.dateKey || '', []);
+  // Dates (updates automatically across midnight)
+  const todayKey = useToday();
 
   // 1. Incoming goods pipeline projects (active projects awaiting receipt or in progress)
   const incomingGoodsProjects = useMemo(() => {
@@ -164,15 +165,11 @@ export const WarehouseDesk: React.FC<Props> = ({
     });
   }, [projects, todayKey]);
 
-  // 3. Urgent warehouse tickets
+  // 3. Urgent warehouse tickets (strictly warehouse-assigned/referred tickets only)
   const warehouseTickets = useMemo(() => {
     return tickets
-      .filter((t) => t.status === 'OPEN')
+      .filter((t) => t.status === 'OPEN' && (t.assignedRole === 'WAREHOUSE' || Boolean(t.referralNote)))
       .sort((a, b) => {
-        const aDirect = a.assignedRole === 'WAREHOUSE' || Boolean(a.referralNote);
-        const bDirect = b.assignedRole === 'WAREHOUSE' || Boolean(b.referralNote);
-        if (aDirect && !bDirect) return -1;
-        if (!aDirect && bDirect) return 1;
         if (a.isBlocking && !b.isBlocking) return -1;
         if (!a.isBlocking && b.isBlocking) return 1;
         return 0;

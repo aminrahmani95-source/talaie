@@ -72,12 +72,11 @@ describe('ProjectCard Action Hierarchy (Milestone 1A)', () => {
       })
     );
 
-    // Both actions must be available with shift completion as primary and full completion as accessible secondary
-    expect(html).toContain('پایان شیفت امروز (ثبت پیشرفت و ادامه در روز بعد)');
-    expect(html).toContain('نصب کل پروژه امروز تمام شد؟ ثبت اتمام کامل و ارسال به QC');
+    // Unified InstallationReportModal button is shown for all IN_PROGRESS projects
+    expect(html).toContain('ثبت گزارش نصب');
   });
 
-  it('Scenario 2: Project is IN_PROGRESS and on/after planned end date -> displays only the completion action', () => {
+  it('Scenario 2: Project is IN_PROGRESS and on/after planned end date -> displays unified installation report action', () => {
     const finalDayProject: Project = {
       ...baseProject,
       scheduledDate: '1403/01/01',
@@ -97,13 +96,10 @@ describe('ProjectCard Action Hierarchy (Milestone 1A)', () => {
       })
     );
 
-    // Full completion must be present
-    expect(html).toContain('ثبت اتمام کار و ارسال به QC');
-    // Shift log must NOT be present
-    expect(html).not.toContain('پایان شیفت امروز');
+    expect(html).toContain('ثبت گزارش نصب');
   });
 
-  it('Scenario 3: Single-visit project (no endDate) -> displays single full completion action', () => {
+  it('Scenario 3: Single-visit project (no endDate) -> displays unified installation report action', () => {
     const singleVisitProject: Project = {
       ...baseProject,
       endDate: undefined,
@@ -122,10 +118,7 @@ describe('ProjectCard Action Hierarchy (Milestone 1A)', () => {
       })
     );
 
-    // Full completion must be present
-    expect(html).toContain('ثبت اتمام کار و ارسال به QC');
-    // Shift log must NOT be present
-    expect(html).not.toContain('پایان شیفت امروز');
+    expect(html).toContain('ثبت گزارش نصب');
   });
 
   it('Scenario 4: Multi-visit project when PAUSED -> displays resumption and transit actions', () => {
@@ -313,8 +306,8 @@ describe('ProjectCard Action Hierarchy (Milestone 1A)', () => {
         onUpdateStatus: () => {},
       })
     );
-    expect(html).toContain('ادامه کارهای چندروزه (نیمه‌کاره)');
     expect(html).toContain('پروژه نیمه‌کاره');
+    expect(html).toContain('ادامه کار (اعلام حرکت به محل)');
   });
 
   it('Scenario 11: TechnicianDashboard displays overdue SCHEDULED projects from past days', () => {

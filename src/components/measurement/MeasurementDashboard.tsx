@@ -59,15 +59,27 @@ export const MeasurementDashboard: React.FC<Props> = ({
     (p) => Boolean(p.secondMeasurementDetails?.isReadinessApproved)
   );
 
+  const READINESS_TAG_RE = /\n?\[سقف و کناف:[^\]]*\]/g;
+
   const handleOpenForm = (proj: Project) => {
     setSelectedProjectId(proj.id);
     setVerifiedDimensions(proj.secondMeasurementDetails?.verifiedDimensions || '');
     const rawNotes = proj.secondMeasurementDetails?.siteReadinessNotes || '';
-    setSiteReadinessNotes(rawNotes);
-    const approved = Boolean(proj.secondMeasurementDetails?.isReadinessApproved);
-    setIsDrywallOk(approved || rawNotes.includes('سقف و کناف: تایید'));
-    setIsElectricalOk(approved || rawNotes.includes('برق 220 ولت: تایید'));
-    setIsAccessOk(approved || rawNotes.includes('دسترسی فضا: تایید'));
+    const cleanedNotes = rawNotes.replace(READINESS_TAG_RE, '').trim();
+    setSiteReadinessNotes(cleanedNotes);
+    const details = proj.secondMeasurementDetails;
+    if (!details) {
+      setIsDrywallOk(true);
+      setIsElectricalOk(true);
+      setIsAccessOk(true);
+    } else {
+      const tagMatches = rawNotes.match(READINESS_TAG_RE);
+      const lastTag = tagMatches ? tagMatches[tagMatches.length - 1] : '';
+      const approved = Boolean(details.isReadinessApproved);
+      setIsDrywallOk(lastTag ? lastTag.includes('سقف و کناف: تایید') : approved);
+      setIsElectricalOk(lastTag ? lastTag.includes('برق 220 ولت: تایید') : approved);
+      setIsAccessOk(lastTag ? lastTag.includes('دسترسی فضا: تایید') : approved);
+    }
     setPhotos(proj.secondMeasurementDetails?.photos || []);
     setError('');
   };
@@ -110,9 +122,11 @@ export const MeasurementDashboard: React.FC<Props> = ({
 
     try {
       const isApproved = isDrywallOk && isElectricalOk && isAccessOk;
+      const cleanNotes = siteReadinessNotes.replace(READINESS_TAG_RE, '').trim();
+      const readinessTag = `[سقف و کناف: ${isDrywallOk ? 'تایید' : 'دارای نقص'} | برق 220 ولت: ${isElectricalOk ? 'تایید' : 'دارای نقص'} | دسترسی فضا: ${isAccessOk ? 'تایید' : 'دارای نقص'}]`;
       await onSaveMeasurement(projectId, {
         verifiedDimensions: verifiedDimensions.trim(),
-        siteReadinessNotes: `${siteReadinessNotes.trim()}\n[سقف و کناف: ${isDrywallOk ? 'تایید' : 'دارای نقص'} | برق 220 ولت: ${isElectricalOk ? 'تایید' : 'دارای نقص'} | دسترسی فضا: ${isAccessOk ? 'تایید' : 'دارای نقص'}]`,
+        siteReadinessNotes: cleanNotes ? `${cleanNotes}\n${readinessTag}` : readinessTag,
         photos,
         isReadinessApproved: isApproved,
       });

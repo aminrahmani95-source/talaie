@@ -195,7 +195,9 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
     const qcRows = rows.filter((r) => r.f.awaitingQc);
     const oldestQc = qcRows.reduce((m, r) => Math.max(m, qcWaitingDays(r.p, todayKey) ?? 0), 0);
     const working = rows.filter((r) => r.p.status === 'IN_PROGRESS' || r.p.status === 'EN_ROUTE').length;
-    const blocking = tickets.filter((t) => t.status === 'OPEN' && t.isBlocking).length;
+    const blocking = tickets.filter(
+      (t) => t.status === 'OPEN' && t.isBlocking && projects.some((p) => p.id === t.projectId)
+    ).length;
     return {
       today: count('TODAY'),
       working,
