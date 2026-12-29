@@ -171,4 +171,78 @@ describe('triageAndDiscipline', () => {
     const scheduledAgain: Project = { ...pastPaused, ...patch };
     expect(isPausedProjectScheduledForTodayOrFuture(scheduledAgain, '2026-12-27')).toBe(true);
   });
+
+  it('does NOT falsely flag multi-day projects as STALE_OPEN when prior day report was submitted (PRJ-1026 & PRJ-1108)', () => {
+    const todayKey = '2026-12-29';
+
+    // Case 1 (PRJ-1026): Day 1 report submitted on 2026-12-28, duplicate open workSession left behind
+    const prj1026 = makeProject({
+      id: 'p-1026',
+      status: 'IN_PROGRESS',
+      scheduledDate: '2026-12-28',
+      endDate: '2026-12-29',
+      workSessions: [
+        { date: '2026-12-28', startedAt: '2026-12-28T08:12:11Z', byUserId: 'u-1', byUserName: 'سجاد' },
+        { date: '2026-12-28', startedAt: '2026-12-28T07:37:32Z', endedAt: '2026-12-28T13:05:44Z', byUserId: 'u-1', byUserName: 'سجاد' },
+      ],
+      dailyLogs: [
+        {
+          id: 'log-1',
+          date: '2026-12-28',
+          note: 'نصب پایه طبقه ۸',
+          photos: [],
+          byUserId: 'u-1',
+          byUserName: 'سجاد',
+          createdAt: '2026-12-28T13:05:44Z',
+          supervisorConfirmed: true,
+          installationReport: {
+            installedItem: 'شید',
+            actionsTaken: 'نصب پایه',
+            projectIssues: 'برق',
+            leftoverItems: 'نردبان',
+            nextActions: 'ادامه',
+            reportStatus: 'CONTINUING',
+            projectType: 'COMPLEMENTARY',
+          },
+        },
+      ],
+    });
+
+    // Case 2 (PRJ-1108): Day 2 report submitted & session closed on 2026-12-28; today tapped EN_ROUTE with old startedAt
+    const prj1108 = makeProject({
+      id: 'p-1108',
+      status: 'EN_ROUTE',
+      scheduledDate: '2026-12-24',
+      endDate: '2026-12-29',
+      scheduledDays: ['2026-12-24', '2026-12-28', '2026-12-29'],
+      startedAt: '2026-12-28T09:05:02Z',
+      workSessions: [
+        { date: '2026-12-28', startedAt: '2026-12-28T09:05:02Z', endedAt: '2026-12-28T17:39:15Z', byUserId: 'u-2', byUserName: 'فرهاد' },
+      ],
+      dailyLogs: [
+        {
+          id: 'log-2',
+          date: '2026-12-28',
+          note: 'نصب ۵ لت شید',
+          photos: [],
+          byUserId: 'u-2',
+          byUserName: 'فرهاد',
+          createdAt: '2026-12-28T17:39:15Z',
+          supervisorConfirmed: true,
+          installationReport: {
+            installedItem: 'شید',
+            actionsTaken: 'نصب ۵ لت',
+            projectIssues: 'زمان کم',
+            leftoverItems: 'خواب‌ها',
+            nextActions: 'ادامه کار',
+            reportStatus: 'CONTINUING',
+            projectType: 'NORMAL',
+          },
+        },
+      ],
+    });
+
+    const items = getUnresolvedTriageItems([prj1026, prj1108], todayKey);
+    expect(items).toEqual([]);
+  });
 });

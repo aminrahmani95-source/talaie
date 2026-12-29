@@ -58,26 +58,60 @@ export function getLatestMissedVisitLog(project: Project) {
   return null;
 }
 
+/** آیا برای تاریخ مشخص‌شده یا بعد از آن، گزارش نصب / تأیید سرپرست ثبت شده است؟ */
+function hasSubmittedReportOnOrAfter(project: Project, dateKey: string): boolean {
+  const logs = Array.isArray(project.dailyLogs) ? project.dailyLogs : [];
+  return logs.some((log) => {
+    if (!log || log.disciplineFlag === 'MISSED_VISIT') return false;
+    const hasReport = Boolean(log.installationReport || log.supervisorConfirmed);
+    if (!hasReport) return false;
+    const ld = normalizeDateKey(log.date);
+    return Boolean(ld && ld >= dateKey);
+  });
+}
+
 /** تاریخ باز ماندن پروژه‌ی EN_ROUTE یا IN_PROGRESS از روزهای قبل */
 export function getStaleOpenDateKey(project: Project, todayKey: string): string | null {
+  if (!todayKey) return null;
   if (project.status !== 'IN_PROGRESS' && project.status !== 'EN_ROUTE') return null;
 
   const sessions = project.workSessions || [];
   const openSession = [...sessions].reverse().find((s) => !s.endedAt && s.date);
   if (openSession?.date) {
     const d = normalizeDateKey(openSession.date);
-    if (d && d < todayKey) return d;
     if (d && d >= todayKey) return null;
+    if (d && d < todayKey) {
+      if (hasSubmittedReportOnOrAfter(project, d)) return null;
+      return d;
+    }
+  }
+
+  // پروژه‌ی چندروزه که دیروز گزارشش ثبت و شیفتش بسته شده و امروز دوباره «در مسیر» شده است
+  const hasClosedPriorSession = sessions.some((s) => Boolean(s.endedAt));
+  const scheduledDays = getProjectScheduleDays(project);
+  const isScheduledTodayOrFuture = scheduledDays.some((d) => d >= todayKey);
+  if (
+    project.status === 'EN_ROUTE' &&
+    isScheduledTodayOrFuture &&
+    (hasClosedPriorSession || hasSubmittedReportOnOrAfter(project, '1900-01-01'))
+  ) {
+    return null;
   }
 
   if (project.startedAt) {
     const started = localDateKey(new Date(project.startedAt));
-    if (started && started < todayKey) return started;
     if (started && started >= todayKey) return null;
+    if (started && started < todayKey) {
+      if (hasSubmittedReportOnOrAfter(project, started)) return null;
+      return started;
+    }
   }
 
   const lastScheduled = getLastScheduledDateKey(project);
-  if (lastScheduled && lastScheduled < todayKey) return lastScheduled;
+  if (lastScheduled && lastScheduled < todayKey) {
+    if (hasSubmittedReportOnOrAfter(project, lastScheduled)) return null;
+    return lastScheduled;
+  }
   return null;
 }
 

@@ -16,6 +16,7 @@ import {
 } from '../../utils/multiDay';
 import {
   getLatestMissedVisitLog,
+  getStaleOpenDateKey,
   isPausedProjectScheduledForTodayOrFuture,
 } from '../../utils/triageAndDiscipline';
 
@@ -24,39 +25,7 @@ import {
  * if a project is still EN_ROUTE or IN_PROGRESS from a previous calendar day.
  */
 export function getStaleOpenProjectDate(project: Project, todayKey: string): string | null {
-  if (!todayKey) return null;
-  if (project.status !== 'IN_PROGRESS' && project.status !== 'EN_ROUTE') return null;
-
-  const sessions = project.workSessions || [];
-  const openSession = [...sessions].reverse().find((s) => !s.endedAt && s.date);
-  if (openSession?.date) {
-    const normalized = openSession.date.replace(/\//g, '-').slice(0, 10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(normalized) && normalized < todayKey) {
-      return normalized;
-    }
-    if (normalized >= todayKey) return null;
-  }
-
-  if (project.startedAt) {
-    const startedDate = localDateKey(new Date(project.startedAt));
-    if (startedDate && startedDate < todayKey) {
-      return startedDate;
-    }
-    if (startedDate >= todayKey) return null;
-  }
-
-  if (project.scheduledDate) {
-    const lastDay =
-      project.endDate && project.endDate > project.scheduledDate
-        ? project.endDate
-        : project.scheduledDate;
-    const normalized = lastDay.replace(/\//g, '-').slice(0, 10);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(normalized) && normalized < todayKey) {
-      return normalized;
-    }
-  }
-
-  return null;
+  return getStaleOpenDateKey(project, todayKey);
 }
 
 function formatStaleDateLabel(dateKey: string): string {

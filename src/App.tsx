@@ -1962,12 +1962,9 @@ export const App: React.FC = () => {
     const isStaleForgotEnd = !isForgotStartFlow && Boolean(getStaleOpenDateKey(latestProject, todayKey));
 
     const existingSessions = latestProject.workSessions || [];
-    let updatedSessions = existingSessions;
-    if (existingSessions.length > 0 && !existingSessions[existingSessions.length - 1].endedAt) {
-      updatedSessions = existingSessions.map((s, idx) =>
-        idx === existingSessions.length - 1 ? { ...s, endedAt: nowIso } : s
-      );
-    }
+    const updatedSessions = existingSessions.some((s) => !s.endedAt)
+      ? existingSessions.map((s) => (!s.endedAt ? { ...s, endedAt: nowIso } : s))
+      : existingSessions;
 
     const isLeadCaller =
       currentUser.role === 'LEAD_TECHNICIAN' ||
@@ -2197,12 +2194,9 @@ export const App: React.FC = () => {
     if (!currentUser) return;
     const nowIso = new Date().toISOString();
     const existingSessions = project.workSessions || [];
-    const updatedSessions =
-      existingSessions.length > 0 && !existingSessions[existingSessions.length - 1].endedAt
-        ? existingSessions.map((s, idx) =>
-            idx === existingSessions.length - 1 ? { ...s, endedAt: nowIso } : s
-          )
-        : existingSessions;
+    const updatedSessions = existingSessions.some((s) => !s.endedAt)
+      ? existingSessions.map((s) => (!s.endedAt ? { ...s, endedAt: nowIso } : s))
+      : existingSessions;
     const patch: Partial<Project> = {
       status: 'COMPLETED',
       qcStatus: 'PENDING',
