@@ -3461,23 +3461,6 @@ export const App: React.FC = () => {
     };
   }, [viewProjects, viewTickets, viewMaterialRequests, salesBookings, hasScopedDailyView]);
 
-  if (authChecking) {
-    return <SplashScreen />;
-  }
-
-  // If no user is authenticated, render the dedicated secure login page
-  if (!currentUser) {
-    return (
-      <LoginModal
-        users={usersWithTeams}
-        isOpen={true}
-        isStandalone={true}
-        onSelectUser={handleLoginSuccess}
-      />
-    );
-  }
-
-  const { openTicketCount, openStuckCount, pendingQcCount, pendingMaterialCount, actionQueueCount, issuesCount } = navBadgeCounts;
   const pendingLeaveCount = useMemo(
     () => leaveRequests.filter((r) => r.status === 'PENDING').length,
     [leaveRequests]
@@ -3600,6 +3583,24 @@ export const App: React.FC = () => {
     },
     [currentUser]
   );
+
+  if (authChecking) {
+    return <SplashScreen />;
+  }
+
+  // If no user is authenticated, render the dedicated secure login page
+  if (!currentUser) {
+    return (
+      <LoginModal
+        users={usersWithTeams}
+        isOpen={true}
+        isStandalone={true}
+        onSelectUser={handleLoginSuccess}
+      />
+    );
+  }
+
+  const { openTicketCount, openStuckCount, pendingQcCount, pendingMaterialCount, actionQueueCount, issuesCount } = navBadgeCounts;
 
   const isQcManager = currentUser.role === 'QC_MANAGER';
   const isCoordinator = currentUser.role === 'SCHEDULING_COORDINATOR';
