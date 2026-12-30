@@ -8,6 +8,7 @@ import {
   isProjectScheduledOnDate,
   nextScheduleDayAfter,
   normalizeScheduleDays,
+  compareProjectsByScheduleTime,
 } from './multiDay';
 import { getProjectDailyDurationHours, detectScheduleConflicts } from './capacity';
 import { createTeamTransferPayload } from './teamTransfer';
@@ -116,5 +117,23 @@ describe('روزهای انتخابی (شنبه و چهارشنبه)', () => {
       lead
     );
     expect(events.some((e: any) => e.title === 'تغییر روزهای اجرای مأموریت')).toBe(true);
+  });
+
+  it('sorts daily projects chronologically by scheduledTime from earliest to latest', () => {
+    const unsorted = [
+      { code: 'PRJ-1003', scheduledTime: '14:30' },
+      { code: 'PRJ-1005', scheduledTime: '' },
+      { code: 'PRJ-1001', scheduledTime: '9:00' },
+      { code: 'PRJ-1002', scheduledTime: '۱۱:۱۵' },
+      { code: 'PRJ-1004', scheduledTime: '09:00' },
+    ];
+    const sorted = [...unsorted].sort(compareProjectsByScheduleTime);
+    expect(sorted.map((x) => x.code)).toEqual([
+      'PRJ-1001',
+      'PRJ-1004',
+      'PRJ-1002',
+      'PRJ-1003',
+      'PRJ-1005',
+    ]);
   });
 });

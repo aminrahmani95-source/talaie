@@ -13,6 +13,7 @@ import {
   getProjectScheduleDays,
   getCalendarDayDiff,
   scheduleDayLabel,
+  compareProjectsByScheduleTime,
 } from '../../utils/multiDay';
 import {
   getLatestMissedVisitLog,
@@ -183,21 +184,25 @@ export const TechnicianDashboard: React.FC<Props> = ({
     Boolean(p.qcDefects && p.qcDefects.some((d) => d.status !== 'RESOLVED' && d.status !== 'VERIFIED'));
 
   // 1) کارهای فوری / فعال امروز (در مسیر، در حال نصب، متوقف، رد QC، ایراد باز)
-  const activeTodayProjects = activeProjects.filter((p) => {
-    if (!isProjectAssignedToMe(p)) return false;
-    const isEnRouteOrInProgress = p.status === 'EN_ROUTE' || p.status === 'IN_PROGRESS';
-    return isEnRouteOrInProgress || hasUrgentIssue(p);
-  });
+  const activeTodayProjects = activeProjects
+    .filter((p) => {
+      if (!isProjectAssignedToMe(p)) return false;
+      const isEnRouteOrInProgress = p.status === 'EN_ROUTE' || p.status === 'IN_PROGRESS';
+      return isEnRouteOrInProgress || hasUrgentIssue(p);
+    })
+    .sort(compareProjectsByScheduleTime);
 
   // 2) ادامه کارهای چندروزه (نیمه‌کاره / PAUSED) — فقط اگر برای امروز برنامه‌ریزی داشته باشند.
   // پروژه‌های یک‌روزه‌ی نیمه‌کاره‌ای که تاریخشان گذشته و هنوز روز ادامه‌ای از طرف مدیر نگرفته‌اند
   // (مثل PRJ-1110 و PRJ-1108) در داشبورد سرپرست نمایش داده نمی‌شوند تا مدیر در تقویم برایشان تاریخ بگذارد.
-  const pausedMultiDayProjects = activeProjects.filter((p) => {
-    if (!isProjectAssignedToMe(p)) return false;
-    if (hasUrgentIssue(p)) return false;
-    if (p.status !== 'PAUSED') return false;
-    return isPausedProjectScheduledForTodayOrFuture(p, todayKey) && isProjectScheduledOnDate(p, todayKey);
-  });
+  const pausedMultiDayProjects = activeProjects
+    .filter((p) => {
+      if (!isProjectAssignedToMe(p)) return false;
+      if (hasUrgentIssue(p)) return false;
+      if (p.status !== 'PAUSED') return false;
+      return isPausedProjectScheduledForTodayOrFuture(p, todayKey) && isProjectScheduledOnDate(p, todayKey);
+    })
+    .sort(compareProjectsByScheduleTime);
 
   const openProjectIds = new Set([
     ...activeTodayProjects.map((p) => p.id),
@@ -251,12 +256,14 @@ export const TechnicianDashboard: React.FC<Props> = ({
     : 0;
 
   // SCHEDULED JOBS for selected date — شامل کارهای باز/بازمانده‌ای که تاریخشان همین روز است
-  // تا بخش «مأموریت‌های امروز» هیچ‌وقت خالی و گمراه‌کننده نشود.
-  const filteredScheduledProjects = activeProjects.filter((p) => {
-    if (!isProjectScheduledOnDate(p, selectedDateKey)) return false;
-    if (isLead && viewScope === 'ALL_DAY_JOBS') return true;
-    return isProjectAssignedToMe(p);
-  });
+  // تا بخش «مأموریت‌های امروز» هیچ‌وقت خالی و گمراه‌کننده نشود؛ مرتب‌شده از زودترین ساعت به دیرترین.
+  const filteredScheduledProjects = activeProjects
+    .filter((p) => {
+      if (!isProjectScheduledOnDate(p, selectedDateKey)) return false;
+      if (isLead && viewScope === 'ALL_DAY_JOBS') return true;
+      return isProjectAssignedToMe(p);
+    })
+    .sort(compareProjectsByScheduleTime);
 
   // برای جلوگیری از نمایش تکراری کارت، پروژه‌هایی که همین الان در بخش «مأموریت‌های روز انتخاب‌شده»
   // نمایش داده می‌شوند، از لیست کارت‌های بخش بالا حذف می‌شوند (ولی هشدار بازماندگی و قفل الزامی حفظ می‌شود).

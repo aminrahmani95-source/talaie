@@ -255,3 +255,32 @@ export function calculateWorkSessionsSummary(
     text: `مجموع: ${toPersianDigits(formattedHours)} ساعت در ${toPersianDigits(uniqueDaysCount)} روز`,
   };
 }
+
+function parseScheduleTimeMinutes(raw?: string | null): number {
+  if (!raw) return Number.MAX_SAFE_INTEGER;
+  const ascii = String(raw)
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .trim();
+  const m = ascii.match(/(\d{1,2})\s*:\s*(\d{1,2})/);
+  if (!m) return Number.MAX_SAFE_INTEGER;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(min) || h < 0 || h > 23 || min < 0 || min > 59) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  return h * 60 + min;
+}
+
+/**
+ * Sorts projects within a day chronologically from earliest to latest scheduledTime
+ * (e.g., 09:00 first, 11:00 second, 14:00 last; items without a valid time go at the end).
+ */
+export function compareProjectsByScheduleTime(
+  a: Pick<Project, 'scheduledTime' | 'code'>,
+  b: Pick<Project, 'scheduledTime' | 'code'>
+): number {
+  const diff = parseScheduleTimeMinutes(a.scheduledTime) - parseScheduleTimeMinutes(b.scheduledTime);
+  if (diff !== 0) return diff;
+  return (a.code || '').localeCompare(b.code || '', undefined, { numeric: true });
+}

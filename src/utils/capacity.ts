@@ -9,6 +9,7 @@ import {
   isProjectScheduledOnDate,
   isProjectMultiDay,
   getProjectScheduleDays,
+  compareProjectsByScheduleTime,
 } from './multiDay';
 import { formatJalali, toPersianDigits } from './jalali';
 
@@ -228,11 +229,13 @@ export function calculateTeamDayLoad(
 ): DayTeamLoad {
   const activeStatuses = new Set(['SCHEDULED', 'EN_ROUTE', 'IN_PROGRESS', 'PAUSED']);
 
-  const assignedProjects = projects.filter((p) => {
-    if (p.assignedTeamId !== teamId) return false;
-    if (!activeStatuses.has(p.status)) return false;
-    return isProjectOnDate(p, dateKey);
-  });
+  const assignedProjects = projects
+    .filter((p) => {
+      if (p.assignedTeamId !== teamId) return false;
+      if (!activeStatuses.has(p.status)) return false;
+      return isProjectOnDate(p, dateKey);
+    })
+    .sort(compareProjectsByScheduleTime);
 
   const totalWorkloadHours = assignedProjects.reduce((sum, p) => {
     return sum + getProjectDailyDurationHours(p, dateKey, settings);

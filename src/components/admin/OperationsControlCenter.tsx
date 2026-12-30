@@ -16,7 +16,7 @@ import { backupAgeDays, getLastBackup } from '../../utils/backup';
 import { toPersianDigits, formatJalali } from '../../utils/jalali';
 import { getDisplayName } from '../../utils/technicianName';
 import { getUserRoleLabel } from '../../utils/roleLabels';
-import { isProjectMultiDay, isProjectScheduledOnDate } from '../../utils/multiDay';
+import { isProjectMultiDay, isProjectScheduledOnDate, compareProjectsByScheduleTime } from '../../utils/multiDay';
 import { getHandoverEvidence } from '../../utils/qcWorkflow';
 import {
   ACTION_GROUP,
@@ -235,8 +235,10 @@ export const OperationsControlCenter: React.FC<OperationsControlCenterProps> = (
             p.status === 'EN_ROUTE' ||
             p.status === 'STUCK'
         )
-        .sort((a, b) => rank(a) - rank(b));
-      const tomorrow = open.filter((p) => p.scheduledDate === tomorrowKey || isProjectScheduledOnDate(p, tomorrowKey));
+        .sort((a, b) => rank(a) - rank(b) || compareProjectsByScheduleTime(a, b));
+      const tomorrow = open
+        .filter((p) => p.scheduledDate === tomorrowKey || isProjectScheduledOnDate(p, tomorrowKey))
+        .sort(compareProjectsByScheduleTime);
       const activeProject = today[0] || null;
       const status: keyof typeof TEAM_STATUS = !activeProject
         ? 'AVAILABLE'

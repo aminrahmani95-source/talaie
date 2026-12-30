@@ -37,7 +37,7 @@ import { OverflowMenu } from '../ui/OverflowMenu';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { StatusPill } from '../ui/StatusPill';
-import { isProjectScheduledOnDate, getMultiDayProgress, isProjectMultiDay, isContiguousDays, hasCustomScheduleDays, getProjectScheduleDays, scheduleDayLabel } from '../../utils/multiDay';
+import { isProjectScheduledOnDate, getMultiDayProgress, isProjectMultiDay, isContiguousDays, hasCustomScheduleDays, getProjectScheduleDays, scheduleDayLabel, compareProjectsByScheduleTime } from '../../utils/multiDay';
 import {
   detectScheduleConflicts,
   calculateTeamDayLoad,
@@ -870,7 +870,9 @@ export const MonthPlanner: React.FC<Props> = ({
           }`}
         >
           {displayedDays.map((day) => {
-            const dayProjects = projects.filter((p) => isProjectScheduledOnDate(p, day.dateKey));
+            const dayProjects = projects
+              .filter((p) => isProjectScheduledOnDate(p, day.dateKey))
+              .sort(compareProjectsByScheduleTime);
             // bookings the customer asked for on this day that have no team yet: shown in the day
             // itself, so the planner sees the day's demand where he assigns it
             const dayBookings = unassignedSalesBookings.filter((b) => b.requestedDate === day.dateKey);
