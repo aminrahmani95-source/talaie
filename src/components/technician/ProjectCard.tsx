@@ -25,6 +25,7 @@ import {
   Users,
   RefreshCw,
   ChevronDown,
+  History,
 } from 'lucide-react';
 import { toPersianDigits, localDateKey, getDayInfoFromDateKey } from '../../utils/jalali';
 import { ActiveJobTimer } from '../ActiveJobTimer';
@@ -47,6 +48,8 @@ import { isHandoverGatePassed } from '../../utils/roleGuards';
 import { triggerToast } from '../Toast';
 import { getProjectCrew, isProjectSupervisor } from '../../utils/crew';
 import { getProjectPhaseNumber, getProjectTotalPhases } from '../../utils/workPhases';
+import { extractProjectInstallationReports } from '../../utils/installationReport';
+import { ProjectHistoryModal } from './ProjectHistoryModal';
 
 export interface ProjectSyncBadgeState {
   state: 'SYNCING' | 'WAITING' | 'HELD' | 'FAILED';
@@ -58,7 +61,7 @@ interface Props {
   project: Project;
   currentUser: User;
   onViewProposal: (project: Project) => void;
-  onOpenToolChecklist: (project: Project) => void;
+  onOpenToolChecklist?: (project: Project) => void;
   onOpenTicketModal: (project: Project) => void;
   onOpenCompletionModal: (project: Project) => void;
   onOpenDailyLogModal?: (project: Project) => void;
@@ -96,7 +99,6 @@ export const ProjectCard: React.FC<Props> = ({
   project,
   currentUser,
   onViewProposal,
-  onOpenToolChecklist,
   onOpenTicketModal,
   onOpenCompletionModal,
   onOpenDailyLogModal,
@@ -136,9 +138,16 @@ export const ProjectCard: React.FC<Props> = ({
   // سرپرست سر کار: کارهای کم‌تکرار (متریال، ایراد، ابزار، …) پشت یک دکمه
   const [moreOpen, setMoreOpen] = useState(false);
   const [isNavigateOpen, setIsNavigateOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isPreInstallModalOpen, setIsPreInstallModalOpen] = useState(false);
   const [resolvingDefectId, setResolvingDefectId] = useState<string | null>(null);
   const [resolvingNotes, setResolvingNotes] = useState<string>('');
+
+  const projectHistoryCount = useMemo(() => {
+    const reportsCount = extractProjectInstallationReports(project).length;
+    const ticketsCount = (tickets || []).filter((t) => t.projectId === project.id).length;
+    return reportsCount + ticketsCount;
+  }, [project, tickets]);
 
   const isStuck = project.status === 'STUCK';
   const isInProgress = project.status === 'IN_PROGRESS';
@@ -410,16 +419,28 @@ export const ProjectCard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Special Tools Assigned Banner */}
-      {project.specialTools && project.specialTools.length > 0 && (
-        <div className="bg-raised border border-brand/40 rounded-xl p-2.5 text-xs flex items-center justify-between text-brand-soft">
-          <div className="flex items-center gap-2 font-bold">
-            <Wrench className="w-4 h-4 text-brand-ink shrink-0" />
-            <span>ابزار ویژه تحویلی این مأموریت: {project.specialTools.join('، ')}</span>
+      {/* Special Tools Assigned Banner (ابزار خاص مورد نیاز) */}
+      {((project.specialTools && project.specialTools.length > 0) ||
+        (project.customToolsNotes && project.customToolsNotes.trim())) && (
+        <div className="bg-amber-500/10 border border-amber-500/35 rounded-xl p-2.5 text-xs space-y-1 text-ink">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-300">
+              <Wrench className="w-4 h-4 shrink-0" />
+              <span>
+                {project.specialTools && project.specialTools.length > 0
+                  ? `ابزار خاص مورد نیاز: ${project.specialTools.join('، ')}`
+                  : 'یادداشت ابزار خاص:'}
+              </span>
+            </div>
+            <span className="text-[11px] bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded font-bold shrink-0">
+              ابزار خاص
+            </span>
           </div>
-          <span className="text-[11px] bg-brand/20 text-brand-ink px-2 py-0.5 rounded font-bold shrink-0">
-            همراه خودرو
-          </span>
+          {project.customToolsNotes && project.customToolsNotes.trim() && (
+            <p className="text-[11.5px] text-ink-2 leading-relaxed whitespace-pre-wrap pr-6">
+              {project.customToolsNotes.trim()}
+            </p>
+          )}
         </div>
       )}
 
@@ -872,55 +893,78 @@ export const ProjectCard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ردیف دسترسی سریع: تماس، مسیریابی، پروپوزال و ابزار — همیشه روی کارت اصلی */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-        {project.customerPhone && (
-          <a
-            href={`tel:${project.customerPhone}`}
-            aria-label={`تماس تلفنی با مشتری ${project.customerName || ''}`}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-            title={`تماس با ${project.customerPhone}`}
-          >
-            <Phone className="w-4 h-4 text-brand-ink shrink-0" />
-            <span className="font-semibold">تماس</span>
-          </a>
-        )}
+      {/* ردیف دسترسی سریع: تماس، مسیریابی، پروپوزال و سوابق (در صورت وجود گزارش یا تیکت) */}
+      {(() => {
+        const hasPhone = Boolean(project.customerPhone);
+        const hasNav = Boolean(project.locationUrl || project.address);
+        const hasProposal = (project.proposalImages?.length ?? 0) > 0;
+        const hasHistory = projectHistoryCount > 0;
+        const quickCount =
+          Number(hasPhone) + Number(hasNav) + Number(hasProposal) + Number(hasHistory);
+        if (quickCount === 0) return null;
+        const gridCols =
+          quickCount >= 4
+            ? 'grid-cols-2 sm:grid-cols-4'
+            : quickCount === 3
+            ? 'grid-cols-2 sm:grid-cols-3'
+            : quickCount === 2
+            ? 'grid-cols-2'
+            : 'grid-cols-1';
+        return (
+          <div className={`grid ${gridCols} gap-2 text-xs`}>
+            {hasPhone && (
+              <a
+                href={`tel:${project.customerPhone}`}
+                aria-label={`تماس تلفنی با مشتری ${project.customerName || ''}`}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                title={`تماس با ${project.customerPhone}`}
+              >
+                <Phone className="w-4 h-4 text-brand-ink shrink-0" />
+                <span className="font-semibold">تماس</span>
+              </a>
+            )}
 
-        {(project.locationUrl || project.address) && (
-          <button
-            type="button"
-            onClick={() => setIsNavigateOpen(true)}
-            aria-label={`مسیریابی آدرس ${project.address}`}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-            title="مسیریابی با نشان / بلد"
-          >
-            <Navigation className="w-4 h-4 text-brand-ink shrink-0" />
-            <span className="font-semibold">مسیریابی</span>
-          </button>
-        )}
+            {hasNav && (
+              <button
+                type="button"
+                onClick={() => setIsNavigateOpen(true)}
+                aria-label={`مسیریابی آدرس ${project.address}`}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                title="مسیریابی با نشان / بلد"
+              >
+                <Navigation className="w-4 h-4 text-brand-ink shrink-0" />
+                <span className="font-semibold">مسیریابی</span>
+              </button>
+            )}
 
-        {(project.proposalImages?.length ?? 0) > 0 && (
-          <button
-            type="button"
-            onClick={() => onViewProposal(project)}
-            aria-label="مشاهده پروپوزال و نقشه"
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-brand/15 hover:bg-brand/25 border border-brand/40 text-brand-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-          >
-            <FileText className="w-4 h-4 shrink-0" />
-            <span className="font-semibold">پروپوزال</span>
-          </button>
-        )}
+            {hasProposal && (
+              <button
+                type="button"
+                onClick={() => onViewProposal(project)}
+                aria-label="مشاهده پروپوزال و نقشه"
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-brand/15 hover:bg-brand/25 border border-brand/40 text-brand-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <FileText className="w-4 h-4 shrink-0" />
+                <span className="font-semibold">پروپوزال</span>
+              </button>
+            )}
 
-        <button
-          type="button"
-          onClick={() => onOpenToolChecklist(project)}
-          aria-label="چک‌لیست ابزار مورد نیاز"
-          className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-        >
-          <Wrench className="w-4 h-4 text-ink-3 shrink-0" />
-          <span className="font-semibold">ابزار</span>
-        </button>
-      </div>
+            {hasHistory && (
+              <button
+                type="button"
+                onClick={() => setIsHistoryOpen(true)}
+                aria-label={`مشاهده سوابق پروژه (${toPersianDigits(projectHistoryCount)} مورد)`}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-raised hover:bg-hover border border-line-strong text-ink transition-colors min-h-[46px] active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <History className="w-4 h-4 text-brand-ink shrink-0" />
+                <span className="font-semibold">
+                  {`سوابق (${toPersianDigits(projectHistoryCount)})`}
+                </span>
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ردیف اقدام‌های کارگاهی: ثبت ایراد، درخواست متریال و اعلام توقف — همیشه مستقیم روی کارت */}
       {!isCompleted && (canOperate || !(isScheduled || isPaused || isEnRoute || isInProgress)) && (
@@ -1151,6 +1195,14 @@ export const ProjectCard: React.FC<Props> = ({
         locationUrl={project.locationUrl}
         title={`${project.code} • ${project.title}`}
       />
+
+      {isHistoryOpen && (
+        <ProjectHistoryModal
+          project={project}
+          tickets={tickets}
+          onClose={() => setIsHistoryOpen(false)}
+        />
+      )}
 
       {/* Pre-Installation Photos Mandatory Gate Modal */}
       <PreInstallPhotoModal

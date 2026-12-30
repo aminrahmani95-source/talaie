@@ -366,4 +366,72 @@ describe('ProjectCard Action Hierarchy (Milestone 1A)', () => {
     expect(getStaleOpenProjectDate(freshBySession, '2026-12-19')).toBeNull();
     expect(getStaleOpenProjectDate(pausedProj, '2026-12-19')).toBeNull();
   });
+
+  it('Scenario 13: ProjectCard removes Tools button, shows History button only when reports/tickets exist, and displays specialTools + customToolsNotes', () => {
+    const cleanHtml = renderToString(
+      createElement(ProjectCard, {
+        project: { ...baseProject, specialTools: [], customToolsNotes: '' },
+        currentUser: mockUser,
+        onViewProposal: () => {},
+        onOpenTicketModal: () => {},
+        onOpenCompletionModal: () => {},
+        onUpdateStatus: () => {},
+        tickets: [],
+      })
+    );
+    expect(cleanHtml).not.toContain('چک‌لیست ابزار مورد نیاز');
+    expect(cleanHtml).not.toContain('سوابق (');
+    expect(cleanHtml).not.toContain('ابزار خاص مورد نیاز');
+
+    const withHistoryAndToolsHtml = renderToString(
+      createElement(ProjectCard, {
+        project: {
+          ...baseProject,
+          specialTools: ['فارسی‌بر', 'دریل سرکج'],
+          customToolsNotes: 'مته بلند همراه باشد',
+          dailyLogs: [
+            {
+              id: 'log-1',
+              date: '2026-12-28',
+              submittedByUserId: mockUser.id,
+              submittedByUserName: mockUser.name,
+              submittedAt: '2026-12-28T14:00:00Z',
+              activitiesSummary: 'نصب مرحله اول',
+              installationReport: {
+                installedItem: 'شید برقی',
+                actionsTaken: 'نصب ریل',
+                projectIssues: '-',
+                leftoverItems: '-',
+                nextActions: '-',
+                reportStatus: 'CONTINUING',
+                projectType: 'NORMAL',
+              },
+            },
+          ],
+        },
+        currentUser: mockUser,
+        onViewProposal: () => {},
+        onOpenTicketModal: () => {},
+        onOpenCompletionModal: () => {},
+        onUpdateStatus: () => {},
+        tickets: [
+          {
+            id: 't-1',
+            projectId: baseProject.id,
+            category: 'نقص قطعه',
+            description: 'کمبود پایه',
+            severity: 'MEDIUM',
+            status: 'RESOLVED',
+            reportedBy: mockUser.id,
+            reportedByName: mockUser.name,
+            createdAt: '2026-12-28T10:00:00Z',
+            resolutionNote: 'ارسال شد',
+          } as any,
+        ],
+      })
+    );
+    expect(withHistoryAndToolsHtml).toContain('سوابق (2)');
+    expect(withHistoryAndToolsHtml).toContain('ابزار خاص مورد نیاز: فارسی‌بر، دریل سرکج');
+    expect(withHistoryAndToolsHtml).toContain('مته بلند همراه باشد');
+  });
 });

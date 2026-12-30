@@ -914,6 +914,8 @@ export interface SystemSettings {
   visibilityWindowDays: number; // تعداد روزهای قابل مشاهده برای تکنسین‌ها (پیش‌فرض 4 روز)
   companyName: string;
   defaultTools: string[];
+  /** لیست ابزارهای خاص و کم‌تعداد (مثل فارسی‌بر، دریل سرکج، ...) قابل انتخاب در فرم ثبت پروژه */
+  specialToolsBank?: string[];
   defaultTeamDailyCapacityHours?: number | null; // ظرفیت کاری پیش‌فرض روزانه اکیپ‌ها به ساعت (تعیین توسط مدیر QC)
   workingDaysPerWeek?: number[]; // روزهای کاری مجاز هفته (پیش‌فرض: [0, 1, 2, 3, 4, 6] بدون جمعه)
   installationTeamCount?: number; // تعداد اکیپ‌های نصب برای محاسبه ظرفیت فروش (پیش‌فرض 2)

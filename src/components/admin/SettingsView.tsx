@@ -23,7 +23,7 @@ import {
 import { TabBar } from '../ui/TabBar';
 import { DashboardTitle } from '../ui/DashboardTitle';
 import { ClientErrorsPanel } from './ClientErrorsPanel';
-import { StorageService } from '../../utils/storage';
+import { StorageService, DEFAULT_SPECIAL_TOOLS } from '../../utils/storage';
 import { SupabaseSyncService, RealtimeConnectionStatus } from '../../utils/supabase';
 import { toPersianDigits } from '../../utils/jalali';
 import { CapacitySettingsCard } from './CapacitySettingsCard';
@@ -102,7 +102,11 @@ export const SettingsView: React.FC<Props> = ({
   const [leaveMinNotice, setLeaveMinNotice] = useState<number>(
     settings.leaveMinNoticeDays ?? 2
   );
-  const [tools, setTools] = useState<string[]>([...settings.defaultTools]);
+  const [specialToolsList, setSpecialToolsList] = useState<string[]>(() =>
+    settings.specialToolsBank && settings.specialToolsBank.length > 0
+      ? [...settings.specialToolsBank]
+      : [...DEFAULT_SPECIAL_TOOLS]
+  );
   const [newTool, setNewTool] = useState('');
 
   // Realtime connection status
@@ -130,21 +134,22 @@ export const SettingsView: React.FC<Props> = ({
   };
 
   const handleAddTool = () => {
-    if (!newTool.trim()) return;
-    if (tools.includes(newTool.trim())) {
-      alert('این ابزار در حال حاضر در لیست وجود دارد.');
+    const trimmed = newTool.trim();
+    if (!trimmed) return;
+    if (specialToolsList.includes(trimmed)) {
+      alert('این ابزار خاص در حال حاضر در لیست وجود دارد.');
       return;
     }
-    const updated = [...tools, newTool.trim()];
-    setTools(updated);
+    const updated = [...specialToolsList, trimmed];
+    setSpecialToolsList(updated);
     setNewTool('');
-    onUpdateSettings({ ...settings, defaultTools: updated });
+    onUpdateSettings({ ...settings, specialToolsBank: updated });
   };
 
   const handleRemoveTool = (toolToRemove: string) => {
-    const updated = tools.filter((t) => t !== toolToRemove);
-    setTools(updated);
-    onUpdateSettings({ ...settings, defaultTools: updated });
+    const updated = specialToolsList.filter((t) => t !== toolToRemove);
+    setSpecialToolsList(updated);
+    onUpdateSettings({ ...settings, specialToolsBank: updated });
   };
 
   const handleSaveGeneral = (e: React.FormEvent) => {
@@ -154,7 +159,7 @@ export const SettingsView: React.FC<Props> = ({
       ...settings,
       companyName: companyName.trim(),
       visibilityWindowDays: visibilityDays,
-      defaultTools: tools,
+      specialToolsBank: specialToolsList,
       defaultTeamDailyCapacityHours: capNum && !isNaN(capNum) && capNum > 0 ? capNum : null,
       leaveMonthlyQuotaDays: Math.max(1, Math.min(15, Math.floor(Number(leaveMonthlyQuota) || 2))),
       leaveMinNoticeDays: Math.max(0, Math.min(30, Math.floor(Number(leaveMinNotice) || 0))),
@@ -420,24 +425,30 @@ export const SettingsView: React.FC<Props> = ({
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-sm text-ink flex items-center gap-2">
               <Wrench className="w-4 h-4 text-brand-ink" aria-hidden="true" />
-              بانک پیش‌فرض ابزارها (تجهیزات دکمه «فول ابزار»)
+              لیست ابزارهای خاص (ویژه)
             </h3>
             <span className="text-xs text-brand-ink font-bold">
-              {toPersianDigits(tools.length)} قلم ابزار
+              {toPersianDigits(specialToolsList.length)} ابزار خاص
             </span>
           </div>
 
           <p className="text-xs text-ink-3">
-            ابزارهای این لیست، تجهیزاتی هستند که با کلیک روی دکمه «فول ابزار» به صورت خودکار برای مأموریت انتخاب می‌شوند.
+            اکیپ‌ها به‌صورت پیش‌فرض با ابزار کامل اعزام می‌شوند؛ ابزارهای این لیست فقط برای پروژه‌هایی که ابزار خاص نیاز دارند (مثل فارسی‌بر یا دریل سرکج) در فرم ثبت پروژه نمایش داده می‌شوند.
           </p>
 
-          {/* Add new tool input */}
+          {/* Add new special tool input */}
           <div className="flex items-center gap-2">
             <input
               type="text"
-              placeholder="نام ابزار جدید (مثلاً: دریل مگنتی، ریل‌بر برقی)..."
+              placeholder="نام ابزار خاص جدید (مثلاً: فارسی‌بر، دریل سرکج، نردبان ۴ متری)..."
               value={newTool}
               onChange={(e) => setNewTool(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddTool();
+                }
+              }}
               className="flex-1 text-xs p-2.5 rounded-md border border-line-strong focus:ring-2 focus:ring-brand bg-canvas text-ink placeholder-ink-3 dark:placeholder-[#64748B] outline-none"
             />
             <button
@@ -446,13 +457,13 @@ export const SettingsView: React.FC<Props> = ({
               className="px-5 py-2.5 bg-brand hover:bg-brand-hover text-on-brand rounded-md text-xs font-bold transition flex items-center gap-1 active:scale-95 min-h-[44px] cursor-pointer"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>افزودن به بانک</span>
+              <span>افزودن ابزار خاص</span>
             </button>
           </div>
 
-          {/* Tools List */}
+          {/* Special Tools List */}
           <div className="grid grid-cols-1 sm:grid-cols-2 @min-[700px]:grid-cols-3 gap-2 pt-2">
-            {tools.map((t) => (
+            {specialToolsList.map((t) => (
               <div
                 key={t}
                 className="flex items-center justify-between p-2.5 rounded-md border border-line-strong bg-raised text-xs text-ink"
@@ -462,8 +473,8 @@ export const SettingsView: React.FC<Props> = ({
                   type="button"
                   onClick={() => handleRemoveTool(t)}
                   className="p-1.5 text-ink-2 hover:text-rose-500 transition cursor-pointer"
-                  title="حذف از بانک"
-                  aria-label={`حذف ${t} از بانک ابزار`}
+                  title="حذف از لیست ابزارهای خاص"
+                  aria-label={`حذف ${t} از لیست ابزارهای خاص`}
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>

@@ -35,6 +35,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { ScheduleDaysPicker } from './ScheduleDaysPicker';
 import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompressor';
 import { SupabaseSyncService } from '../../utils/supabase';
+import { DEFAULT_SPECIAL_TOOLS } from '../../utils/storage';
 import { CloudImage } from '../common/CloudImage';
 import { ProductCountsInput } from '../sales/ProductCountsInput';
 import { normalizeLocationLink } from '../common/NavigateSheet';
@@ -274,13 +275,19 @@ export const ProjectFormModal: React.FC<Props> = ({
       ''
   );
 
-  // Tools checklist
-  const [isFullTools, setIsFullTools] = useState<boolean>(effective?.isFullTools ?? true);
-  const [toolsRequired, setToolsRequired] = useState<string[]>(
-    effective?.toolsRequired || settings.defaultTools
-  );
+  // ابزارها: اکیپ‌ها همیشه فول ابزار هستند؛ فقط ابزارهای خاص و یادداشت ابزار خاص انتخاب می‌شوند
+  const isFullTools = effective?.isFullTools ?? true;
+  const toolsRequired = effective?.toolsRequired || settings.defaultTools;
   const [customToolsNotes, setCustomToolsNotes] = useState(effective?.customToolsNotes || '');
   const [specialTools, setSpecialTools] = useState<string[]>(effective?.specialTools || []);
+  const availableSpecialTools = useMemo(() => {
+    const base =
+      settings.specialToolsBank && settings.specialToolsBank.length > 0
+        ? settings.specialToolsBank
+        : DEFAULT_SPECIAL_TOOLS;
+    // ابزارهای خاصی که قبلاً روی این پروژه ثبت شده‌اند (حتی اگر بعداً از تنظیمات حذف شده باشند) حفظ شوند
+    return Array.from(new Set([...base, ...specialTools]));
+  }, [settings.specialToolsBank, specialTools]);
   const [isForceMajeure, setIsForceMajeure] = useState<boolean>(effective?.isForceMajeure ?? false);
   const [salesRepName, setSalesRepName] = useState<string>(effective?.salesRepName || '');
   const [salesSignoffRequired, setSalesSignoffRequired] = useState<boolean>(Boolean(effective?.salesSignoffRequired));
@@ -300,30 +307,6 @@ export const ProjectFormModal: React.FC<Props> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const hasLeadTechnician = users.some((u) => u.role === 'LEAD_TECHNICIAN');
-
-  const handleToggleFullTools = () => {
-    if (!isFullTools) {
-      setIsFullTools(true);
-      setToolsRequired([...settings.defaultTools]);
-    } else {
-      setIsFullTools(false);
-      setToolsRequired([]);
-    }
-  };
-
-  const handleToolCheckbox = (tool: string) => {
-    let next: string[];
-    if (toolsRequired.includes(tool)) {
-      next = toolsRequired.filter((t) => t !== tool);
-      setIsFullTools(false);
-    } else {
-      next = [...toolsRequired, tool];
-      if (next.length === settings.defaultTools.length) {
-        setIsFullTools(true);
-      }
-    }
-    setToolsRequired(next);
-  };
 
   const handleTechnicianToggle = (userId: string) => {
     let next: string[];
@@ -1431,17 +1414,23 @@ export const ProjectFormModal: React.FC<Props> = ({
             );
           })()}
 
-          {/* 5. ابزار — پیش‌فرض فول ابزار است؛ فقط در صورت نیاز باز می‌شود */}
-          <details className="group bg-sunken border border-line rounded-lg">
+          {/* 5. ابزار خاص — اکیپ‌ها فول ابزار هستند؛ فقط در صورت نیاز به ابزار ویژه باز می‌شود */}
+          <details
+            open={specialTools.length > 0 || Boolean(customToolsNotes.trim())}
+            className="group bg-sunken border border-line rounded-lg"
+          >
             <summary className="list-none cursor-pointer p-4 flex items-center justify-between gap-2 select-none">
               <span className={sectionTitleCls}>
                 {stepBadge(5)}
                 <Wrench className="w-4 h-4 text-brand-ink" />
-                <span>ابزار</span>
+                <span>ابزار خاص (در صورت نیاز)</span>
               </span>
               <span className="flex items-center gap-2 text-[12px] text-ink-2">
-                {isFullTools ? 'فول ابزار' : `${toPersianDigits(toolsRequired.length)} ابزار`}
-                {specialTools.length > 0 && ` + ${toPersianDigits(specialTools.length)} ابزار ویژه`}
+                {specialTools.length > 0
+                  ? `${toPersianDigits(specialTools.length)} ابزار خاص`
+                  : customToolsNotes.trim()
+                  ? 'دارای یادداشت ابزار'
+                  : 'بدون ابزار خاص'}
                 <ChevronDown className="w-4 h-4 transition group-open:rotate-180" />
               </span>
             </summary>
@@ -1449,82 +1438,44 @@ export const ProjectFormModal: React.FC<Props> = ({
             <div className="px-4 pb-4 space-y-3">
               <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg space-y-2">
                 <span className="text-xs font-bold text-amber-800 dark:text-amber-300 block">
-                  ابزارهای ویژه و کم‌تعداد (تحویل به این اکیپ)
+                  ابزارهای ویژه و کم‌تعداد (در صورت انتخاب روی کارت سرپرست نمایش داده می‌شود)
                 </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {['فارسی‌بر', 'دریل سرکج', 'نردبان 4 متری', 'تراز لیزری 360', 'دستگاه شیارزن', 'پیچ‌بند ضربه‌ای'].map(
-                    (tool) => {
-                      const isChecked = specialTools.includes(tool);
-                      return (
-                        <button
-                          key={tool}
-                          type="button"
-                          aria-pressed={isChecked}
-                          onClick={() => {
-                            markDirty();
-                            setSpecialTools((prev) =>
-                              prev.includes(tool) ? prev.filter((t) => t !== tool) : [...prev, tool]
-                            );
-                          }}
-                          className={`text-xs px-2.5 py-1 rounded-md font-bold transition flex items-center gap-1 cursor-pointer ${
-                            isChecked
-                              ? 'bg-amber-400 text-black shadow-sm'
-                              : 'bg-canvas text-ink border border-line hover:border-amber-400/50'
-                          }`}
-                        >
-                          {isChecked ? '✓' : '+'} {tool}
-                        </button>
-                      );
-                    }
-                  )}
+                  {availableSpecialTools.map((tool) => {
+                    const isChecked = specialTools.includes(tool);
+                    return (
+                      <button
+                        key={tool}
+                        type="button"
+                        aria-pressed={isChecked}
+                        onClick={() => {
+                          markDirty();
+                          setSpecialTools((prev) =>
+                            prev.includes(tool) ? prev.filter((t) => t !== tool) : [...prev, tool]
+                          );
+                        }}
+                        className={`text-xs px-2.5 py-1 rounded-md font-bold transition flex items-center gap-1 cursor-pointer ${
+                          isChecked
+                            ? 'bg-amber-400 text-black shadow-sm'
+                            : 'bg-canvas text-ink border border-line hover:border-amber-400/50'
+                        }`}
+                      >
+                        {isChecked ? '✓' : '+'} {tool}
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-ink">چک‌لیست ابزار عمومی</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    markDirty();
-                    handleToggleFullTools();
-                  }}
-                  className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
-                    isFullTools ? 'bg-brand text-black' : 'bg-hover text-ink'
-                  }`}
-                >
-                  <Sparkles className="w-3 h-3" />
-                  <span>{isFullTools ? '✓ فول ابزار' : 'انتخاب همه'}</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {settings.defaultTools.map((tool) => {
-                  const checked = toolsRequired.includes(tool);
-                  return (
-                    <label
-                      key={tool}
-                      className={`flex items-center gap-2 p-2 rounded-md border text-xs cursor-pointer transition select-none ${
-                        checked ? 'border-brand bg-surface font-bold' : 'border-line bg-canvas'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => handleToolCheckbox(tool)}
-                        className="rounded w-4 h-4 accent-brand"
-                      />
-                      <span>{tool}</span>
-                    </label>
-                  );
-                })}
               </div>
 
               <textarea
                 rows={2}
-                aria-label="یادداشت ابزار"
-                placeholder="یادداشت ابزار (مثلاً: کابل‌کشی اضافه لازم است)"
+                aria-label="یادداشت ابزار خاص"
+                placeholder="یادداشت ابزار خاص (مثلاً: نردبان اضافه یا مته بلند لازم است)"
                 value={customToolsNotes}
-                onChange={(e) => setCustomToolsNotes(e.target.value)}
+                onChange={(e) => {
+                  markDirty();
+                  setCustomToolsNotes(e.target.value);
+                }}
                 className={inputCls}
               />
             </div>

@@ -19,12 +19,22 @@ export const DEFAULT_MASTER_TOOLS = [
   'کاور محافظ کف و کاور پرده ضدگردوغبار',
 ];
 
+export const DEFAULT_SPECIAL_TOOLS = [
+  'فارسی‌بر',
+  'دریل سرکج',
+  'نردبان 4 متری',
+  'تراز لیزری 360',
+  'دستگاه شیارزن',
+  'پیچ‌بند ضربه‌ای',
+];
+
 export const INITIAL_USERS: User[] = [];
 
 export const INITIAL_SETTINGS: SystemSettings = {
   visibilityWindowDays: 4, // پیش‌فرض 4 روز قابل مشاهده برای تکنسین‌ها
   companyName: 'گالری طلایی | طراحی، پرده و شید',
   defaultTools: DEFAULT_MASTER_TOOLS,
+  specialToolsBank: DEFAULT_SPECIAL_TOOLS,
 };
 
 export const INITIAL_TICKETS: Ticket[] = [];
