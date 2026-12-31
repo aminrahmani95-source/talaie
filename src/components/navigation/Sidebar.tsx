@@ -3,7 +3,7 @@ import type { User } from '../../types';
 import { getNavSections, BADGE_TONE_CLASS, formatBadge, type ManagerTab, type NavCounts } from './navConfig';
 import { LOGO_GOLD } from '../../assets/logo';
 import { getDisplayName } from '../../utils/technicianName';
-import { getUserRoleLabel } from '../../utils/roleLabels';
+import { getUserDisplayTitle } from '../../utils/roleLabels';
 
 interface Props extends NavCounts {
   activeTab: ManagerTab;
@@ -81,7 +81,7 @@ export const Sidebar: React.FC<Props> = ({ activeTab, onSelectTab, userRole, cur
           </span>
           <span className="min-w-0">
             <span className="block text-[13px] font-semibold text-ink truncate">{getDisplayName(currentUser.name)}</span>
-            <span className="block text-[11.5px] text-ink-3 truncate">{getUserRoleLabel(currentUser.role)}</span>
+            <span className="block text-[11.5px] text-ink-3 truncate">{getUserDisplayTitle(currentUser)}</span>
           </span>
         </div>
       )}

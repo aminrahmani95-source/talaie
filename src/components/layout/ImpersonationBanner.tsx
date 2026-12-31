@@ -2,7 +2,7 @@ import React from 'react';
 import { Eye, LogOut } from 'lucide-react';
 import type { User } from '../../types';
 import { getDisplayName } from '../../utils/technicianName';
-import { getUserRoleLabel } from '../../utils/roleLabels';
+import { getUserDisplayTitle } from '../../utils/roleLabels';
 
 interface Props {
   viewedUser: User;
@@ -21,7 +21,7 @@ export const ImpersonationBanner: React.FC<Props> = ({ viewedUser, impersonator,
       <span className="flex items-center gap-2 min-w-0">
         <Eye className="w-4 h-4 shrink-0" />
         <span className="truncate">
-          نمایش به‌عنوان <strong>{getDisplayName(viewedUser.name)}</strong> ({getUserRoleLabel(viewedUser.role)})
+          نمایش به‌عنوان <strong>{getDisplayName(viewedUser.name)}</strong> ({getUserDisplayTitle(viewedUser)})
         </span>
       </span>
       <button

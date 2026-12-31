@@ -6,7 +6,7 @@ import { Avatar } from './ui/Avatar';
 import { IconButton } from './ui/IconButton';
 import { getDisplayName } from '../utils/technicianName';
 import { LOGO_GOLD } from '../assets/logo';
-import { getUserRoleLabel } from '../utils/roleLabels';
+import { getUserDisplayTitle } from '../utils/roleLabels';
 import { NotificationBell } from './layout/NotificationBell';
 
 interface Props {
@@ -48,7 +48,7 @@ export const Header: React.FC<Props> = ({
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
-  const roleTitle = getUserRoleLabel(currentUser.role);
+  const roleTitle = getUserDisplayTitle(currentUser);
 
   return (
     <header

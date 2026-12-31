@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getUserRoleLabel } from '../../App';
+import { getUserDisplayTitle } from '../roleLabels';
 import { User } from '../../types';
 
 // Standard in-memory localStorage polyfill for Node test environment
@@ -76,6 +77,13 @@ describe('CEO / Management Impersonation & Panel Inspection', () => {
     expect(getUserRoleLabel('TECHNICIAN')).toBe('تکنسین نصب');
     expect(getUserRoleLabel('UNKNOWN_ROLE')).toBe('UNKNOWN_ROLE');
     expect(getUserRoleLabel(undefined)).toBe('کاربر');
+  });
+
+  it('prefers custom jobTitle over default role label when configured', () => {
+    expect(getUserDisplayTitle({ role: 'CEO', jobTitle: 'معاونت مدیرعامل' })).toBe('معاونت مدیرعامل');
+    expect(getUserDisplayTitle({ role: 'CEO', jobTitle: '   ' })).toBe('مدیرعامل');
+    expect(getUserDisplayTitle({ role: 'CEO' })).toBe('مدیرعامل');
+    expect(getUserDisplayTitle({ role: 'QC_MANAGER', jobTitle: 'مدیر فنی و عملیات' })).toBe('مدیر فنی و عملیات');
   });
 
   it('stores and restores the original CEO user during impersonation workflow', () => {

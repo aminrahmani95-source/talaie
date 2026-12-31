@@ -38,7 +38,7 @@ import {
   createSalesBooking,
   deleteSalesBooking,
 } from './utils/salesCapacity';
-import { getUserRoleLabel } from './utils/roleLabels';
+import { getUserDisplayTitle, getUserRoleLabel } from './utils/roleLabels';
 import { buildWarehouseReferralTicket } from './utils/ticketFactory';
 import { defaultTeamName, nextTeamCode, resolveProjectTeamName, resolveTeamDisplayName } from './utils/teamNaming';
 import { getIncompleteActivitiesSummary } from './utils/planProgress';
@@ -3473,7 +3473,7 @@ export const App: React.FC = () => {
 
     showToast(
       'info',
-      `ورود به پنل «${getDisplayName(targetUser.name)}» (${getUserRoleLabel(targetUser.role)}) انجام شد.`
+      `ورود به پنل «${getDisplayName(targetUser.name)}» (${getUserDisplayTitle(targetUser)}) انجام شد.`
     );
   };
 
@@ -3598,7 +3598,7 @@ export const App: React.FC = () => {
       console.warn('Could not clear impersonator CEO:', e);
     }
     setActiveTab(restoredCeo.role === 'CEO' ? 'ceo_home' : 'control');
-    showToast('success', `به حساب ${getUserRoleLabel(restoredCeo.role)} بازگشتید.`);
+    showToast('success', `به حساب ${getUserDisplayTitle(restoredCeo)} بازگشتید.`);
   };
 
   const handleLogout = async () => {

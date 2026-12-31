@@ -13,6 +13,8 @@ export interface User {
   name: string;
   phone: string;
   role: UserRole;
+  /** عنوان سمت نمایشی اختصاصی (مثلاً «معاونت مدیرعامل» در حالی که سطح دسترسی همان CEO است) */
+  jobTitle?: string;
   avatar?: string;
   active: boolean;
   teamId?: string; // شناسه اکیپ منتسب (در صورت عضویت در یکی از 2 اکیپ)

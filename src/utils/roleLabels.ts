@@ -1,3 +1,5 @@
+import type { User } from '../types';
+
 /** عنوان فارسی نقش کاربر (منبع واحد برای هدر، منوها و گزارش‌ها) */
 export function getUserRoleLabel(role?: string): string {
   switch (role) {
@@ -20,4 +22,15 @@ export function getUserRoleLabel(role?: string): string {
     default:
       return role || 'کاربر';
   }
+}
+
+/**
+ * عنوان سمت نمایشی فرد:
+ * اگر عنوان اختصاصی (jobTitle) برای این کاربر ثبت شده باشد (مثلاً «معاونت مدیرعامل») همان را برمی‌گرداند؛
+ * در غیر این صورت عنوان استاندارد نقش سیستمی را نمایش می‌دهد.
+ */
+export function getUserDisplayTitle(user?: Pick<User, 'role' | 'jobTitle'> | null): string {
+  const custom = user?.jobTitle?.trim();
+  if (custom) return custom;
+  return getUserRoleLabel(user?.role);
 }

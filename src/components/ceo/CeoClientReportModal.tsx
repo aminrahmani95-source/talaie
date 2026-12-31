@@ -16,6 +16,7 @@ import { Portal } from '../ui/Portal';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { triggerToast } from '../Toast';
 import { getDisplayName } from '../../utils/technicianName';
+import { getUserDisplayTitle } from '../../utils/roleLabels';
 import { toPersianDigits } from '../../utils/jalali';
 import { getCombinedProjectPhotos } from '../../utils/workPhases';
 import {
@@ -45,7 +46,7 @@ export const CeoClientReportModal: React.FC<Props> = ({
 
   const [audience, setAudience] = useState<CeoReportAudience>('CLIENT');
   const [issuerName, setIssuerName] = useState(() => getDisplayName(currentUser.name || 'مدیریت عامل'));
-  const [issuerTitle, setIssuerTitle] = useState('مدیرعامل گالری طلایی');
+  const [issuerTitle, setIssuerTitle] = useState(() => `${getUserDisplayTitle(currentUser)} گالری طلایی`);
   const [customNote, setCustomNote] = useState(DEFAULT_CLIENT_GREETING);
   const [includePhotos, setIncludePhotos] = useState(true);
   const [busyMode, setBusyMode] = useState<'share' | 'download' | 'pdf' | null>(null);

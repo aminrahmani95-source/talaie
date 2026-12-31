@@ -800,7 +800,7 @@ export const SupabaseSyncService = {
 
     const { data, error } = await client
       .from('profiles')
-      .select('id, name, phone, role, avatar, active')
+      .select('id, name, phone, role, job_title, avatar, active')
       .eq('id', userId)
       .maybeSingle();
 
@@ -815,6 +815,7 @@ export const SupabaseSyncService = {
       name: data.name,
       phone: data.phone,
       role: normalizeRole(data.role),
+      jobTitle: data.job_title || undefined,
       avatar: data.avatar || undefined,
       active: Boolean(data.active),
     };
@@ -828,7 +829,7 @@ export const SupabaseSyncService = {
 
     const { data, error, status } = await client
       .from('profiles')
-      .select('id, name, phone, role, avatar, active')
+      .select('id, name, phone, role, job_title, avatar, active')
       .order('name');
 
     if (error) {
@@ -873,6 +874,7 @@ export const SupabaseSyncService = {
         name: d.name,
         phone: d.phone,
         role: normalizeRole(d.role),
+        jobTitle: d.job_title || undefined,
         avatar: d.avatar || undefined,
         active: Boolean(d.active),
       }));
@@ -915,11 +917,38 @@ export const SupabaseSyncService = {
     };
   },
 
+  async adminSetJobTitle(targetId: string, jobTitle?: string | null): Promise<{ success: boolean; error?: string }> {
+    const client = this.getClient();
+    if (!client) return { success: false, error: 'سرویس اتصال در دسترس نیست.' };
+    if (!isValidUUID(targetId)) return { success: true };
+    try {
+      const clean = (jobTitle || '').trim() || null;
+      const { error } = await client.rpc('admin_set_job_title', {
+        target_id: targetId,
+        new_job_title: clean,
+      });
+      if (error) {
+        if (!isMissingRpcFunctionError(error)) {
+          return { success: false, error: error.message || 'خطا در ثبت عنوان سمت.' };
+        }
+        const { error: directErr } = await client
+          .from('profiles')
+          .update({ job_title: clean, updated_at: new Date().toISOString() })
+          .eq('id', targetId);
+        if (directErr) return { success: false, error: directErr.message || 'خطا در ثبت عنوان سمت.' };
+      }
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'خطا در ارتباط با سرور.' };
+    }
+  },
+
   async adminCreatePersonnel(payload: {
     name: string;
     phone: string;
     password: string;
     role: string;
+    jobTitle?: string;
   }): Promise<{ success: boolean; data?: any; error?: string }> {
     const client = this.getClient();
     if (!client) {
@@ -937,6 +966,10 @@ export const SupabaseSyncService = {
       if (error) {
         return { success: false, error: error.message || 'خطا در ثبت پرسنل در دیتابیس.' };
       }
+      const createdId = data?.user?.id ?? data?.id ?? (typeof data === 'string' ? data : null);
+      if (createdId && payload.jobTitle?.trim()) {
+        await this.adminSetJobTitle(String(createdId), payload.jobTitle.trim());
+      }
       return { success: true, data };
     } catch (err: any) {
       return { success: false, error: err.message || 'خطای غیرمنتظره در ارتباط با سرور' };
@@ -949,6 +982,7 @@ export const SupabaseSyncService = {
     phone?: string;
     role?: string;
     active?: boolean;
+    jobTitle?: string;
   }): Promise<{ success: boolean; error?: string }> {
     const client = this.getClient();
     if (!client) {
@@ -982,6 +1016,7 @@ export const SupabaseSyncService = {
         if (payload.phone) updateData.phone = payload.phone;
         if (payload.role) updateData.role = payload.role;
         if (payload.active !== undefined) updateData.active = payload.active;
+        if (payload.jobTitle !== undefined) updateData.job_title = payload.jobTitle.trim() || null;
         updateData.updated_at = new Date().toISOString();
 
         const { error: directErr } = await client
@@ -991,6 +1026,11 @@ export const SupabaseSyncService = {
 
         if (directErr) {
           return { success: false, error: error.message || directErr.message || 'خطا در ویرایش اطلاعات پرسنل در دیتابیس.' };
+        }
+      } else if (payload.jobTitle !== undefined) {
+        const titleRes = await this.adminSetJobTitle(payload.id, payload.jobTitle);
+        if (!titleRes.success) {
+          return titleRes;
         }
       }
       return { success: true };

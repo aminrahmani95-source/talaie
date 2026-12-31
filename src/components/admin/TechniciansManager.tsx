@@ -82,6 +82,7 @@ export const TechniciansManager: React.FC<Props> = ({
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('TECHNICIAN');
+  const [jobTitle, setJobTitle] = useState('');
   const [isActive, setIsActive] = useState<boolean>(true);
 
   // Async loading & error feedback
@@ -97,6 +98,7 @@ export const TechniciansManager: React.FC<Props> = ({
     setPhone('');
     setPassword('');
     setRole('TECHNICIAN');
+    setJobTitle('');
     setIsActive(true);
     setIsModalOpen(true);
   };
@@ -108,6 +110,7 @@ export const TechniciansManager: React.FC<Props> = ({
     setPhone(u.phone);
     setPassword('');
     setRole(u.role);
+    setJobTitle(u.jobTitle || '');
     setIsActive(u.active !== false);
     setIsModalOpen(true);
   };
@@ -159,6 +162,7 @@ export const TechniciansManager: React.FC<Props> = ({
 
     setIsSubmitting(true);
     const plainName = getDisplayName(trimmedName);
+    const cleanJobTitle = jobTitle.trim();
 
     try {
       if (editingUser) {
@@ -169,6 +173,7 @@ export const TechniciansManager: React.FC<Props> = ({
             phone: trimmedPhone,
             role,
             active: isActive,
+            jobTitle: cleanJobTitle,
           });
           if (!res.success) {
             setModalError(`ویرایش روی سرور انجام نشد: ${res.error || 'خطای نامشخص'}`);
@@ -181,6 +186,7 @@ export const TechniciansManager: React.FC<Props> = ({
           name: plainName,
           phone: trimmedPhone,
           role,
+          jobTitle: cleanJobTitle || undefined,
           active: isActive,
         };
         onSaveUser(updated);
@@ -192,6 +198,7 @@ export const TechniciansManager: React.FC<Props> = ({
             phone: trimmedPhone,
             password: toEnglishDigits(password.trim()),
             role,
+            jobTitle: cleanJobTitle || undefined,
           });
           if (!res.success) {
             setModalError(
@@ -208,6 +215,7 @@ export const TechniciansManager: React.FC<Props> = ({
           name: plainName,
           phone: trimmedPhone,
           role,
+          jobTitle: cleanJobTitle || undefined,
           active: true,
         };
         onSaveUser(newUser);
@@ -312,50 +320,51 @@ export const TechniciansManager: React.FC<Props> = ({
   });
 
   const getRoleBadge = (u: User) => {
+    const customLabel = u.jobTitle?.trim();
     if (u.role === 'CEO') {
       return {
-        label: 'مدیرعامل',
+        label: customLabel || 'مدیرعامل',
         classes: 'bg-raised text-ink-2 border border-line-strong',
       };
     }
     if (u.role === 'QC_MANAGER') {
       return {
-        label: 'مسئول QC و فنی',
+        label: customLabel || 'مسئول QC و فنی',
         classes: 'bg-brand/20 text-brand-soft border border-brand/40',
       };
     }
     if (u.role === 'SCHEDULING_COORDINATOR') {
       return {
-        label: 'مسئول هماهنگی و زمان‌بندی',
+        label: customLabel || 'مسئول هماهنگی و زمان‌بندی',
         classes: 'bg-blue-500/20 text-blue-300 border border-blue-500/40',
       };
     }
     if (u.role === 'SALES_REP' || (u.role as string) === 'SALES') {
       return {
-        label: 'کارشناس فروش',
+        label: customLabel || 'کارشناس فروش',
         classes: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
       };
     }
     if (u.role === 'MEASUREMENT_LEAD') {
       return {
-        label: 'مسئول متراژ دوم',
+        label: customLabel || 'مسئول متراژ دوم',
         classes: 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40',
       };
     }
     if (u.role === 'WAREHOUSE') {
       return {
-        label: 'مسئول انبار و تامین',
+        label: customLabel || 'مسئول انبار و تامین',
         classes: 'bg-orange-500/20 text-orange-300 border border-orange-500/40',
       };
     }
     if (u.role === 'LEAD_TECHNICIAN') {
       return {
-        label: 'سرپرست اکیپ نصب',
+        label: customLabel || 'سرپرست اکیپ نصب',
         classes: 'bg-raised text-ink-2 border border-line-strong',
       };
     }
     return {
-      label: 'تکنسین نصب',
+      label: customLabel || 'تکنسین نصب',
       classes: 'bg-zinc-500/20 text-ink border border-zinc-500/40',
     };
   };
@@ -1080,6 +1089,24 @@ export const TechniciansManager: React.FC<Props> = ({
                 تکنسین نصب
               </button>
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="tech-job-title" className="block text-xs font-bold text-ink-2 mb-1">
+              عنوان سمت نمایشی (اختیاری):
+            </label>
+            <input
+              id="tech-job-title"
+              type="text"
+              maxLength={80}
+              placeholder="مثلاً: معاونت مدیرعامل، قائم‌مقام، مدیر اجرایی (خالی = نام نقش)"
+              value={jobTitle}
+              onChange={(e) => setJobTitle(e.target.value)}
+              className="w-full text-sm p-2.5 rounded-md border border-line bg-canvas text-ink placeholder:text-ink-3"
+            />
+            <p className="text-[11px] text-ink-3 mt-1">
+              سطح دسترسی از روی «نقش سازمانی» تعیین می‌شود؛ اما در هدر، لیست پرسنل و امضای گزارش‌ها این عنوان نمایش داده می‌شود.
+            </p>
           </div>
 
           {editingUser && (
