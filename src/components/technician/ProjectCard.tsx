@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { NavigateSheet } from '../common/NavigateSheet';
 import { formatProductCounts, projectProductCounts } from '../../utils/productCounts';
-import { Project, User, ProjectStatus, MaterialRequest, Ticket } from '../../types';
+import { Project, User, ProjectStatus, MaterialRequest, Ticket, CeoDirective } from '../../types';
+import { CeoDirectivesPanel } from '../common/CeoDirectivesPanel';
 import {
   Clock,
   MapPin,
@@ -93,6 +94,8 @@ interface Props {
   staleBlockingJob?: Project;
   /** باز کردن پنجره تعیین تکلیف پروژه فراموش‌شده از روز قبل */
   onBlockedByStaleJob?: (staleJob: Project) => void;
+  /** دستورات پیگیری مدیرعامل (نمایش فشرده و فقط‌خواندنی برای سرپرست) */
+  ceoDirectives?: CeoDirective[];
 }
 
 export const ProjectCard: React.FC<Props> = ({
@@ -121,6 +124,7 @@ export const ProjectCard: React.FC<Props> = ({
   staleDateLabel,
   staleBlockingJob,
   onBlockedByStaleJob,
+  ceoDirectives = [],
 }) => {
   const [isRetryingSync, setIsRetryingSync] = useState(false);
   // مراحل کار (حرکت، شروع، پایان، اتمام) فقط با سرپرست همین پروژه است؛ بقیه‌ی نفرات تیکت و کسری ثبت می‌کنند
@@ -442,6 +446,16 @@ export const ProjectCard: React.FC<Props> = ({
             </p>
           )}
         </div>
+      )}
+
+      {/* دستورات پیگیری مدیرعامل (نمایش فقط برای سرپرست اکیپ و در صورت وجود دستور باز) */}
+      {currentUser.role === 'LEAD_TECHNICIAN' && ceoDirectives.length > 0 && (
+        <CeoDirectivesPanel
+          projectId={project.id}
+          currentUser={currentUser}
+          directives={ceoDirectives}
+          compact
+        />
       )}
 
       {/* Active Warehouse & Courier Referral Section */}

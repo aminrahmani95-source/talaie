@@ -39,7 +39,12 @@ export type ManagerTab =
   /** همه‌ی تیکت‌ها و نامه‌های ارجاع به کارفرما (مدیرعامل؛ برای بقیه زبانه‌ای در «پروژه‌ها») */
   | 'letters'
   /** درخواست‌ها و تقویم مرخصی پرسنل نصب */
-  | 'leaves';
+  | 'leaves'
+  /** پنل اختصاصی و یکپارچه مدیرعامل (۴ تب ساده و ضدخطا) */
+  | 'ceo_home'
+  | 'ceo_calendar'
+  | 'ceo_projects'
+  | 'ceo_insights';
 
 export interface NavCounts {
   pendingQcCount?: number;
@@ -86,6 +91,10 @@ const ITEM: Record<ManagerTab, Omit<NavItem, 'badge' | 'badgeTone'>> = {
   letters: { id: 'letters', label: 'تیکت‌ها و نامه‌ها', shortLabel: 'نامه‌ها', hint: 'همه‌ی تیکت‌ها و نامه‌های ارجاع به کارفرما', icon: FileText },
   leaves: { id: 'leaves', label: 'مرخصی پرسنل', shortLabel: 'مرخصی‌ها', hint: 'بررسی و تأیید درخواست‌های مرخصی نصب', icon: CalendarOff },
   settings: { id: 'settings', label: 'تنظیمات', shortLabel: 'تنظیمات', hint: 'پیکربندی و ابزارهای سیستم', icon: Settings },
+  ceo_home: { id: 'ceo_home', label: 'پیشخوان', shortLabel: 'پیشخوان', hint: 'جستجوی فوری کارفرما و نبض امروز شرکت', icon: Activity },
+  ceo_calendar: { id: 'ceo_calendar', label: 'تقویم', shortLabel: 'تقویم', hint: 'تقویم گذشته و آینده پروژه‌های نصب', icon: CalendarDays },
+  ceo_projects: { id: 'ceo_projects', label: 'پروژه‌ها', shortLabel: 'پروژه‌ها', hint: 'پرونده کامل، دستور پیگیری و خروجی گزارش', icon: FolderKanban },
+  ceo_insights: { id: 'ceo_insights', label: 'گزارش مدیریت', shortLabel: 'گزارش مدیریت', hint: 'عملکرد اکیپ‌ها، رضایت و شاخص‌های کیفیت', icon: BarChart3 },
 };
 
 function withBadges(id: ManagerTab, c: NavCounts): NavItem {
@@ -111,7 +120,7 @@ function withBadges(id: ManagerTab, c: NavCounts): NavItem {
 export function getNavSections(role: string | undefined, counts: NavCounts): NavSection[] {
   const mk = (ids: ManagerTab[]) => ids.map((id) => withBadges(id, counts));
   if (role === 'CEO') {
-    return [{ title: 'مدیریت', items: mk(['registry', 'letters', 'planner', 'leaves', 'sales']) }];
+    return [{ title: 'مدیریت عامل', items: mk(['ceo_home', 'ceo_calendar', 'ceo_projects', 'ceo_insights']) }];
   }
   if (role === 'WAREHOUSE') {
     const items = mk(['materials', 'planner']).map((it) =>
@@ -150,7 +159,7 @@ export function canonicalTab(tab: ManagerTab): ManagerTab {
 
 /** آیتم‌های ثابت نوار پایین موبایل؛ بقیه در شیت «بیشتر» قرار می‌گیرند */
 export function getBottomBarIds(role: string | undefined): ManagerTab[] {
-  if (role === 'CEO') return ['registry', 'letters', 'planner', 'sales'];
+  if (role === 'CEO') return ['ceo_home', 'ceo_calendar', 'ceo_projects', 'ceo_insights'];
   if (role === 'WAREHOUSE') return ['materials', 'planner'];
   return ['control', 'projects', 'planner', 'materials'];
 }

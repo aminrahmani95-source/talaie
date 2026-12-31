@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Project, User, SystemSettings, ProjectStatus, MaterialRequest, Ticket, LeaveRequest, LeaveType } from '../../types';
+import { Project, User, SystemSettings, ProjectStatus, MaterialRequest, Ticket, LeaveRequest, LeaveType, CeoDirective } from '../../types';
 import { ProjectCard, type ProjectSyncBadgeState } from './ProjectCard';
 import { LeaveRequestModal } from './LeaveRequestModal';
 import { Calendar, CalendarOff, Activity, Layers, AlertTriangle, CheckCircle2, PauseCircle, AlertOctagon, X } from 'lucide-react';
@@ -75,6 +75,8 @@ interface Props {
     reason: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   onCancelPendingLeave?: (leaveId: string) => Promise<{ ok: boolean; error?: string }>;
+  /** دستورات پیگیری مدیرعامل (برای نمایش به سرپرست) */
+  ceoDirectives?: CeoDirective[];
 }
 
 export const TechnicianDashboard: React.FC<Props> = ({
@@ -104,6 +106,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
   leaveRequests = [],
   onSubmitLeave,
   onCancelPendingLeave,
+  ceoDirectives = [],
 }) => {
   const isLead = currentUser.role === 'LEAD_TECHNICIAN';
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
@@ -317,6 +320,7 @@ export const TechnicianDashboard: React.FC<Props> = ({
       staleDateLabel={options.staleDateLabel}
       staleBlockingJob={primaryStaleJob}
       onBlockedByStaleJob={(staleJob) => setStaleModalProject(staleJob)}
+      ceoDirectives={ceoDirectives}
     />
   );
 

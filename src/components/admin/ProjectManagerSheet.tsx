@@ -45,7 +45,8 @@ import { compressImageFile, snapshotImageFiles } from '../../utils/imageCompress
 import { ProjectDetailReport } from '../common/ProjectDetailReport';
 import { InstallationReportSection } from '../common/InstallationReportSection';
 import { movePhotoBetweenGroups, PHOTO_GROUP_LABEL } from '../../utils/photoGroups';
-import { MaterialRequest, Project, ProjectAuditRecord, ProjectStatus, QCStatus, Ticket, User, InstallationTeam } from '../../types';
+import { MaterialRequest, Project, ProjectAuditRecord, ProjectStatus, QCStatus, Ticket, User, InstallationTeam, CeoDirective } from '../../types';
+import { CeoDirectivesPanel } from '../common/CeoDirectivesPanel';
 import { Sheet, Button, StatusPill, SegmentedControl, Badge } from '../ui';
 import { WarehouseStageBadge } from '../warehouse/WarehouseStageBadge';
 import { getWarehouseStage, warehouseAlert } from '../../utils/warehouseStatus';
@@ -136,6 +137,10 @@ export interface ProjectManagerSheetProps {
   renderIssuesPanel?: (project: Project) => React.ReactNode;
   /** زبانه‌ی «کنترل کیفیت»: فرم QC همین پروژه (از App) */
   renderQcPanel?: (project: Project) => React.ReactNode;
+  /** دستورات پیگیری مدیرعامل */
+  ceoDirectives?: CeoDirective[];
+  onResolveCeoDirective?: (directiveId: string, resolved: boolean, resolutionNote?: string) => Promise<boolean> | boolean;
+  onDeleteCeoDirective?: (directiveId: string) => Promise<boolean> | boolean;
 }
 
 const sectionCls =
@@ -177,6 +182,9 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
   layout = 'sheet',
   renderIssuesPanel,
   renderQcPanel,
+  ceoDirectives = [],
+  onResolveCeoDirective,
+  onDeleteCeoDirective,
 }) => {
   const workspace = layout === 'workspace';
   const [reportOpen, setReportOpen] = useState(false);
@@ -406,6 +414,15 @@ export const ProjectManagerSheet: React.FC<ProjectManagerSheetProps> = ({
 
   const infoTab = (
     <div className="space-y-4">
+      {ceoDirectives.some((d) => d.projectId === project.id) && (
+        <CeoDirectivesPanel
+          projectId={project.id}
+          currentUser={currentUser}
+          directives={ceoDirectives}
+          onResolveDirective={onResolveCeoDirective}
+          onDeleteDirective={onDeleteCeoDirective}
+        />
+      )}
       {!workspace && (<>
       <div className={`rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center gap-2.5 ${nextTone}`}>
         <div className="min-w-0 grow">

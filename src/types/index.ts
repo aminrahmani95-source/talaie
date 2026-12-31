@@ -1172,3 +1172,22 @@ export interface LeaveRequest {
   createdAt: string;
   updatedAt: string;
 }
+
+// ================= CEO DIRECTIVES (دستورات پیگیری مدیرعامل) =================
+
+export type CeoDirectivePriority = 'NORMAL' | 'URGENT';
+
+export interface CeoDirective {
+  id: string;
+  projectId: string;
+  authorId: string;
+  authorName: string;
+  message: string;
+  priority: CeoDirectivePriority;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolvedByName?: string;
+  resolutionNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}

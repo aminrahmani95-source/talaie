@@ -9,6 +9,7 @@ import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { formatJalali, getUpcomingDays, localDateKey, toPersianDigits } from '../../utils/jalali';
 import { detectScheduleConflicts } from '../../utils/capacity';
 import { getDisplayName } from '../../utils/technicianName';
+import { resolveProjectTeamName, resolveTeamDisplayName } from '../../utils/teamNaming';
 import { buildContinuationPhasePatch, getProjectPhaseNumber } from '../../utils/workPhases';
 import { isTeamActive } from '../../utils/coordinatorScope';
 import { getProjectScheduleDays, isContiguousDays } from '../../utils/multiDay';
@@ -161,6 +162,18 @@ export const ContinuationPhaseModal: React.FC<Props> = ({
     setError('');
     setSaving(true);
     try {
+      const resolvedTeamName =
+        resolveProjectTeamName(
+          {
+            assignedTeamId,
+            assignedTeamName: selectedTeam?.name || project.assignedTeamName,
+            leadTechnicianId: leadTechnicianId || undefined,
+          },
+          teams,
+          users,
+          teamMembers
+        ) ||
+        resolveTeamDisplayName(selectedTeam, users, teamMembers);
       const { patch } = buildContinuationPhasePatch(
         project,
         {
@@ -169,7 +182,7 @@ export const ContinuationPhaseModal: React.FC<Props> = ({
           scheduledDays: effectiveDates.days,
           scheduledTime,
           assignedTeamId,
-          assignedTeamName: selectedTeam?.name || project.assignedTeamName || '',
+          assignedTeamName: resolvedTeamName,
           leadTechnicianId: leadTechnicianId || undefined,
           assignedTechnicianIds: finalTechIds,
           requiredDurationHours: durationHours,
@@ -392,7 +405,7 @@ export const ContinuationPhaseModal: React.FC<Props> = ({
                   >
                     {activeTeams.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.name}
+                        {resolveTeamDisplayName(t, users, teamMembers)}
                       </option>
                     ))}
                   </select>

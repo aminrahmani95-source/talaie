@@ -22,6 +22,8 @@ import {
   LeaveRequest,
   LeaveStatus,
   LeaveType,
+  CeoDirective,
+  CeoDirectivePriority,
 } from './types';
 import { StorageService } from './utils/storage';
 import { TEST_USERS, DEFAULT_TEAMS, DEFAULT_TEAM_MEMBERS } from './utils/testUsers';
@@ -38,7 +40,7 @@ import {
 } from './utils/salesCapacity';
 import { getUserRoleLabel } from './utils/roleLabels';
 import { buildWarehouseReferralTicket } from './utils/ticketFactory';
-import { defaultTeamName, nextTeamCode } from './utils/teamNaming';
+import { defaultTeamName, nextTeamCode, resolveProjectTeamName, resolveTeamDisplayName } from './utils/teamNaming';
 import { getIncompleteActivitiesSummary } from './utils/planProgress';
 import { buildActionQueue } from './utils/actionQueue';
 import { captureArrayBaseline } from './utils/arrayRebase';
@@ -139,7 +141,13 @@ import {
   ReportStuckModal,
   ProjectManagerSheet,
   ContinuationPhaseModal,
+  CeoExecutiveHome,
+  CeoCalendarView,
+  CeoProjectsArchive,
+  CeoInsightsView,
+  CeoClientReportModal,
 } from './app/lazyScreens';
+import type { CeoProjectFilter } from './components/ceo/CeoProjectsArchive';
 import type { InstallationReportSubmitPayload } from './components/technician/InstallationReportModal';
 import { formatInstallationReportSummary } from './utils/installationReport';
 import {
@@ -292,6 +300,9 @@ export const App: React.FC = () => {
   const [tickets, setTickets] = useState<Ticket[]>(() => StorageService.getTickets());
   const [materialRequests, setMaterialRequests] = useState<MaterialRequest[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [ceoDirectives, setCeoDirectives] = useState<CeoDirective[]>([]);
+  const [ceoProjectFilter, setCeoProjectFilter] = useState<CeoProjectFilter>('ALL');
+  const [ceoReportProject, setCeoReportProject] = useState<Project | null>(null);
   const [settings, setSettings] = useState<SystemSettings>(() => StorageService.getSettings());
   const [scheduleChangeRequests, setScheduleChangeRequests] = useState<ScheduleChangeRequest[]>([]);
 
@@ -359,9 +370,11 @@ export const App: React.FC = () => {
         ? users.find((u) => u.id === team.supervisorId)
         : undefined;
       const supervisorDisplayName = supervisor ? getDisplayName(supervisor.name) : undefined;
-      const dynamicName = supervisorDisplayName
-        ? `اکیپ نصب ${supervisorDisplayName}`
-        : team.name;
+      const dynamicName = resolveTeamDisplayName(
+        { ...team, supervisorName: supervisorDisplayName },
+        users,
+        teamMembers
+      );
       const techMembers = teamMembers.filter((m) => m.teamId === team.id && m.roleInTeam === 'TECHNICIAN');
       const technicians = techMembers
         .map((m) => users.find((u) => u.id === m.userId))
@@ -575,6 +588,7 @@ export const App: React.FC = () => {
           SupabaseSyncService.fetchScheduleChangeRequests({ strict: true }).catch(() => null),
           SupabaseSyncService.fetchMaterialRequests({ strict: true }).catch(() => null),
           SupabaseSyncService.fetchLeaveRequests({ strict: true }).catch(() => null),
+          SupabaseSyncService.fetchCeoDirectives({ strict: true }).catch(() => null),
         ]);
 
         // Fetch projects with 1x automatic recovery if mobile network/JWT just woke up
@@ -613,7 +627,7 @@ export const App: React.FC = () => {
         SupabaseSyncService.processOfflineQueue(currentUser.id, () => sessionEpochRef.current);
 
         // Apply secondary tables as soon as they finish
-        const [cloudTickets, cloudUsers, cloudSettings, cloudTeams, cloudTeamMembers, cloudScheduleChanges, cloudMaterials, cloudLeaves] =
+        const [cloudTickets, cloudUsers, cloudSettings, cloudTeams, cloudTeamMembers, cloudScheduleChanges, cloudMaterials, cloudLeaves, cloudCeoDirectives] =
           await secondaryPromise;
 
         if (currentSeq !== fetchSeqRef.current || sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
@@ -649,6 +663,9 @@ export const App: React.FC = () => {
         }
         if (cloudLeaves !== null) {
           setLeaveRequests(cloudLeaves);
+        }
+        if (cloudCeoDirectives !== null) {
+          setCeoDirectives(cloudCeoDirectives);
         }
         if (mergedSettings) {
           setSettings((prev) => ({ ...prev, ...mergedSettings }));
@@ -889,6 +906,17 @@ export const App: React.FC = () => {
       }
     });
 
+    const unsubCeoDirectives = SupabaseSyncService.subscribeCeoDirectives(async () => {
+      if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+      try {
+        const cloud = await SupabaseSyncService.fetchCeoDirectives({ strict: true });
+        if (sessionEpochRef.current !== capturedEpoch || currentUser?.id !== capturedUserId) return;
+        setCeoDirectives(cloud);
+      } catch (err) {
+        console.warn('Realtime CEO directives refresh failed:', err);
+      }
+    });
+
     // Phones suspend the realtime connection while the app is in the background, so
     // changes made meanwhile were missed until a manual reload. Catch up on return.
     let lastCatchUp = Date.now();
@@ -959,6 +987,7 @@ export const App: React.FC = () => {
       window.clearTimeout(failReloadTimer);
       unsubMaterials();
       unsubLeaves();
+      unsubCeoDirectives();
       manualReconnectRef.current = null;
       if (quickRetryTimer !== null) window.clearTimeout(quickRetryTimer);
       window.clearTimeout(slowSyncTimer);
@@ -1070,13 +1099,23 @@ export const App: React.FC = () => {
     };
   }, [currentUser?.id, currentUser?.role]);
 
+  // ---- هم‌ترازی همیشگی نام اکیپ پروژه‌ها بر اساس نام سرپرست (حذف کامل نمایش عددی اکیپ در کل سامانه) ----
+  const normalizedProjects = useMemo(
+    () =>
+      projects.map((p) => {
+        const resolved = resolveProjectTeamName(p, teamsWithMembers, users, teamMembers);
+        return resolved && resolved !== p.assignedTeamName ? { ...p, assignedTeamName: resolved } : p;
+      }),
+    [projects, teamsWithMembers, users, teamMembers]
+  );
+
   // ---- تفکیک کارهای روزانه بین مدیر QC و هماهنگ‌کننده (فقط مدیر QC / فقط هماهنگ‌کننده / هر دو) ----
   const myCoordinatorTeamIds = useMemo(() => coordinatorTeamIds(currentUser, teams), [currentUser, teams]);
   const myQcExcludedTeamIds = useMemo(() => qcExcludedTeamIds(currentUser, teams), [currentUser, teams]);
   const hasScopedDailyView = Boolean(myCoordinatorTeamIds || myQcExcludedTeamIds);
   const viewProjects = useMemo(
-    () => scopeProjects(projects, myCoordinatorTeamIds, myQcExcludedTeamIds),
-    [projects, myCoordinatorTeamIds, myQcExcludedTeamIds]
+    () => scopeProjects(normalizedProjects, myCoordinatorTeamIds, myQcExcludedTeamIds),
+    [normalizedProjects, myCoordinatorTeamIds, myQcExcludedTeamIds]
   );
   const viewProjectIds = useMemo(
     () => (hasScopedDailyView ? new Set(viewProjects.map((p) => p.id)) : null),
@@ -1087,16 +1126,16 @@ export const App: React.FC = () => {
     () => scopeMaterialRequests(materialRequests, viewProjectIds),
     [materialRequests, viewProjectIds]
   );
-  /** اکیپ‌هایی که برای برنامه‌ریزی پیشنهاد می‌شوند: فعال، و مطابق محدوده‌ی این کاربر */
+  /** اکیپ‌هایی که برای برنامه‌ریزی پیشنهاد می‌شوند: فعال، با نام سرپرست، و مطابق محدوده‌ی این کاربر */
   const planningTeams = useMemo(
     () =>
-      teams.filter(
+      teamsWithMembers.filter(
         (t) =>
           isTeamActive(t) &&
           (!myCoordinatorTeamIds || myCoordinatorTeamIds.has(t.id)) &&
           (!myQcExcludedTeamIds || !myQcExcludedTeamIds.has(t.id))
       ),
-    [teams, myCoordinatorTeamIds, myQcExcludedTeamIds]
+    [teamsWithMembers, myCoordinatorTeamIds, myQcExcludedTeamIds]
   );
   const planningTeamsWithMembers = useMemo(
     () =>
@@ -1141,8 +1180,8 @@ export const App: React.FC = () => {
 
   // Phone notifications: watch every data change for what concerns this person's role
   const notifySnapshot = useMemo(
-    () => ({ projects: viewProjects, tickets: viewTickets, materialRequests: viewMaterialRequests, scheduleChangeRequests, salesBookings }),
-    [viewProjects, viewTickets, viewMaterialRequests, scheduleChangeRequests, salesBookings],
+    () => ({ projects: viewProjects, tickets: viewTickets, materialRequests: viewMaterialRequests, scheduleChangeRequests, salesBookings, ceoDirectives }),
+    [viewProjects, viewTickets, viewMaterialRequests, scheduleChangeRequests, salesBookings, ceoDirectives],
   );
   useNotificationWatcher(notifySnapshot, currentUser, isSyncedWithServer);
 
@@ -1263,23 +1302,31 @@ export const App: React.FC = () => {
   const [homeNonce, setHomeNonce] = useState(0);
   const handleGoHome = useCallback(() => {
     const role = currentUser?.role;
-    setActiveTab(role === 'CEO' ? 'registry' : role === 'WAREHOUSE' ? 'materials' : 'control');
+    setActiveTab(role === 'CEO' ? 'ceo_home' : role === 'WAREHOUSE' ? 'materials' : 'control');
     setHomeNonce((n) => n + 1);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [currentUser?.role]);
 
-  // CEO navigation restriction: the same tabs his menu shows (registry, planner, sales).
-  // (sales was in his menu but this redirected it straight back to the registry)
+  // CEO navigation restriction: 4 clean dedicated tabs (ceo_home, ceo_calendar, ceo_projects, ceo_insights).
   useEffect(() => {
-    if (currentUser?.role === 'CEO' && !['registry', 'letters', 'planner', 'leaves', 'sales'].includes(activeTab)) {
-      setActiveTab('registry');
+    if (currentUser?.role === 'CEO' && !['ceo_home', 'ceo_calendar', 'ceo_projects', 'ceo_insights'].includes(activeTab)) {
+      setActiveTab('ceo_home');
     }
     if (currentUser?.role === 'WAREHOUSE' && !['materials', 'planner'].includes(activeTab)) {
       setActiveTab('materials');
     }
-    // شناسنامه برای مدیر QC حالا داخل «پروژه‌ها و گزارش» است
-    if (currentUser && currentUser.role !== 'CEO' && (activeTab === 'registry' || activeTab === 'letters')) {
-      setActiveTab('projects');
+    // تب‌های اختصاصی مدیرعامل و شناسنامه فقط برای نقش مجاز است
+    if (
+      currentUser &&
+      currentUser.role !== 'CEO' &&
+      (activeTab === 'registry' ||
+        activeTab === 'letters' ||
+        activeTab === 'ceo_home' ||
+        activeTab === 'ceo_calendar' ||
+        activeTab === 'ceo_projects' ||
+        activeTab === 'ceo_insights')
+    ) {
+      setActiveTab('control');
     }
   }, [currentUser?.role, activeTab]);
 
@@ -3412,7 +3459,9 @@ export const App: React.FC = () => {
     sessionEpochRef.current++;
     setCurrentUser(targetUser);
 
-    if (targetUser.role === 'WAREHOUSE') {
+    if (targetUser.role === 'CEO') {
+      setActiveTab('ceo_home');
+    } else if (targetUser.role === 'WAREHOUSE') {
       setActiveTab('materials');
     } else if (targetUser.role === 'QC_MANAGER') {
       setActiveTab('control');
@@ -3428,6 +3477,115 @@ export const App: React.FC = () => {
     );
   };
 
+  // ================= CEO DIRECTIVES HANDLERS =================
+  const handleCreateCeoDirective = async (input: {
+    projectId: string;
+    message: string;
+    priority: CeoDirectivePriority;
+  }): Promise<boolean> => {
+    if (!currentUser || currentUser.role !== 'CEO') {
+      showToast('error', 'ثبت دستور مدیریتی منحصراً در اختیار مدیرعامل است.');
+      return false;
+    }
+    const now = new Date().toISOString();
+    const id = `dir-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const draft: CeoDirective = {
+      id,
+      projectId: input.projectId,
+      authorId: currentUser.id,
+      authorName: currentUser.name,
+      message: input.message.trim(),
+      priority: input.priority,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (isServerMode()) {
+      const res = await SupabaseSyncService.createCeoDirective({
+        id,
+        projectId: input.projectId,
+        authorId: currentUser.id,
+        authorName: currentUser.name,
+        message: draft.message,
+        priority: draft.priority,
+      });
+      if (!res.ok) {
+        showToast('error', res.error || 'خطا در ثبت دستور مدیرعامل روی سرور.');
+        return false;
+      }
+      const saved = res.data || draft;
+      setCeoDirectives((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
+      showToast('success', 'دستور پیگیری ثبت شد و اعلان آن برای تیم عملیات ارسال گردید.');
+      return true;
+    }
+
+    setCeoDirectives((prev) => [draft, ...prev]);
+    showToast('success', 'دستور پیگیری ثبت شد.');
+    return true;
+  };
+
+  const handleResolveCeoDirective = async (
+    directiveId: string,
+    resolved: boolean,
+    resolutionNote?: string
+  ): Promise<boolean> => {
+    if (!currentUser || !['QC_MANAGER', 'SCHEDULING_COORDINATOR', 'CEO'].includes(currentUser.role)) {
+      return false;
+    }
+    const now = new Date().toISOString();
+    if (isServerMode()) {
+      const res = await SupabaseSyncService.resolveCeoDirective(directiveId, {
+        resolved,
+        resolvedBy: currentUser.id,
+        resolvedByName: currentUser.name,
+        resolutionNote,
+      });
+      if (!res.ok) {
+        showToast('error', res.error || 'خطا در بروزرسانی وضعیت دستور.');
+        return false;
+      }
+    }
+    setCeoDirectives((prev) =>
+      prev.map((d) =>
+        d.id === directiveId
+          ? resolved
+            ? {
+                ...d,
+                resolvedAt: now,
+                resolvedBy: currentUser.id,
+                resolvedByName: currentUser.name,
+                resolutionNote: resolutionNote?.trim() || undefined,
+                updatedAt: now,
+              }
+            : {
+                ...d,
+                resolvedAt: undefined,
+                resolvedBy: undefined,
+                resolvedByName: undefined,
+                resolutionNote: undefined,
+                updatedAt: now,
+              }
+          : d
+      )
+    );
+    showToast('success', resolved ? 'دستور پیگیری مدیرعامل به عنوان «انجام شد» ثبت گردید.' : 'دستور دوباره بازگشایی شد.');
+    return true;
+  };
+
+  const handleDeleteCeoDirective = async (directiveId: string): Promise<boolean> => {
+    if (!currentUser || !['CEO', 'QC_MANAGER'].includes(currentUser.role)) return false;
+    if (isServerMode()) {
+      const res = await SupabaseSyncService.deleteCeoDirective(directiveId);
+      if (!res.ok) {
+        showToast('error', res.error || 'خطا در حذف دستور.');
+        return false;
+      }
+    }
+    setCeoDirectives((prev) => prev.filter((d) => d.id !== directiveId));
+    showToast('info', 'دستور مدیریتی حذف شد.');
+    return true;
+  };
+
   const handleExitImpersonation = () => {
     if (!impersonatorCeo) return;
     sessionEpochRef.current++;
@@ -3439,7 +3597,7 @@ export const App: React.FC = () => {
     } catch (e) {
       console.warn('Could not clear impersonator CEO:', e);
     }
-    setActiveTab(restoredCeo.role === 'CEO' ? 'registry' : 'control');
+    setActiveTab(restoredCeo.role === 'CEO' ? 'ceo_home' : 'control');
     showToast('success', `به حساب ${getUserRoleLabel(restoredCeo.role)} بازگشتید.`);
   };
 
@@ -3757,6 +3915,52 @@ export const App: React.FC = () => {
             {/* sized by the space left next to the sidebar, not by the window (see CLAUDE.md) */}
             <div className="@container flex-1 min-w-0">
               <React.Suspense fallback={<DashboardSkeleton />}>
+                {activeTab === 'ceo_home' && isCeo && (
+                  <CeoExecutiveHome
+                    currentUser={currentUser}
+                    projects={normalizedProjects}
+                    tickets={tickets}
+                    directives={ceoDirectives}
+                    onOpenProject={(p) => openProject(p)}
+                    onExportReport={(p) => setCeoReportProject(p)}
+                    onNavigateTab={(tab, projectFilter) => {
+                      if (projectFilter) setCeoProjectFilter(projectFilter);
+                      setActiveTab(tab);
+                    }}
+                  />
+                )}
+
+                {activeTab === 'ceo_calendar' && isCeo && (
+                  <CeoCalendarView
+                    projects={normalizedProjects}
+                    onOpenProject={(p) => openProject(p)}
+                    onExportReport={(p) => setCeoReportProject(p)}
+                  />
+                )}
+
+                {activeTab === 'ceo_projects' && isCeo && (
+                  <CeoProjectsArchive
+                    projects={normalizedProjects}
+                    tickets={tickets}
+                    directives={ceoDirectives}
+                    initialFilter={ceoProjectFilter}
+                    onOpenProject={(p) => openProject(p)}
+                    onExportReport={(p) => setCeoReportProject(p)}
+                  />
+                )}
+
+                {activeTab === 'ceo_insights' && isCeo && (
+                  <CeoInsightsView
+                    projects={normalizedProjects}
+                    tickets={tickets}
+                    materialRequests={materialRequests}
+                    directives={ceoDirectives}
+                    teams={teamsWithMembers}
+                    users={usersWithTeams}
+                    teamMembers={teamMembers}
+                  />
+                )}
+
                 {activeTab === 'registry' && (
                   isCeo || isQcManager ? (
                     <CeoMasterRegistry
@@ -4014,7 +4218,7 @@ export const App: React.FC = () => {
             <TechnicianDashboard
               currentUser={currentUser}
               settings={settings}
-              projects={projects}
+              projects={normalizedProjects}
               onViewProposal={(p) => setProposalModalProject(p)}
               onOpenToolChecklist={(p) => setToolChecklistProject(p)}
               onOpenTicketModal={(p) => setTicketModalProject(p)}
@@ -4044,6 +4248,7 @@ export const App: React.FC = () => {
               leaveRequests={leaveRequests}
               onSubmitLeave={handleSubmitLeaveRequest}
               onCancelPendingLeave={handleCancelPendingLeaveRequest}
+              ceoDirectives={ceoDirectives}
             />
           </div>
         )}
@@ -4121,7 +4326,7 @@ export const App: React.FC = () => {
         )}
 
         {(isQcManager || isCoordinator || isCeo || isWarehouse) && managedProjectId && currentUser && (() => {
-          const managed = projects.find((p) => p.id === managedProjectId);
+          const managed = normalizedProjects.find((p) => p.id === managedProjectId);
           if (!managed) return null;
           if (currentUser.role === 'CEO' || currentUser.role === 'WAREHOUSE') {
             return (
@@ -4129,8 +4334,14 @@ export const App: React.FC = () => {
                 project={managed}
                 users={usersWithTeams}
                 tickets={currentUser.role === 'CEO' ? tickets : undefined}
-                projects={projects}
+                projects={normalizedProjects}
                 initialTab={currentUser.role === 'CEO' && managedProjectTab === 'issues' ? 'tickets' : undefined}
+                currentUser={currentUser}
+                directives={currentUser.role === 'CEO' ? ceoDirectives : []}
+                onCreateDirective={currentUser.role === 'CEO' ? handleCreateCeoDirective : undefined}
+                onResolveDirective={currentUser.role === 'CEO' ? handleResolveCeoDirective : undefined}
+                onDeleteDirective={currentUser.role === 'CEO' ? handleDeleteCeoDirective : undefined}
+                onExportReport={currentUser.role === 'CEO' ? () => setCeoReportProject(managed) : undefined}
                 onClose={() => setManagedProjectId(null)}
                 fetchAudit={(id) => SupabaseSyncService.fetchProjectAudit(id)}
                 onPrintCertificate={() => {
@@ -4162,6 +4373,9 @@ export const App: React.FC = () => {
               materialRequests={materialRequests}
               teams={teamsWithMembers}
               currentUser={currentUser}
+              ceoDirectives={ceoDirectives}
+              onResolveCeoDirective={handleResolveCeoDirective}
+              onDeleteCeoDirective={handleDeleteCeoDirective}
               restricted={isCoordinator || isQcExcludedProject}
               readOnlyReason={isQcExcludedProject ? QC_COORDINATOR_ONLY_MESSAGE : undefined}
               isOnline={typeof navigator === 'undefined' || navigator.onLine}
@@ -4370,6 +4584,16 @@ export const App: React.FC = () => {
             project={printingPassportProject}
             users={usersWithTeams}
             onClose={() => setPrintingPassportProject(null)}
+          />
+        )}
+
+        {ceoReportProject && currentUser && (
+          <CeoClientReportModal
+            project={ceoReportProject}
+            currentUser={currentUser}
+            tickets={tickets}
+            directives={ceoDirectives}
+            onClose={() => setCeoReportProject(null)}
           />
         )}
 

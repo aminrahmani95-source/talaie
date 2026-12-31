@@ -180,3 +180,20 @@ export const ProjectManagerSheet = lazyWithReload(() =>
 export const ContinuationPhaseModal = lazyWithReload(() =>
   import('../components/admin/ContinuationPhaseModal').then((m) => ({ default: m.ContinuationPhaseModal }))
 );
+
+// Dedicated Executive CEO Experience (4 clean tabs + branded client report export)
+export const CeoExecutiveHome = lazyWithReload(() =>
+  import('../components/ceo/CeoExecutiveHome').then((m) => ({ default: m.CeoExecutiveHome }))
+);
+export const CeoCalendarView = lazyWithReload(() =>
+  import('../components/ceo/CeoCalendarView').then((m) => ({ default: m.CeoCalendarView }))
+);
+export const CeoProjectsArchive = lazyWithReload(() =>
+  import('../components/ceo/CeoProjectsArchive').then((m) => ({ default: m.CeoProjectsArchive }))
+);
+export const CeoInsightsView = lazyWithReload(() =>
+  import('../components/ceo/CeoInsightsView').then((m) => ({ default: m.CeoInsightsView }))
+);
+export const CeoClientReportModal = lazyWithReload(() =>
+  import('../components/ceo/CeoClientReportModal').then((m) => ({ default: m.CeoClientReportModal }))
+);

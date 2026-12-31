@@ -42,6 +42,7 @@ import { normalizeLocationLink } from '../common/NavigateSheet';
 import { computeProjectDiff } from '../../utils/offlineQueue';
 import { Button } from '../ui/Button';
 import { getDisplayName } from '../../utils/technicianName';
+import { resolveProjectTeamName, resolveTeamDisplayName } from '../../utils/teamNaming';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { isHandoverGatePassed } from '../../utils/roleGuards';
 import {
@@ -157,8 +158,19 @@ export const ProjectFormModal: React.FC<Props> = ({
   const [assignedTeamId, setAssignedTeamId] = useState<string>(
     effective?.assignedTeamId || (currentUser?.role === 'SCHEDULING_COORDINATOR' && teams?.length === 1 ? teams[0].id : '')
   );
-  const [assignedTeamName, setAssignedTeamName] = useState<string>(
-    effective?.assignedTeamName || ''
+  const [assignedTeamName, setAssignedTeamName] = useState<string>(() =>
+    effective
+      ? resolveProjectTeamName(
+          {
+            assignedTeamId: effective.assignedTeamId,
+            assignedTeamName: effective.assignedTeamName,
+            leadTechnicianId: effective.leadTechnicianId,
+          },
+          teams || [],
+          users || [],
+          teamMembers || []
+        ) || effective.assignedTeamName || ''
+      : ''
   );
   const [estimatedWorkload, setEstimatedWorkload] = useState<string>(
     effective?.estimatedWorkload ? String(effective.estimatedWorkload) : ''
@@ -484,7 +496,17 @@ export const ProjectFormModal: React.FC<Props> = ({
           assignedTechnicianIds: finalTechnicianIds,
           leadTechnicianId: effectiveLead,
           assignedTeamId: assignedTeamId || undefined,
-          assignedTeamName: assignedTeamName || undefined,
+          assignedTeamName:
+            resolveProjectTeamName(
+              {
+                assignedTeamId: assignedTeamId || undefined,
+                assignedTeamName: assignedTeamName || undefined,
+                leadTechnicianId: effectiveLead,
+              },
+              effectiveTeams,
+              users,
+              teamMembers || []
+            ) || undefined,
           estimatedWorkload: estimatedWorkload ? Number(estimatedWorkload) : undefined,
           requiredDurationHours: requiredDurationHours ? Number(requiredDurationHours) : undefined,
           secondMeasurementDoc: secondMeasurementDoc.trim() || undefined,
@@ -541,7 +563,17 @@ export const ProjectFormModal: React.FC<Props> = ({
           assignedTechnicianIds: finalTechnicianIds,
           leadTechnicianId: effectiveLead,
           assignedTeamId: assignedTeamId || undefined,
-          assignedTeamName: assignedTeamName || undefined,
+          assignedTeamName:
+            resolveProjectTeamName(
+              {
+                assignedTeamId: assignedTeamId || undefined,
+                assignedTeamName: assignedTeamName || undefined,
+                leadTechnicianId: effectiveLead,
+              },
+              effectiveTeams,
+              users,
+              teamMembers || []
+            ) || undefined,
           estimatedWorkload: estimatedWorkload ? Number(estimatedWorkload) : undefined,
           requiredDurationHours: requiredDurationHours ? Number(requiredDurationHours) : undefined,
           secondMeasurementDoc: secondMeasurementDoc.trim() || undefined,
@@ -992,14 +1024,10 @@ export const ProjectFormModal: React.FC<Props> = ({
                     const tId = e.target.value;
                     setAssignedTeamId(tId);
                     const selected = effectiveTeams.find((t) => t.id === tId || t.code === tId);
-                    let computedTeamName = selected ? selected.name : '';
+                    let computedTeamName = selected ? resolveTeamDisplayName(selected, users, teamMembers || []) : '';
                     if (tId) {
                       const currentTeamMembers = (teamMembers || []).filter((m) => m.teamId === tId);
                       const leadMember = currentTeamMembers.find((m) => m.roleInTeam === 'LEAD');
-                      const sup = users.find((u) => u.id === (leadMember?.userId || selected?.supervisorId));
-                      if (sup) {
-                        computedTeamName = `اکیپ نصب ${getDisplayName(sup.name)}`;
-                      }
                       const techIds = currentTeamMembers.map((m) => m.userId);
                       if (leadMember) {
                         setLeadTechnicianId(leadMember.userId);
@@ -1018,9 +1046,7 @@ export const ProjectFormModal: React.FC<Props> = ({
                 >
                   <option value="">{isCoordinatorUser ? '— اکیپ را انتخاب کنید —' : 'بدون اکیپ ثابت (انتخاب دستی نفرات)'}</option>
                   {effectiveTeams.map((t) => {
-                    const leadMember = (teamMembers || []).find((m) => m.teamId === t.id && m.roleInTeam === 'LEAD');
-                    const sup = users.find((u) => u.id === (leadMember?.userId || t.supervisorId));
-                    const displayName = sup ? `اکیپ نصب ${getDisplayName(sup.name)}` : t.name;
+                    const displayName = resolveTeamDisplayName(t, users, teamMembers || []);
                     return (
                       <option key={t.id || t.code} value={t.id || t.code}>
                         {displayName}

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { toPersianDigits, getUpcomingDays, formatJalali } from '../../utils/jalali';
+import { resolveTeamDisplayName } from '../../utils/teamNaming';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { CloudImage } from '../common/CloudImage';
 import { ProposalViewerModal } from '../ProposalViewerModal';
@@ -30,7 +31,7 @@ interface Props {
 export const AssignSalesBookingModal: React.FC<Props> = ({
   booking,
   teams,
-  users: _users,
+  users,
   onClose,
   onConfirm,
 }) => {
@@ -62,7 +63,7 @@ export const AssignSalesBookingModal: React.FC<Props> = ({
       return;
     }
     const chosenTeam = teams.find((t) => t.id === selectedTeamId) || teams[0];
-    const teamName = chosenTeam ? chosenTeam.name : 'اکیپ نصب پیش‌فرض';
+    const teamName = chosenTeam ? resolveTeamDisplayName(chosenTeam, users) : 'اکیپ بدون سرپرست';
 
     setIsSubmitting(true);
     setError(null);
@@ -238,6 +239,7 @@ export const AssignSalesBookingModal: React.FC<Props> = ({
             <div className="grid grid-cols-2 gap-2">
               {teams.map((t) => {
                 const isSelected = selectedTeamId === t.id;
+                const displayName = resolveTeamDisplayName(t, users);
                 return (
                   <button
                     key={t.id}
@@ -249,8 +251,7 @@ export const AssignSalesBookingModal: React.FC<Props> = ({
                         : 'border-line bg-canvas text-ink-2 hover:border-line-strong'
                     }`}
                   >
-                    <span className="font-bold text-xs truncate">{t.name}</span>
-                    <span className="text-[11px] font-mono text-ink-3 mt-1">{t.code}</span>
+                    <span className="font-bold text-xs truncate">{displayName}</span>
                   </button>
                 );
               })}

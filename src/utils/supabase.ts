@@ -1,5 +1,5 @@
 import { createClient, processLock, SupabaseClient, User as SupabaseAuthUser } from '@supabase/supabase-js';
-import { Project, Ticket, User, SystemSettings, PersonnelEvaluation, ProjectAuditRecord, InstallationTeam, TeamManagementMode, TeamMember, MaterialRequest, LeaveRequest, LeaveStatus } from '../types';
+import { Project, Ticket, User, SystemSettings, PersonnelEvaluation, ProjectAuditRecord, InstallationTeam, TeamManagementMode, TeamMember, MaterialRequest, LeaveRequest, LeaveStatus, CeoDirective, CeoDirectivePriority } from '../types';
 import { toEnglishDigits } from './jalali';
 import { Outbox, OutboxOperation, PendingUpload, PermanentError, isTransientError, type ProjectSnapshotResult } from './offlineQueue';
 import { configureErrorReporter, reportClientError, describeError, ClientErrorRow, ErrorSendResult } from './errorReporter';
@@ -3069,6 +3069,179 @@ export const SupabaseSyncService = {
         .subscribe((status: string) => updateChannelStatus('leave_requests', status));
       return () => {
         clearChannelStatus('leave_requests');
+        try {
+          client.removeChannel(channel);
+        } catch {}
+      };
+    } catch {
+      return () => {};
+    }
+  },
+
+  // ================= CEO DIRECTIVES (دستورات پیگیری مدیرعامل) =================
+
+  async fetchCeoDirectives(options: { strict?: boolean } = {}): Promise<CeoDirective[]> {
+    const client = this.getClient();
+    if (!client) {
+      if (options.strict) throw new Error('no client');
+      return [];
+    }
+    try {
+      const { data, error } = await client
+        .from('ceo_directives')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500);
+
+      if (error) {
+        if (isMissingTableError(error) && !options.strict) return [];
+        if (options.strict) throw error;
+        return [];
+      }
+      if (!Array.isArray(data)) return [];
+      return data.map((row: any): CeoDirective => ({
+        id: String(row.id),
+        projectId: String(row.project_id),
+        authorId: String(row.author_id),
+        authorName: String(row.author_name || 'مدیرعامل'),
+        message: String(row.message || ''),
+        priority: row.priority === 'URGENT' ? 'URGENT' : 'NORMAL',
+        resolvedAt: row.resolved_at || undefined,
+        resolvedBy: row.resolved_by || undefined,
+        resolvedByName: row.resolved_by_name || undefined,
+        resolutionNote: row.resolution_note || undefined,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }));
+    } catch (err) {
+      if (options.strict) throw err;
+      return [];
+    }
+  },
+
+  async createCeoDirective(input: {
+    id: string;
+    projectId: string;
+    authorId: string;
+    authorName: string;
+    message: string;
+    priority: CeoDirectivePriority;
+  }): Promise<{ ok: boolean; data?: CeoDirective; error?: string }> {
+    const client = this.getClient();
+    if (!client) return { ok: false, error: 'اتصال به سرور برقرار نیست.' };
+    try {
+      const now = new Date().toISOString();
+      const row = {
+        id: input.id,
+        project_id: input.projectId,
+        author_id: input.authorId,
+        author_name: input.authorName,
+        message: input.message.trim(),
+        priority: input.priority,
+        resolved_at: null,
+        resolved_by: null,
+        resolved_by_name: null,
+        resolution_note: null,
+        created_at: now,
+        updated_at: now,
+      };
+      const { data, error } = await client
+        .from('ceo_directives')
+        .insert(row)
+        .select('*')
+        .single();
+      if (error) {
+        return { ok: false, error: error.message || 'خطا در ثبت دستور مدیرعامل.' };
+      }
+      return {
+        ok: true,
+        data: {
+          id: String(data.id),
+          projectId: String(data.project_id),
+          authorId: String(data.author_id),
+          authorName: String(data.author_name || 'مدیرعامل'),
+          message: String(data.message || ''),
+          priority: data.priority === 'URGENT' ? 'URGENT' : 'NORMAL',
+          resolvedAt: data.resolved_at || undefined,
+          resolvedBy: data.resolved_by || undefined,
+          resolvedByName: data.resolved_by_name || undefined,
+          resolutionNote: data.resolution_note || undefined,
+          createdAt: data.created_at,
+          updatedAt: data.updated_at,
+        },
+      };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'خطا در ارتباط با سرور.' };
+    }
+  },
+
+  async resolveCeoDirective(
+    id: string,
+    patch: {
+      resolved: boolean;
+      resolvedBy?: string;
+      resolvedByName?: string;
+      resolutionNote?: string;
+    }
+  ): Promise<{ ok: boolean; error?: string }> {
+    const client = this.getClient();
+    if (!client) return { ok: false, error: 'اتصال به سرور برقرار نیست.' };
+    try {
+      const now = new Date().toISOString();
+      const payload: Record<string, any> = patch.resolved
+        ? {
+            resolved_at: now,
+            resolved_by: patch.resolvedBy ?? null,
+            resolved_by_name: patch.resolvedByName ?? null,
+            resolution_note: patch.resolutionNote?.trim() || null,
+            updated_at: now,
+          }
+        : {
+            resolved_at: null,
+            resolved_by: null,
+            resolved_by_name: null,
+            resolution_note: null,
+            updated_at: now,
+          };
+      const { data: updatedRows, error } = await client
+        .from('ceo_directives')
+        .update(payload)
+        .eq('id', id)
+        .select('id');
+      if (error) {
+        return { ok: false, error: error.message || 'خطا در بروزرسانی وضعیت دستور.' };
+      }
+      if (!updatedRows || updatedRows.length === 0) {
+        return { ok: false, error: 'دسترسی به تغییر این دستور مجاز نیست یا دستور حذف شده است.' };
+      }
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'خطا در ارتباط با سرور.' };
+    }
+  },
+
+  async deleteCeoDirective(id: string): Promise<{ ok: boolean; error?: string }> {
+    const client = this.getClient();
+    if (!client) return { ok: false, error: 'اتصال به سرور برقرار نیست.' };
+    try {
+      const { error } = await client.from('ceo_directives').delete().eq('id', id);
+      if (error) return { ok: false, error: error.message || 'خطا در حذف دستور.' };
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'خطا در ارتباط با سرور.' };
+    }
+  },
+
+  subscribeCeoDirectives(onReload: () => void): () => void {
+    const client = this.getClient();
+    if (!client) return () => {};
+    try {
+      const channel = (client as any)
+        .channel('talaie_ceo_directives_channel')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'ceo_directives' }, () => onReload())
+        .subscribe((status: string) => updateChannelStatus('ceo_directives', status));
+      return () => {
+        clearChannelStatus('ceo_directives');
         try {
           client.removeChannel(channel);
         } catch {}

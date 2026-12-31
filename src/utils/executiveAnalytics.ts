@@ -1,7 +1,8 @@
-import type { MaterialRequest, Project, Ticket } from '../types';
+import type { InstallationTeam, MaterialRequest, Project, TeamMember, Ticket, User } from '../types';
 import { computeSlaMetrics } from './sla';
 import { STUCK_CATEGORY_LABELS, stuckIncidentsOf } from './projectsReport';
 import { isMaterialRequestClosed, isMaterialRequestDelivered } from './materialRequests';
+import { resolveProjectTeamName } from './teamNaming';
 
 export type AnalyticsPeriod = '30D' | '90D' | 'ALL';
 
@@ -70,12 +71,19 @@ function inPeriod(dateStr: string | undefined, cutoff: string | null): boolean {
   return dateStr.slice(0, 10) >= cutoff;
 }
 
+export interface AnalyticsTeamContext {
+  teams?: (Pick<InstallationTeam, 'id' | 'name' | 'code' | 'supervisorId'> & { supervisorName?: string })[];
+  users?: Pick<User, 'id' | 'name'>[];
+  teamMembers?: Pick<TeamMember, 'teamId' | 'userId' | 'roleInTeam'>[];
+}
+
 export function computeExecutiveAnalytics(
   projects: Project[],
   tickets: Ticket[],
   materialRequests: MaterialRequest[],
   period: AnalyticsPeriod = '30D',
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  teamContext?: AnalyticsTeamContext
 ): ExecutiveAnalyticsSummary {
   const cutoff = cutoffIso(period, nowMs);
 
@@ -128,7 +136,13 @@ export function computeExecutiveAnalytics(
       causeMap.set(cat, (causeMap.get(cat) || 0) + 1);
     }
 
-    const teamName = p.assignedTeamName?.trim() || 'بدون اکیپ';
+    const resolvedTeamName = resolveProjectTeamName(
+      p,
+      teamContext?.teams || [],
+      teamContext?.users || [],
+      teamContext?.teamMembers || []
+    );
+    const teamName = resolvedTeamName || 'بدون اکیپ';
     const entry = teamMap.get(teamName) || {
       total: 0,
       completed: 0,

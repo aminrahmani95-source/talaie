@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Portal } from '../ui/Portal';
-import { Project, User, ProjectAuditRecord, Ticket } from '../../types';
+import { Project, User, ProjectAuditRecord, Ticket, CeoDirective, CeoDirectivePriority } from '../../types';
+import { CeoDirectivesPanel } from '../common/CeoDirectivesPanel';
 import { TicketCenter } from '../admin/TicketCenter';
 import { ReferralLettersList } from '../common/ReferralLettersList';
 import { collectReferralLetters } from '../../utils/referralLetters';
@@ -25,6 +26,7 @@ import {
   ArrowRightLeft,
   Sparkles,
   AlertTriangle,
+  FileOutput,
 } from 'lucide-react';
 import {
   toPersianDigits,
@@ -49,6 +51,12 @@ interface Props {
   tickets?: Ticket[];
   projects?: Project[];
   initialTab?: DossierTab;
+  currentUser?: User;
+  directives?: CeoDirective[];
+  onCreateDirective?: (input: { projectId: string; message: string; priority: CeoDirectivePriority }) => Promise<boolean> | boolean;
+  onResolveDirective?: (directiveId: string, resolved: boolean, resolutionNote?: string) => Promise<boolean> | boolean;
+  onDeleteDirective?: (directiveId: string) => Promise<boolean> | boolean;
+  onExportReport?: () => void;
 }
 
 type DossierTab = 'reports' | 'tickets' | 'documents' | 'history';
@@ -62,6 +70,12 @@ export const ProjectDossierModal: React.FC<Props> = ({
   tickets,
   projects,
   initialTab,
+  currentUser,
+  directives = [],
+  onCreateDirective,
+  onResolveDirective,
+  onDeleteDirective,
+  onExportReport,
 }) => {
   const [activeTab, setActiveTab] = useState<DossierTab>(initialTab && (initialTab !== 'tickets' || tickets) ? initialTab : 'reports');
   const projectTickets = useMemo(() => (tickets || []).filter((t) => t.projectId === project.id), [tickets, project.id]);
@@ -197,10 +211,13 @@ export const ProjectDossierModal: React.FC<Props> = ({
                 {project.customerName}
               </span>
               {project.customerPhone && (
-                <span className="flex items-center gap-1 font-mono">
-                  <Phone className="w-3.5 h-3.5 text-ink-3" />
+                <a
+                  href={`tel:${project.customerPhone}`}
+                  className="flex items-center gap-1 font-mono hover:text-emerald-400 transition"
+                >
+                  <Phone className="w-3.5 h-3.5 text-emerald-400" />
                   {project.customerPhone}
-                </span>
+                </a>
               )}
               <span className="flex items-center gap-1 truncate max-w-xs">
                 <MapPin className="w-3.5 h-3.5 text-ink-3 shrink-0" />
@@ -209,14 +226,27 @@ export const ProjectDossierModal: React.FC<Props> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="بستن پرونده پروژه"
-            className="p-2 rounded-xl text-ink-2 hover:text-ink hover:bg-raised transition cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onExportReport && (
+              <button
+                type="button"
+                onClick={onExportReport}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-brand hover:bg-brand-hover text-on-brand px-3.5 py-2 text-xs font-bold transition shadow-sm cursor-pointer"
+              >
+                <FileOutput className="w-4 h-4" />
+                <span className="hidden sm:inline">خروجی گزارش رسمی</span>
+                <span className="sm:hidden">گزارش</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="بستن پرونده پروژه"
+              className="p-2 rounded-xl text-ink-2 hover:text-ink hover:bg-raised transition cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* ================= 3 Distinct Tabs Navigation ================= */}
@@ -284,6 +314,17 @@ export const ProjectDossierModal: React.FC<Props> = ({
 
         {/* ================= Tab Content Body ================= */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 text-xs text-ink-2">
+          {currentUser && (currentUser.role === 'CEO' || directives.some((d) => d.projectId === project.id)) && (
+            <CeoDirectivesPanel
+              projectId={project.id}
+              currentUser={currentUser}
+              directives={directives}
+              onCreateDirective={onCreateDirective}
+              onResolveDirective={onResolveDirective}
+              onDeleteDirective={onDeleteDirective}
+            />
+          )}
+
           {activeTab === 'tickets' && tickets && (
             <div className="space-y-6">
               <section className="space-y-3">

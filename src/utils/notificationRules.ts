@@ -1,4 +1,4 @@
-import type { MaterialRequest, Project, SalesProjectBooking, ScheduleChangeRequest, Ticket, User } from '../types';
+import type { CeoDirective, MaterialRequest, Project, SalesProjectBooking, ScheduleChangeRequest, Ticket, User } from '../types';
 import { isAwaitingQc } from './qcWorkflow';
 import { formatJalali } from './jalali';
 import { getProjectScheduleDays, scheduleDayLabel } from './multiDay';
@@ -18,6 +18,8 @@ export interface NotifySnapshot {
   scheduleChangeRequests: ScheduleChangeRequest[];
   /** optional: only devices that sync sales bookings pass them */
   salesBookings?: SalesProjectBooking[];
+  /** optional: دستورات پیگیری مدیرعامل */
+  ceoDirectives?: CeoDirective[];
 }
 
 /** bookings older than this are not announced as new (they arrive late, after login) */
@@ -377,6 +379,40 @@ export function computeNotificationEvents(
           title: 'درخواست تغییر برنامه',
           body: `${r.projectCode || ''} — ${r.customerName || ''}`,
           tab: 'planner',
+        });
+      }
+    }
+  }
+
+  // ---------------- CEO directives (دستورات پیگیری مدیرعامل) ----------------
+  if (next.ceoDirectives && prev.ceoDirectives) {
+    const prevDirectives = new Map(prev.ceoDirectives.map((d) => [d.id, d]));
+    const nextProjectsById = new Map(next.projects.map((p) => [p.id, p]));
+    for (const d of next.ceoDirectives) {
+      const before = prevDirectives.get(d.id);
+      const proj = nextProjectsById.get(d.projectId);
+      const projLabel = proj ? label(proj) : d.projectId;
+      const key = `ceo-directive:${d.id}`;
+
+      if (!before && !d.resolvedAt && MANAGER_ROLES.has(role) && d.authorId !== user.id) {
+        events.push({
+          id: `ceo-dir-new:${d.id}`,
+          entityKey: key,
+          projectId: d.projectId,
+          title: d.priority === 'URGENT' ? 'دستور فوری مدیرعامل' : 'دستور پیگیری مدیرعامل',
+          body: `${projLabel} — ${d.message}`,
+          tab: 'projects',
+          urgent: true,
+        });
+      }
+      if (before && !before.resolvedAt && d.resolvedAt && role === 'CEO' && d.resolvedBy !== user.id) {
+        events.push({
+          id: `ceo-dir-done:${d.id}:${d.resolvedAt}`,
+          entityKey: key,
+          projectId: d.projectId,
+          title: 'دستور پیگیری انجام شد',
+          body: `${projLabel}${d.resolutionNote ? ` — ${d.resolutionNote}` : ''}`,
+          tab: 'ceo_home',
         });
       }
     }
